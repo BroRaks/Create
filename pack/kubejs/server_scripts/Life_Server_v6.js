@@ -3322,6 +3322,15 @@
     return { x: x, y: y, z: z }
   }
 
+  // 관전 모드·투명 상태인 플레이어는 위치 공유에서도 좌표를 보내지 않는다 (2026-12-29)
+  function isHiddenSharer(p) {
+    var hidden = false
+    if (!p) return false
+    try { if (typeof p.isSpectator === 'function' && p.isSpectator()) hidden = true } catch (e0) { }
+    try { if (!hidden && typeof p.isInvisible === 'function' && p.isInvisible()) hidden = true } catch (e1) { }
+    return hidden
+  }
+
   function onlinePlayers(server) {
     var out = []
     try {
@@ -3339,6 +3348,7 @@
     for (var i = 0; i < online.length; i++) {
       var p = online[i]
       var uuid = uuidStr(p)
+      if (isHiddenSharer(p)) continue
       if (uuid && sharers.byUuid[uuid]) {
         // 닉네임이 바뀌었으면 표시 이름만 최신으로 (설정 자체는 UUID 로 유지)
         if (sharers.byUuid[uuid] !== playerName(p)) sharers.byUuid[uuid] = playerName(p)

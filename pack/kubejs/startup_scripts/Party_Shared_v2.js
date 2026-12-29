@@ -198,13 +198,15 @@ global.PartyShared = (function () {
   }
 
   // ───────────────────────── 줄 ↔ 객체 ─────────────────────────
+  // 16번째 칸 hidden = 1 이면 관전 모드·투명 상태로 위치를 숨긴 파티원 (x·z·dim 은 0/빈 값으로 채워 보낸다).
+  // 예전(15칸) 서버/클라와도 호환된다 — 없으면 false.
   function encMember(m) {
     return [esc(m.uuid), esc(m.name), Math.floor(Number(m.lv) || 0),
       Math.round(Number(m.hp) || 0), Math.round(Number(m.maxHp) || 0),
       m.online ? 1 : 0, Math.round(Number(m.x) || 0), Math.round(Number(m.z) || 0),
       esc(m.dim || ''), esc(m.rank || 'member'),
       esc(m.skinv || ''), esc(m.skinsig || ''),
-      m.voice ? 1 : 0, m.mic ? 1 : 0, m.speaking ? 1 : 0].join('|')
+      m.voice ? 1 : 0, m.mic ? 1 : 0, m.speaking ? 1 : 0, m.hidden ? 1 : 0].join('|')
   }
 
   function decMember(line) {
@@ -221,7 +223,8 @@ global.PartyShared = (function () {
       skinsig: a.length > 11 ? unesc(a[11]) : '',
       voice: a.length > 12 ? String(a[12]) === '1' : false,
       mic: a.length > 13 ? String(a[13]) === '1' : false,
-      speaking: a.length > 14 ? String(a[14]) === '1' : false
+      speaking: a.length > 14 ? String(a[14]) === '1' : false,
+      hidden: a.length > 15 ? String(a[15]) === '1' : false
     }
   }
 

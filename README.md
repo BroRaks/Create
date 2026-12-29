@@ -285,7 +285,7 @@ dotnet publish launcher\PackPatcher.csproj -c Release -r win-x64 --self-containe
   "archive": { "name": "pack.zip", "size": 921, "sha256": "…" },
   "layers": [
     { "id": "mods", "name": "mods-pack.zip", "size": 600000000, "sha256": "…", "fileCount": 154, "files": ["mods/a.jar", "…"] },
-    { "id": "custom-mods", "name": "custom-mods-pack.zip", "size": 5700000, "sha256": "…", "fileCount": 2, "files": ["mods/raks_mobs-1.0.0.jar", "mods/raks-xaero-hide-1.2.0.jar"] },
+    { "id": "custom-mods", "name": "custom-mods-pack.zip", "size": 5700000, "sha256": "…", "fileCount": 2, "files": ["mods/raks_mobs-1.0.0.jar", "mods/raks-xaero-hide-1.2.1.jar"] },
     { "id": "patch", "name": "patch-pack.zip", "size": 42000000, "sha256": "…", "fileCount": 2378, "files": ["kubejs/…", "config/…", "…"] }
   ],
   "files": [ { "path": "mods/a.jar", "sha256": "…", "size": 12 } ],

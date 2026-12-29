@@ -54,6 +54,16 @@ public class FishingHookKitRenderer extends EntityRenderer<FishingHook> {
         return ResourceLocation.fromNamespaceAndPath(RaksMobs.MODID, "textures/entity/" + name + ".png");
     }
 
+    /** 남의 찌·줄을 그릴 때, 소유자가 관전·투명 상태이고 보는 본인이 관전자가 아니면 숨긴다. */
+    private static boolean isHiddenOwner(Minecraft mc, Player owner) {
+        try {
+            if (!(owner.isSpectator() || owner.isInvisible())) return false;
+            return mc == null || mc.player == null || !mc.player.isSpectator();
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
     private static String normalized(String name, String[] allowed, String fallback) {
         if (name != null) {
             for (String s : allowed) if (s.equals(name)) return name;
@@ -68,6 +78,9 @@ public class FishingHookKitRenderer extends EntityRenderer<FishingHook> {
         if (owner == null) return;
         Minecraft mc = Minecraft.getInstance();
         boolean local = mc != null && owner == mc.player;
+        // 👻 2026-12-29 — 관전 모드(또는 투명) 플레이어의 낚싯줄·찌·바늘은 타 플레이어에게 그리지 않는다.
+        //   (형락님 제보: "관전모드인데 사람들이 나보인데" — 관전 중에도 남아 있는 찌·줄이 남에게 보이던 것 차단)
+        if (!local && isHiddenOwner(mc, owner)) return;
         // 소유자별 처리 — 내 찌는 내 장착 파츠(찌·바늘·줄), 다른 플레이어의 찌는 서버가 동기화한 그 플레이어의 장착 파츠.
         //   (2026-12-29 — 예전에는 타 플레이어가 항상 기본 외형 고정이라 파츠를 바꿔도 본인에게만 보였다.)
         //   동기화 값이 아직 없을 때만 기본 외형(bobber_basic · hook_iron · line_nylon)으로 폴백한다.

@@ -1,13 +1,14 @@
 # raks_xaero_hide — Xaero's Minimap / Xaero's World Map 관전·투명 플레이어 숨김
 # NeoForge 1.21.1 / Mojang official mappings
 # v1.2.0: Xaero's Minimap 복원에 맞춰 미니맵 믹신 7종을 되살렸다 (월드맵 믹신 4종 유지).
+# v1.2.1 (2026-12-29): @Mixin 수명 CLASS 로 수정(전 믹신 적용) + 서버 트래커 관전자 본인 틱 취소 추가.
 modLoader = "javafml"
 loaderVersion = "[4,)"
 license = "All Rights Reserved"
 
 [[mods]]
 modId = "raks_xaero_hide"
-version = "1.2.0"
+version = "1.2.1"
 displayName = "Raks Xaero Spectator Hide"
 authors = "Raks Create Server"
 description = '''관전(isSpectator)·투명(isInvisible) 상태의 플레이어를 Xaero 미니맵·월드맵·인게임 3D 플레이어 얼굴과 서버 위치 동기화에서 숨깁니다.'''

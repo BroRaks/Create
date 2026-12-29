@@ -1506,6 +1506,8 @@
 
   function memberPosText(m) {
     if (!m.online) return '위치 비공개 (오프라인)'
+    // 관전 모드·투명 상태인 파티원은 좌표·거리를 보여 주지 않는다 (서버가 위치를 안 보낸다)
+    if (m.hidden) return '위치 비공개 (관전 중)'
     if (m.uuid === st.me) return 'X: ' + S.fmtInt(m.x) + ', Z: ' + S.fmtInt(m.z)
     if (String(m.dim) && String(m.dim) !== myDim()) return '다른 차원'
     var mp = myPos()

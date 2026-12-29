@@ -854,6 +854,15 @@
     return { voice: voiceEnabled(uuid) ? 1 : 0, mic: mic, speaking: speaking }
   }
 
+  // 관전 모드·투명 상태인 플레이어는 파티 화면에서도 위치·거리를 숨긴다 (2026-12-29)
+  function isHiddenMember(p) {
+    var hidden = false
+    if (!p) return false
+    try { if (typeof p.isSpectator === 'function' && p.isSpectator()) hidden = true } catch (e0) { }
+    try { if (!hidden && typeof p.isInvisible === 'function' && p.isInvisible()) hidden = true } catch (e1) { }
+    return hidden
+  }
+
   function memberLine(server, team, uuid, viewer) {
     var p = onlinePlayer(server, uuid)
     var name = p ? nameOf(p) : nameOfUuid(uuid)
@@ -866,13 +875,16 @@
     var dim = ''
     var skinv = ''
     var skinsig = ''
+    var hidden = isHiddenMember(p)
     if (p) {
       lv = lifeLevelOf(p)
       try { hp = Math.ceil(Number(p.getHealth())) } catch (e1) {}
       try { maxHp = Math.ceil(Number(p.getMaxHealth())) } catch (e2) {}
-      try { x = Math.floor(Number(p.getX())) } catch (e3) {}
-      try { z = Math.floor(Number(p.getZ())) } catch (e4) {}
-      try { dim = String(p.level().dimension().location()) } catch (e5) {}
+      if (!hidden) {
+        try { x = Math.floor(Number(p.getX())) } catch (e3) {}
+        try { z = Math.floor(Number(p.getZ())) } catch (e4) {}
+        try { dim = String(p.level().dimension().location()) } catch (e5) {}
+      }
       var tex = texturesOf(p)
       if (tex) { skinv = tex.v; skinsig = tex.s }
       putNameCache(uuid, name, lv, skinv, skinsig)
@@ -884,7 +896,7 @@
     return S.encMember({
       uuid: uuid, name: name, lv: lv, hp: hp, maxHp: maxHp, online: online,
       x: x, z: z, dim: dim, rank: rankOf(team, uuid), skinv: skinv, skinsig: skinsig,
-      voice: vf.voice, mic: vf.mic, speaking: vf.speaking
+      voice: vf.voice, mic: vf.mic, speaking: vf.speaking, hidden: hidden ? 1 : 0
     })
   }
 

@@ -69,7 +69,7 @@ SERVER_ONLY_PREFIX = "kubejs/server_scripts/"
 #   mods        : mods/ 아래 외부 모드 전부 (조각 jar 로 합쳐진 Cataclysm 포함)
 #   custom-mods : mods/ 안의 자체 제작 모드 — 파일 이름이 raks_ / raks- 로 시작
 #                 (현재 mods/raks_mobs-1.0.0.jar ← mods-src/raks_mobs,
-#                        mods/raks-xaero-hide-1.2.0.jar ← pack-builder/raks-xaero-hide)
+#                        mods/raks-xaero-hide-1.2.1.jar ← pack-builder/raks-xaero-hide)
 #   patch       : 나머지 전부 (kubejs/, config/, defaultconfigs/, resourcepacks/, shaderpacks/, options.txt …)
 MODS_ZIP_NAME = "mods-pack.zip"
 CUSTOM_MODS_ZIP_NAME = "custom-mods-pack.zip"
