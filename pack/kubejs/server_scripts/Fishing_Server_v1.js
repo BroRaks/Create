@@ -1234,11 +1234,16 @@
   // ══════════════════════════════════════════════════════════════
   // 6) 소리 · 파티클 연출
   // ══════════════════════════════════════════════════════════════
+  // 2026-12-29 형락님 제보("본인만들리는게 아니고 본인빼고 다른사람만들려") 수정:
+  //   서버의 Player.playSound(...)는 내부적으로 level.playSound(except=this, ...)라 본인에게는 안 들리고
+  //   주변 사람에게만 들린다 → 본인 전용 playNotifySound로만 재생한다(다른 사람에게는 들리지 않음).
   function playSound(p, id, vol, pitch) {
     if (!p) return false
     try {
-      if (typeof p.playSound === 'function') {
-        p.playSound(String(id), Number(vol), Number(pitch))
+      if (!SND_SRC_CLS) SND_SRC_CLS = Java.loadClass('net.minecraft.sounds.SoundSource')
+      var ev = soundEventOf(id)
+      if (ev !== null && typeof p.playNotifySound === 'function') {
+        p.playNotifySound(ev, SND_SRC_CLS.PLAYERS, Number(vol), Number(pitch))
         return true
       }
     } catch (e1) {}
@@ -1256,15 +1261,6 @@
     } catch (e0) { return null }
   }
   function playSoundSelf(p, id, vol, pitch) {
-    if (!p) return false
-    try {
-      if (!SND_SRC_CLS) SND_SRC_CLS = Java.loadClass('net.minecraft.sounds.SoundSource')
-      var ev = soundEventOf(id)
-      if (ev !== null && typeof p.playNotifySound === 'function') {
-        p.playNotifySound(ev, SND_SRC_CLS.PLAYERS, Number(vol), Number(pitch))
-        return true
-      }
-    } catch (e1) {}
     return playSound(p, id, vol, pitch)
   }
   function playSoundNearby(p, id, vol, pitch) {
@@ -2909,7 +2905,6 @@
     var left = col.items.length - removed
     var msg = '물고기 ' + removed + '마리 전체 판매 완료! ' + F.comma(paid) + '원을 계좌에 입금했습니다.'
     if (left > 0) msg += ' (' + left + '마리는 입금 한도로 남았습니다)'
-    playSound(p, 'minecraft:ui.toast.challenge_complete', 0.22, 1.15)
     try { p.tell(Text.of('§a[낚시] §f' + msg)) } catch (e1) {}
     sendSellState(p, msg, 'ok')
     return 1
@@ -3032,7 +3027,6 @@
         sendShopState(p, '인벤토리에 빈 칸이 없어 구매를 취소했어요.', 'err')
         return 0
       }
-      playSound(p, 'minecraft:ui.toast.challenge_complete', 0.22, 1.2)
       var msgR = 'Lv.1 ' + rodDef.name + ' 구매 완료! -' + F.comma(costR) + '원'
       try { p.tell(Text.of('§a[낚시상점] §f' + msgR)) } catch (e2) {}
       sendShopState(p, msgR, 'ok')
@@ -3194,7 +3188,6 @@
         sendRodState(p, '낚싯대를 교체하지 못해 비용을 돌려드렸어요. 잠시 후 다시 시도해 주세요.', 'err')
         return 0
       }
-      playSound(p, 'minecraft:ui.toast.challenge_complete', 0.30, 1.25)
       playSound(p, 'minecraft:entity.player.levelup', 0.25, 1.35)
       var msg = '강화 성공! ' + cur.name + ' → ' + next.name + ' (-' + F.comma(cost) + '원)'
       try { p.tell(Text.of('§a[낚시] §f' + msg)) } catch (e1) {}
@@ -3228,7 +3221,6 @@
       sendRodState(p, '파츠를 저장하지 못해 비용을 돌려드렸어요.', 'err')
       return 0
     }
-    playSound(p, 'minecraft:ui.toast.challenge_complete', 0.22, 1.2)
     var msg = F.KIND_LABEL[part.kind] + ' ' + part.name + ' 구매 완료! -' + F.comma(price) + '원'
     try { p.tell(Text.of('§a[낚시] §f' + msg)) } catch (e1) {}
     sendRodState(p, msg, 'ok')
