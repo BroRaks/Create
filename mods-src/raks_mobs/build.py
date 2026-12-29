@@ -10,6 +10,8 @@
     ~/.gradle/caches/neoformruntime/intermediate_results/rename_*_output.jar (아래 GRADLE_USER_HOME 탐색)
   · NeoForge 21.1.268 universal jar — NEOFORGE_JAR 환경변수 또는 /workspace/tmp/nf/neoforge-universal.jar
   · GeckoLib 4.9.6 — ../../pack/mods/geckolib-neoforge-1.21.1-4.9.6.jar (모드팩에 이미 포함)
+  · BOMD 1.3.3 · CerbonsAPI 1.3.0 — ../../pack/mods/ 의 BOMD-NeoForge-1.21-1.3.3.jar · CerbonsAPI-NeoForge-1.21-1.3.0.jar
+    (공허의 꽃 믹신 VoidBlossomBladeActionMixin · VoidBlossomPetalBladeRendererMixin 이 BOMD 타입을 직접 참조 — 2026-12-30)
   · FML / bus / 라이브러리 jar — Gradle 캐시(modules-2) 전체를 classpath 로 사용
   · JDK 21 javac — JAVA_HOME · PATH · /workspace/mobs_build/jdk21 · /workspace/tmp/jdk-* 순으로 탐색
 
@@ -91,6 +93,11 @@ def collect_classpath() -> str:
     if not gecko.is_file():
         raise SystemExit(f"GeckoLib jar 없음: {gecko}")
     jars = {str(mc), str(nf), str(gecko)}
+    # BOMD · CerbonsAPI — 공허의 꽃 믹신(BladeAction · PetalBladeRenderer) 타입 참조용 (팩에 이미 포함)
+    for extra in ("BOMD-NeoForge-1.21-1.3.3.jar", "CerbonsAPI-NeoForge-1.21-1.3.0.jar"):
+        ep = MODS_DIR / extra
+        if ep.is_file():
+            jars.add(str(ep))
     for r in (os.environ.get("GRADLE_USER_HOME"), "/workspace/mobs_build/gradlehome",
               os.path.expanduser("~/.gradle")):
         if not r:

@@ -6,7 +6,8 @@
   "mixins": [
     "WomLootBlockMixin",
     "WomSkillLootBlockMixin",
-    "BoarEnrageMixin"
+    "BoarEnrageMixin",
+    "VoidBlossomBladeActionMixin"
   ],
   "client": [
     "PlayerModelMixin",
@@ -21,7 +22,9 @@
     "FishingHookRendererMixin",
     "ItemEntityRendererMixin",
     "VoidBlossomIndicatorMixin",
-    "VoidBlossomClientSpikeHandlerMixin"
+    "VoidBlossomClientSpikeHandlerMixin",
+    "VoidBlossomSporeBallMixin",
+    "VoidBlossomPetalBladeRendererMixin"
   ],
   "injectors": {
     "defaultRequire": 0

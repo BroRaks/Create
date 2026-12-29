@@ -53,6 +53,96 @@ public final class VoidBlossomFxHook {
     private static final double IMPACT_RADIUS = TILE_HALF + 0.6;
     private static final double IMPACT_MS = 520.0;
 
+    // ── 2026-12-30 포자탄 SP-B「독성 균사 격자 타일」 (15×15 1장 · 독 해골 웅덩이) ─────────
+    /** SP-B 장판 반폭 7.5 블록 = 15×15 (BOMD 반경 7 원 149칸 외접 정사각). */
+    private static final double SPORE_RADIUS = 7.5;
+    private static final double SPORE_IMPACT_MS = 520.0;
+    /** 착탄 순간부터 원본 `+` 숨김만 할 spore_indicator 창 길이 = riftTime 1,500ms + 여유 400ms. */
+    private static final long SPORE_WINDOW_NS = 1_900_000_000L;
+    /** 창 안의 spore_indicator 좌표가 이 장판(반폭 7.5 + 여유) 안인지 판정. */
+    private static final double SPORE_WINDOW_HALF = 8.5;
+    private static volatile long sporeWindowUntilNs = 0L;
+    private static volatile double sporeWinX = 0.0, sporeWinZ = 0.0;
+
+    // ── 2026-12-30 꽃잎 칼날 BL-B「크리스탈 블레이드 라인」 (실제 ±20° 라인 1:1) ──────
+    private static final double BLADE_HALF_WIDTH = 1.5;
+    private static final double BLADE_HALF_LEN = 8.0;
+    /** PetalBladeProjectile ProjectileData.speed = 0.9 블록/틱. */
+    private static final double BLADE_SPEED_PER_TICK = 0.9;
+    private static final double BLADE_TRAIL_MS = 220.0;
+    /** 대상 AABB 중심 = 발 높이 + 0.9 (플레이어 높이 1.8 의 절반) → 바닥 블록 y 보정. */
+    private static final double PLAYER_HALF_HEIGHT = 0.9;
+
+    /**
+     * 포자탄 착탄 순간 — BOMD SporeBallProjectile.handleEntityEvent(byte)5 HEAD (클라 이벤트 5 는 착탄 1회).
+     *  center = blockPosition + 0.5 (doExplosion 의 RiftBurst 중심과 같은 식) · floorY = blockPosition.getY() (장판을 깔 바닥 위 공기 블록).
+     *  → SP-B 15×15 독성 균사 격자 장판 1장 (1,500ms) + 1,500ms 지연 SP-B 독 폭발 충격파 1장 (520ms).
+     *  이 1.5초 창에 도착하는 spore_indicator 149패킷은 VoidBlossomIndicatorMixin → applyIndicator 가 원본 `+` 숨김만 한다.
+     */
+    public static void onSporeBallBurst(double cx, double floorY, double cz) {
+        try {
+            if (!Double.isFinite(cx) || !Double.isFinite(floorY) || !Double.isFinite(cz)) return;
+            sporeWinX = cx; sporeWinZ = cz;
+            sporeWindowUntilNs = System.nanoTime() + SPORE_WINDOW_NS;
+            RaksFx.vbSpore(cx, floorY, cz, SPORE_RADIUS, SPORE_FUSE_MS, 0.0);
+            RaksFx.vbSporeImpact(cx, floorY, cz, SPORE_RADIUS, SPORE_IMPACT_MS, SPORE_FUSE_MS);
+        } catch (Throwable ignored) {}
+    }
+
+    /** 착탄 직후 1.5초 창 안에서 그 포자탄 장판 범위에 들어오는 spore_indicator 패킷인가. */
+    public static boolean inSporeWindow(double x, double z) {
+        long until = sporeWindowUntilNs;
+        if (until <= 0L || System.nanoTime() > until) return false;
+        return Math.abs(x - sporeWinX) <= SPORE_WINDOW_HALF && Math.abs(z - sporeWinZ) <= SPORE_WINDOW_HALF;
+    }
+
+    /**
+     * 꽃잎 칼날 발사 1회 (11발 직선 라인) — BOMD BladeAction.lambda$perform$5 의 MathUtils.lineCallback 가로채기.
+     *  start/end = BOMD 가 실제로 만든 ±20° 라인 끝점 (대상 중심 ± 7.0) · eye = 보스 눈 좌표 (투사체 발사점 = eye + 1블록).
+     *  → 실제 라인의 바닥 투영으로 BL-B 직선 예고 밴드(반폭 1.5 · 반길이 8.0) 1장 + 도달 시각에 맞춰 BL-B 관통 궤적 220ms.
+     */
+    public static void onBladeVolley(double sx, double sy, double sz, double ex, double ey, double ez,
+                                     double ox, double oy, double oz) {
+        try {
+            double[] plan = planBladeVolley(sx, sy, sz, ex, ey, ez, ox, oy, oz);
+            if (plan == null) return;
+            applyBladeLine(plan[0], plan[1], plan[2], plan[3], plan[4], plan[5], plan[6], plan[7]);
+        } catch (Throwable ignored) {}
+    }
+
+    /**
+     * 꽃잎 칼날 1회 라인 → 예고/궤적 파라미터 계산 (서버 믹신이 패킷으로 뿌릴 때 사용).
+     * @return {cx, floorY, cz, halfW, halfLen, dirRad, durMs, trailMs} 또는 불량 입력이면 null
+     */
+    public static double[] planBladeVolley(double sx, double sy, double sz, double ex, double ey, double ez,
+                                           double ox, double oy, double oz) {
+        if (!Double.isFinite(sx) || !Double.isFinite(sy) || !Double.isFinite(sz)
+                || !Double.isFinite(ex) || !Double.isFinite(ey) || !Double.isFinite(ez)) return null;
+        double cx = (sx + ex) * 0.5, cy = (sy + ey) * 0.5, cz = (sz + ez) * 0.5;
+        double hdx = ex - sx, hdz = ez - sz;
+        if (Math.abs(hdx) < 1e-4 && Math.abs(hdz) < 1e-4) return null;
+        // rectQuad 로컬 lz(길이) 축 = (-sin ang, cos ang) → 길이 방향 (hdx, hdz) 와 일치하는 ang
+        double ang = Math.atan2(hdz, hdx) - Math.PI * 0.5;
+        // 바닥 높이 — 라인 중심(= 대상 AABB 중심 y · 발 높이 + 0.9) 기준 (라인은 ±20° 세로 기울기를 가질 수 있다)
+        double floorY = Math.floor(cy - PLAYER_HALF_HEIGHT + 0.05);
+        double flightMs = 260.0;
+        if (Double.isFinite(ox) && Double.isFinite(oy) && Double.isFinite(oz)) {
+            double dx = cx - ox, dy = cy - (oy + 1.0), dz = cz - oz;   // 발사점 = 보스 눈 + yAxis 1블록
+            double dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
+            flightMs = Math.max(120.0, Math.min(2400.0, dist / BLADE_SPEED_PER_TICK * 50.0));
+        }
+        return new double[] { cx, floorY, cz, BLADE_HALF_WIDTH, BLADE_HALF_LEN, ang, flightMs, BLADE_TRAIL_MS };
+    }
+
+    /** BL-B 예고 1장 + 지연 궤적 1장 (클라이언트 렌더 목록) — 서버 패킷(VoidBladeLinePayload) 수신 시 각 클라이언트가 호출. */
+    public static void applyBladeLine(double cx, double y, double cz, double halfW, double halfLen,
+                                      double dirRad, double durMs, double trailMs) {
+        try {
+            RaksFx.vbLine(cx, y, cz, halfW, halfLen, dirRad, durMs, 0.0);
+            RaksFx.vbTrail(cx, y, cz, halfW, halfLen, dirRad, trailMs, durMs);
+        } catch (Throwable ignored) {}
+    }
+
     /**
      * 파티클 패킷 처리(VoidBlossomIndicatorMixin → ClientPacketListener.handleParticleEvent HEAD).
      * 공허의 꽃 바닥 인디케이터 패킷이면 원본 `+` 파티클을 취소하고 그 좌표에 S2-C 장판을 띄운다. true = 패킷 취소.
@@ -84,6 +174,9 @@ public final class VoidBlossomFxHook {
                 fuse = WAVE_FUSE_MS;
                 delayedImpact = false;
             } else if (ID_SPORE.equals(id)) {
+                // 2026-12-30 SP-B — 포자탄 착탄 창(1.5초) 안의 spore_indicator 149패킷은 원본 `+` 숨김만.
+                //   단일 15×15 장판(vbSpore) + 지연 독 폭발(vbSporeImpact)은 onSporeBallBurst 가 1번만 띄운다.
+                if (inSporeWindow(x, z)) return true;
                 fuse = SPORE_FUSE_MS;
                 delayedImpact = true;       // 포자 폭발은 SpikeS2CPacket 이 없고 RiftBurst 가 riftTime 뒤 기둥 파티클을 띄운다
             } else {

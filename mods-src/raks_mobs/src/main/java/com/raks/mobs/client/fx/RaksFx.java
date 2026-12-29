@@ -57,8 +57,12 @@ public final class RaksFx {
     //   커스텀 연속 포격(2중 사각 텔레그래프 SHAPE_VB_SQUARE·추적 키·연속 빔 낙하)은 삭제(2026-12-29).
     public static final int SHAPE_VB_CIRCLE = 16;   // 사각 장판 예고 (r = 반폭 블록 · v3 코어 플라즈마) — 함수 이름은 기존 호환 유지
     public static final int SHAPE_VB_BEAM = 17;     // 굵은 수직 빛기둥 (r = 반폭 · inner = 높이)
-    public static final int SHAPE_VB_LINE = 18;     // 직선 밴드 예고 (r = 반폭 · inner = 길이 · dirRad = 방향)
+    public static final int SHAPE_VB_LINE = 18;     // 직선 밴드 예고 (r = 반폭 · inner = 길이 · dirRad = 방향) — BL-B 크리스탈 블레이드 라인
     public static final int SHAPE_VB_IMPACT = 19;   // 착탄 사각 충격파 (r = 반지름 · v3 impact_square_wave)
+    // ── 2026-12-30 공허의 꽃 포자탄 SP-B「독성 균사 격자 타일」 · 꽃잎 칼날 BL-B「크리스탈 블레이드 라인」 ──
+    public static final int SHAPE_VB_SPORE = 20;    // 포자탄 15×15 독성 균사 격자 장판 (SP-B · 1,500ms · 반폭 7.5)
+    public static final int IMPACT_VB_SPORE = 21;   // 포자탄 착탄 — SP-B 독 폭발 (520ms · 요철 사각 파면·물결 링·사각 블록 파편 26·독 방울)
+    public static final int SHAPE_VB_TRAIL = 22;    // 꽃잎 칼날 관통 궤적 — BL-B 크리스탈 블레이드 잔상 (220ms)
     public static final int SLAM_SPORE = 0;         // 균사체 포자 군주 — 독빛 청록/진홍 보라 대검 궤적
     public static final int SLAM_DRAGON = 1;        // 삼두 흑요석 드래곤 — 딥 퍼플/청백 양 날개 궤적
 
@@ -434,6 +438,39 @@ public final class RaksFx {
     public static void vbImpact(double x, double y, double z, double radius, double durMs, double delayMs) {
         double r = clampD(radius, 0.5, 28.0, 3.0);
         addVb(SHAPE_VB_IMPACT, x, y, z, r, 0.0, 0.0, 0.0, clampD(durMs, 180.0, 1600.0, 520.0), delayMs);
+    }
+
+    /**
+     * 공허의 꽃 포자탄 SP-B「독성 균사 격자 타일」 장판 — 반폭 half(블록)를 블록 격자에 스냅해 정사각형 변이 정수 블록 선과 일치.
+     *  반폭 7.5 = 15×15 블록 (BOMD 반경 7 원 149칸 외접) · 예고 1,500ms · 가운데→바깥 독 웅덩이 격자.
+     */
+    public static void vbSpore(double x, double y, double z, double half, double durMs, double delayMs) {
+        double hs = clampD(half, 0.5, 32.0, 7.5);
+        double gx = Math.round(x - hs) + hs;
+        double gz = Math.round(z - hs) + hs;
+        addVb(SHAPE_VB_SPORE, gx, y, gz, hs, 0.0, 0.0, 0.0, durMs, delayMs);
+    }
+
+    /**
+     * 공허의 꽃 포자탄 착탄 — SP-B 독 폭발 (요철 사각 파면 2겹 + 물결 링 + 사각 블록 파편 26개 + 독 방울/포자 구름 · 520ms).
+     *  r = 반폭(블록 · 장판과 같은 7.5) · 중심은 vbSpore 와 같은 블록 격자 스냅.
+     */
+    public static void vbSporeImpact(double x, double y, double z, double radius, double durMs, double delayMs) {
+        double r = clampD(radius, 0.5, 32.0, 7.5);
+        double gx = Math.round(x - r) + r;
+        double gz = Math.round(z - r) + r;
+        addVb(IMPACT_VB_SPORE, gx, y, gz, r, 0.0, 0.0, 0.0, clampD(durMs, 180.0, 1600.0, 520.0), delayMs);
+    }
+
+    /**
+     * 공허의 꽃 꽃잎 칼날 BL-B「크리스탈 블레이드 라인」 관통 궤적 — 중심 기준 길이 2*length · 폭 2*halfWidth · 방향 dirRad.
+     *  도달 시각(비행 시간)에 맞춰 delayMs 로 발사한다 (기본 220ms).
+     */
+    public static void vbTrail(double x, double y, double z, double halfWidth, double length, double dirRad,
+                               double durMs, double delayMs) {
+        double hw = clampD(halfWidth, 0.4, 12.0, 1.5);
+        double hl = clampD(length, 1.0, 40.0, 8.0);
+        addVb(SHAPE_VB_TRAIL, x, y, z, hw, hl, 0.0, dirRad, clampD(durMs, 60.0, 2000.0, 220.0), delayMs);
     }
 
     /** 키잉 효과 즉시 제거 (중도 취소·정리용). */

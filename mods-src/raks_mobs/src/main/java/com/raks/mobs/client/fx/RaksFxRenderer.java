@@ -10,6 +10,7 @@ import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -99,6 +100,14 @@ public final class RaksFxRenderer {
     private static final ResourceLocation TEX_VB_WAVE = rl("vb_impact_wave.png");
     private static final ResourceLocation TEX_VB_LINE = rl("vb_telegraph_line.png");
     private static final ResourceLocation TEX_VB_PLATE = rl("vb_plate.png");
+    // ── 2026-12-30 포자탄 SP-B「독성 균사 격자 타일」 4장 + 꽃잎 칼날 BL-B「크리스탈 블레이드 라인」 궤적 1장 ──
+    //    SP-B: /workspace/void_spb_blb_work/textures/SPB_mycelium/ (v2 독 리터칭) · BL-B: /workspace/blade_vfx_work/textures_blade/BLB_crystalblade/
+    //    (vb_telegraph_line.png 는 BL-B telegraph_line 으로 교체 · vb_blade_trail.png 신규)
+    private static final ResourceLocation TEX_VB_SP_ZONE = rl("vb_spore_zone.png");
+    private static final ResourceLocation TEX_VB_SP_FRAME = rl("vb_spore_frame.png");
+    private static final ResourceLocation TEX_VB_SP_POOL = rl("vb_spore_pool.png");
+    private static final ResourceLocation TEX_VB_SP_IMPACT = rl("vb_spore_impact.png");
+    private static final ResourceLocation TEX_VB_BLADE_TRAIL = rl("vb_blade_trail.png");
 
     private static final Map<ResourceLocation, RenderType> RT = new ConcurrentHashMap<>();
     private static boolean errorLogged = false;
@@ -1139,6 +1148,18 @@ public final class RaksFxRenderer {
                 drawVbImpact(bs, m, x, y, z, (float) f.r, t);
                 break;
             }
+            case RaksFx.SHAPE_VB_SPORE: {
+                drawVbSpore(bs, m, x, y, z, (float) f.r, t);
+                break;
+            }
+            case RaksFx.IMPACT_VB_SPORE: {
+                drawVbSporeImpact(bs, m, x, y, z, (float) f.r, t);
+                break;
+            }
+            case RaksFx.SHAPE_VB_TRAIL: {
+                drawVbTrail(bs, m, x, y, z, (float) f.r, (float) Math.max(1.0, f.inner), (float) f.dirRad, t, cr, cu);
+                break;
+            }
             case RaksFx.IMPACT_CIRCLE: {
                 VertexConsumer vc = bs.getBuffer(type(TEX_SHOCK));
                 float R = (float) (f.r * (0.25F + 0.85F * t));
@@ -1181,6 +1202,25 @@ public final class RaksFxRenderer {
     private static final int VB_GOLD_HI = 0xFFF8D2;
     private static final int VB_VIOLET = 0xB36BFF;
     private static final int VB_VIOLET_HI = 0xE4C6FF;
+    // ── 2026-12-30 SP-B「독성 균사 격자 타일」 · BL-B「크리스탈 블레이드 라인」 색 ──
+    private static final int SPB_NEON = 0x7DFF9E;       // 균사 프레임 (네온 그린 고정)
+    private static final int SPB_VIOLET = 0x9B52FF;     // 중심 농축 독 웅덩이 (보라 — 초록 위에서 이중 톤)
+    private static final int SPB_TOXIC = 0x7AFF3C;      // 착탄 파면 본체 (독 그린)
+    private static final int SPB_LIME = 0x9CFF3A;       // 착탄 두 번째 파면 · 사각 블록 파편
+    private static final int SPB_LIME_HI = 0xC4FF3C;    // 사각 블록 파편 밝은 면
+    private static final int SPB_CORE = 0xEAC8FF;       // 백열 보라 코어
+    private static final int SPB_VIOLET_HI = 0xE4C6FF;  // 밝은 보라 (충격 프레임·물결 링·파편)
+    private static final int BLB_CRYSTAL = 0xD9C8FF;    // BL-B 크리스탈 검신
+    private static final int BLB_VIOLET = 0xB98CFF;     // BL-B 바이올렛 궤적
+    private static final int BLB_HALO = 0x8C5BFF;       // BL-B 광휘
+
+    /** SP-B 독 위험도 색 — 흰색으로 뜨지 않고 초록 형광 유지: 에메랄드 → 라임 → 연노랑 → 밝은 라임. */
+    private static int rampSporeB(float t) {
+        float tc = clamp01(t);
+        if (tc < 0.40F) return mixCol(0x3FE08C, 0x9CFF3A, tc / 0.40F);
+        if (tc < 0.75F) return mixCol(0x9CFF3A, 0xC4FF3C, (tc - 0.40F) / 0.35F);
+        return mixCol(0xC4FF3C, 0xE0FF6A, (tc - 0.75F) / 0.25F);
+    }
 
     /** 위험도 진행 색 — 0.0~0.35 흰노랑→노랑 · 0.35~0.70 노랑→주황 · 0.70~1.0 주황→빨강. */
     private static int rampRisk(float t) {
@@ -1244,8 +1284,10 @@ public final class RaksFxRenderer {
     }
 
     /**
-     * 공허의 꽃 꽃잎 칼날 직선 밴드(S2-C) — v3 draw_vb_sqline_v3. 중심 기준 hl 길이 · hw 반폭 · ang 방향.
-     *  plate 어두운 판 → line 골드(전체) → line 연금(0.88/0.965) → 가운데서 길이로 차오르는 게이지(plate+line).
+     * 공허의 꽃 꽃잎 칼날 직선 밴드 — 2026-12-30 BL-B「크리스탈 블레이드 라인」 개정.
+     *  중심 기준 hl 길이 · hw 반폭 · ang 방향 (rectQuad uvSwap — telegraph_line 512×96 = 16×3블록 · 32px/블록).
+     *  예고(plate → line 골드 → 연금 → 가운데→양끝 게이지) → 차징하며 양옆으로 조여듬(폭 3.0 → 1.3블록 · hw×(1−0.56·shr))
+     *  → 백열 코어 채널(가운데가 가장 뜨겁다 · 0.52/0.17/0.06 halfW) — sim /workspace/blade_vfx_work draw_telegraph → draw_charge.
      */
     private static void drawVbLine(MultiBufferSource.BufferSource bs, Matrix4f m,
                                    float x, float y, float z, float halfW, float halfLen, float ang, float t) {
@@ -1254,14 +1296,36 @@ public final class RaksFxRenderer {
         int rc = rampRisk(tc);
         VertexConsumer vplate = bs.getBuffer(type(TEX_VB_PLATE));
         VertexConsumer vline = bs.getBuffer(type(TEX_VB_LINE));
+        // 0) 수축·차징 진행도 (0.45 이후 급격히 조여든다) — 폭 3.0 → 1.3블록
+        float ch = sstep(0.45F, 1.0F, tc);
+        float shr = ch * (float) Math.pow(tc, 1.8);
+        float hw2 = halfW * (1F - 0.56F * shr);
+        float ln = halfLen * (1F - 0.06F * shr);
+        float pulse = (ch > 0.05F) ? (0.80F + 0.20F * (float) Math.sin(tc * 64F)) : 1F;
+        // 1) 어두운 대비 판 + 원래 폭 외곽 가이드 레일 (차징하며 잔상으로 옅어진다)
         rectQuad(vplate, m, x, y + 0.10F, z, halfW + 0.18F, halfLen + 0.18F, ang, 0x07040C, 190, false);
-        rectQuad(vline, m, x, y + 0.15F, z, halfW, halfLen, ang, VB_GOLD, 252, true);
-        rectQuad(vline, m, x, y + 0.16F, z, halfW * 0.88F, halfLen * 0.965F, ang, VB_GOLD_HI, 125, true);
+        rectQuad(vline, m, x, y + 0.15F, z, halfW, halfLen, ang, VB_GOLD, (int) (252F - 150F * ch), true);
+        rectQuad(vline, m, x, y + 0.16F, z, halfW * 0.88F, halfLen * 0.965F, ang, VB_GOLD_HI, (int) (125F - 70F * ch), true);
+        // 2) 가운데→양끝으로 차오르는 위험 게이지
         float e = 1F - (1F - tc) * (1F - tc);
-        float ln = halfLen * Math.max(0.12F, e);
-        rectQuad(vplate, m, x, y + 0.17F, z, halfW * 0.87F, ln, ang, rc, (int) ((0.14F + 0.22F * tc) * 255F), false);
-        rectQuad(vline, m, x, y + 0.18F, z, halfW * 0.87F, ln, ang, rc, (int) ((0.48F + 0.44F * tc) * 255F), true);
-        rectQuad(vline, m, x, y + 0.19F, z, halfW * 0.80F, ln * 0.95F, ang, mixCol(rc, 0xFFFFFF, 0.45F), (int) (115F + 70F * tc), true);
+        float lfill = ln * Math.max(0.12F, e);
+        rectQuad(vplate, m, x, y + 0.17F, z, hw2 * 0.87F, lfill, ang, rc, (int) ((0.14F + 0.22F * tc) * 255F), false);
+        rectQuad(vline, m, x, y + 0.18F, z, hw2 * 0.87F, lfill, ang, rc, (int) ((0.48F + 0.44F * tc) * 255F), true);
+        // 3) 조여든 본체 (수축 폭) 또는 예고 초반의 연금 게이지
+        if (ch > 0.02F) {
+            rectQuad(vplate, m, x, y + 0.19F, z, hw2 + 0.20F, ln + 0.20F, ang, 0x07040C, (int) (215F * ch), false);
+            rectQuad(vline, m, x, y + 0.20F, z, hw2, ln, ang, rc, (int) (255F * ch), true);
+            rectQuad(vline, m, x, y + 0.21F, z, hw2 * 0.86F, ln * 0.97F, ang, mixCol(rc, 0xFFFFFF, 0.55F), (int) (215F * pulse * ch), true);
+        } else {
+            rectQuad(vline, m, x, y + 0.19F, z, halfW * 0.80F, lfill * 0.95F, ang, mixCol(rc, 0xFFFFFF, 0.45F), (int) (115F + 70F * tc), true);
+        }
+        // 4) 백열 코어 채널 — 가운데가 가장 뜨겁다 (수축이 진행될수록 강해진다)
+        if (ch > 0.06F) {
+            rectQuad(vplate, m, x, y + 0.22F, z, hw2 * 0.52F, ln * 0.94F, ang, mixCol(rc, 0xFFFFFF, 0.30F), (int) (170F * pulse * ch), false);
+            rectQuad(vline, m, x, y + 0.23F, z, hw2 * 0.52F, ln * 0.94F, ang, 0xFFFFFF, (int) (120F * pulse * ch), true);
+            rectQuad(vplate, m, x, y + 0.24F, z, hw2 * 0.17F, ln * 0.88F, ang, 0xFFFFFF, (int) (215F * pulse * ch), false);
+            rectQuad(vplate, m, x, y + 0.25F, z, hw2 * 0.06F, ln * 0.80F, ang, 0xFFFFFF, (int) (255F * ch), false);
+        }
     }
 
     /** 공허의 꽃 굵은 수직 빛기둥 — 보라 광휘 + 황금 기둥 + 백열 코어 + 바닥 섬광. */
@@ -1318,6 +1382,190 @@ public final class RaksFxRenderer {
         flatQuad(vring, m, x, y + 0.16F, z, rr * 0.97F, rr * 0.97F, 0xFFF0C8, Math.min(255, (int) (a * 1.15F)));
         float core = Math.max(0.2F, rr * 0.14F);
         flatQuad(vplate, m, x, y + 0.18F, z, core, core, 0xFFF3C4, (int) (a * 0.85F));
+    }
+
+    // ── 2026-12-30 공허의 꽃 포자탄 SP-B「독성 균사 격자 타일」 — sim /workspace/void_spore_s2c_work draw_sp_b · draw_sp_impact ──
+    /**
+     * SP-B 예고 장판 — 네온 그린 균사 프레임 + 가운데→바깥으로 차오르는 독 웅덩이 격자 + 보라 농축 독 해골 코어.
+     *  · S = 반폭(블록 · 7.5 = 15×15) · fr = 0.90S·(1−(1−t)²) (S2-C 채움 공식 그대로) · 채움 색은 독 램프(초록 형광 유지).
+     *  · 3중 구조: zone(독 웅덩이 격자) / frame(균사 프레임) / pool(보라 해골 독 웅덩이) + 선단 하이라이트 프레임.
+     */
+    private static void drawVbSpore(MultiBufferSource.BufferSource bs, Matrix4f m,
+                                    float x, float y, float z, float S, float t) {
+        if (S <= 0.1F) return;
+        float tc = clamp01(t);
+        int rc = rampSporeB(tc);
+        float pulse = (tc > 0.78F) ? (0.74F + 0.26F * (float) Math.sin(tc * 60F)) : 1F;
+        VertexConsumer vzone = bs.getBuffer(type(TEX_VB_SP_ZONE));
+        VertexConsumer vframe = bs.getBuffer(type(TEX_VB_SP_FRAME));
+        VertexConsumer vpool = bs.getBuffer(type(TEX_VB_SP_POOL));
+        VertexConsumer vplate = bs.getBuffer(type(TEX_VB_PLATE));
+        // 1) 어두운 대비 사각 판 (15×15 판정 히트박스)
+        flatQuad(vplate, m, x, y + 0.10F, z, S * 1.06F, S * 1.06F, 0x07040C, 195);
+        // 2) 네온 그린 독 균사 프레임 (고정 · 모서리 포자 주머니 · 변 중앙 꼬투리)
+        flatQuad(vframe, m, x, y + 0.15F, z, S, S, SPB_NEON, 245);
+        // 3) 가운데→바깥으로 차오르는 독 웅덩이 격자 (독 램프: 에메랄드→라임→연두→밝은 라임)
+        float e = 1F - (1F - tc) * (1F - tc);
+        float fr = S * 0.90F * Math.max(0.06F, e);
+        flatQuad(vzone, m, x, y + 0.17F, z, fr, fr, rc, (int) ((0.70F + 0.26F * tc) * 255F * pulse));
+        // 4) 중심 보라 농축 독 웅덩이 (독 해골&교차뼈) — 초록 위 반투명 보라 → 보라-형광 라임 이중 톤
+        flatQuad(vpool, m, x, y + 0.18F, z, fr * 0.52F, fr * 0.52F, SPB_VIOLET, (int) ((0.62F + 0.30F * tc) * 255F * pulse));
+        // 5) 진행 선단 밝은 프레임 (같은 기하 프레임을 고휘도로 덧칠)
+        flatQuad(vframe, m, x, y + 0.19F, z, fr, fr, mixCol(rc, 0xFFFFFF, 0.40F), (int) (225F * pulse));
+    }
+
+    /**
+     * SP-B 착탄 — 독 폭발: 요철 사각 파면 2겹 + 물결 링 + 사각 블록 파편 26개 + 독 방울/포자 구름(impact 텍스처) + 백열 코어.
+     *  R = 반폭(블록 · 7.5) · rr = R·(0.42+0.78·(1−(1−t)²)) · a = (1−t)^1.35·240 — S2-C drawVbImpact 와 같은 3겹 구조에 독 모티프.
+     */
+    private static void drawVbSporeImpact(MultiBufferSource.BufferSource bs, Matrix4f m,
+                                           float x, float y, float z, float R, float t) {
+        float tc = clamp01(t);
+        float eo = 1F - (1F - tc) * (1F - tc);
+        int a = (int) (Math.pow(1F - tc, 1.35F) * 240F);
+        if (a <= 3) return;
+        float rr = R * (0.42F + 0.78F * eo);
+        VertexConsumer vimp = bs.getBuffer(type(TEX_VB_SP_IMPACT));
+        VertexConsumer vframe = bs.getBuffer(type(TEX_VB_SP_FRAME));
+        VertexConsumer vplate = bs.getBuffer(type(TEX_VB_PLATE));
+        // 1) 바깥 요철 사각 파면 (독 그린 · 독 방울 16 · 포자 구름 12 · 사각 파편 26 베이크)
+        flatQuad(vimp, m, x, y + 0.12F, z, rr, rr, SPB_TOXIC, (int) (a * 0.95F));
+        // 2) 안쪽 요철 사각 파면 (한 박자 늦게 따라오는 연두 파면 — 2겹)
+        flatQuad(vimp, m, x, y + 0.135F, z, rr * 0.78F, rr * 0.78F, SPB_LIME, (int) (a * 0.52F));
+        // 3) 크리스탈 보라 충격 프레임 (프레임 텍스처 0.97배)
+        flatQuad(vframe, m, x, y + 0.16F, z, rr * 0.97F, rr * 0.97F, SPB_VIOLET_HI, Math.min(255, (int) (a * 1.15F)));
+        // 4) 퍼지는 물결 링 (터지는 독 웅덩이 파동)
+        float ringR = rr * (0.52F + 0.34F * eo);
+        float ringW = Math.max(0.16F, R * 0.05F);
+        ringBand(bs.getBuffer(type(TEX_RING)), m, x, y + 0.17F, z,
+                Math.max(0.0F, ringR - ringW), ringR, rimSegs(ringR), SPB_VIOLET_HI, (int) (a * 0.85F), tc * 1.5F);
+        // 5) 백열 보라 코어
+        float core = Math.max(0.2F, rr * 0.14F);
+        flatQuad(vplate, m, x, y + 0.18F, z, core, core, SPB_CORE, (int) (a * 0.90F));
+        // 6) 사각 블록 파편 26개 — 중심에서 바깥으로 튀어 오르며 회전 (3D 큐브 · 순수 시각)
+        drawVbSporeShards(bs, m, x, y, z, R, tc);
+    }
+
+    /** SP-B 착탄 사각 블록 파편 26개 — 독 라임/보라 교차 3D 큐브, 포물선으로 튀어 올랐다 가라앉는다 (월드 블록 파괴 0). */
+    private static void drawVbSporeShards(MultiBufferSource.BufferSource bs, Matrix4f m,
+                                          float x, float y, float z, float R, float tc) {
+        float fade = 0.55F + 0.45F * (1F - sstep(0.55F, 1.0F, tc));
+        if (fade <= 0.02F) return;
+        VertexConsumer vc = bs.getBuffer(type(TEX_SQ_FILL));
+        float unit = R / 7.5F;
+        float grow = (float) Math.pow(tc, 0.62F);
+        for (int i = 0; i < 26; i++) {
+            float h1 = h01(i * 7 + 3), h2 = h01(i * 13 + 11), h3 = h01(i * 19 + 5), h4 = h01(i * 29 + 17);
+            float ang = (float) (Math.PI * 2.0 * i / 26.0) + (h1 - 0.5F) * 0.42F;
+            float dist = R * (0.10F + 0.80F * grow) * (0.72F + 0.28F * h2);
+            float size = (0.085F + 0.105F * h3) * unit * (1F - 0.35F * tc);
+            float peak = (0.55F + 0.95F * h4) * unit;
+            float lt = clamp01(tc / 0.86F);
+            float hop = peak * 4F * lt * (1F - lt);
+            float bx = x + (float) Math.cos(ang) * dist;
+            float bz = z + (float) Math.sin(ang) * dist;
+            float cy = y + 0.16F + hop + size + 0.05F;
+            float yaw = ang + tc * (h3 - 0.5F) * 7.0F;
+            float tilt = (h4 - 0.5F) * 2.2F * tc;
+            int alpha = (int) (fade * 235F);
+            int tint = (i % 3 == 0) ? SPB_VIOLET_HI : ((i % 3 == 1) ? SPB_LIME : SPB_LIME_HI);
+            drawSlamCube(vc, m, bx, cy, bz, size, yaw, tilt, tint, 0xFFFFFF, alpha, i + 11);
+        }
+    }
+
+    // ── 2026-12-30 꽃잎 칼날 BL-B「크리스탈 블레이드 라인」 — 관통 궤적(SHAPE_VB_TRAIL) · 투사체 칼날 렌더 ──
+    /**
+     * BL-B 관통 궤적 — blade_trail 텍스처(512×96 · 16×3블록)가 밴드를 가로지르며 퍼지는 백열 궤적
+     *  + 가로 크리스탈 파편 30개(밴드를 따라 위·옆으로 튀어 오르는 크리스탈 조각). sim draw_trail + draw_air_fx(BLB).
+     */
+    private static void drawVbTrail(MultiBufferSource.BufferSource bs, Matrix4f m,
+                                    float x, float y, float z, float halfW, float halfLen, float ang, float t,
+                                    Vector3f cr, Vector3f cu) {
+        if (halfW <= 0.05F || halfLen <= 0.1F) return;
+        float tc = clamp01(t);
+        float eo = 1F - (1F - tc) * (1F - tc);
+        int a = (int) (Math.pow(1F - tc, 0.85F) * 255F);
+        if (a <= 4) return;
+        VertexConsumer vplate = bs.getBuffer(type(TEX_VB_PLATE));
+        VertexConsumer vline = bs.getBuffer(type(TEX_VB_LINE));
+        VertexConsumer vtrail = bs.getBuffer(type(TEX_VB_BLADE_TRAIL));
+        // 1) 잔상 늘어난 밴드 — 어두운 판 + 가이드 라인 + 크리스탈 블레이드 궤적
+        float ln = halfLen * (1F + 0.04F * eo);
+        float hw2 = halfW * (1F + 0.06F * eo);
+        rectQuad(vplate, m, x, y + 0.12F, z, hw2 + 0.16F, ln + 0.16F, ang, 0x07040C, (int) (a * 0.62F), false);
+        rectQuad(vline, m, x, y + 0.15F, z, hw2, ln, ang, BLB_CRYSTAL, (int) (a * 0.62F), true);
+        rectQuad(vtrail, m, x, y + 0.17F, z, hw2, ln, ang, BLB_VIOLET, (int) (a * 0.95F), true);
+        rectQuad(vtrail, m, x, y + 0.18F, z, hw2 * 0.66F, ln * 0.94F, ang, BLB_CRYSTAL, (int) (a * 0.55F), true);
+        // 2) 백열 코어 궤적
+        rectQuad(vplate, m, x, y + 0.19F, z, Math.max(0.10F, hw2 * 0.14F), ln * 0.90F, ang, 0xFFFFFF, (int) (a * 0.80F), false);
+        rectQuad(vplate, m, x, y + 0.20F, z, Math.max(0.05F, hw2 * 0.06F), ln * 0.78F, ang, 0xFFFFFF, (int) (a * 0.90F), false);
+        // 3) 가로 크리스탈 파편 30개 — 밴드 길이를 따라 위·옆으로 튀어 오르는 크리스탈 조각
+        VertexConsumer vcr = bs.getBuffer(type(TEX_LV5_CRYSTAL));
+        float c = (float) Math.cos(ang), s = (float) Math.sin(ang);
+        float dx = -s, dz = c;          // 밴드 길이 방향 (rectQuad 로컬 lz 축)
+        float wx = c, wz = s;           // 밴드 폭 방향 (로컬 lx 축)
+        float unit = halfLen / 8.0F;
+        float fade = 1F - sstep(0.68F, 1.0F, tc);
+        float rise = (float) Math.sin(Math.PI * Math.min(1F, tc * 1.2F));
+        for (int i = 0; i < 30; i++) {
+            float h1 = h01(i * 11 + 3), h2 = h01(i * 17 + 7), h3 = h01(i * 23 + 5), h4 = h01(i * 29 + 13);
+            float u = (h1 * 2F - 1F) * (halfLen * 0.86F);
+            float side = (i & 1) == 0 ? 1F : -1F;
+            float lat = side * (0.10F + 0.42F * h2) * halfW;
+            float L = (0.50F + 0.85F * h3) * unit;
+            float hgt = rise * L * (0.55F + 0.45F * h4);
+            float px = x + dx * u + wx * lat;
+            float pz = z + dz * u + wz * lat;
+            float py = y + 0.24F + hgt * 0.6F + L * 0.32F;
+            float rot = side * (h4 - 0.5F) * 1.4F + side * 0.25F;
+            int col = (i % 3 == 0) ? 0xFFFFFF : ((i % 3 == 1) ? BLB_CRYSTAL : 0xE4C6FF);
+            float al = fade * (0.55F + 0.45F * h2) * (a / 255F);
+            float sz = L * 0.62F;
+            camQuad(vcr, m, px, py, pz, cr, cu, sz * 0.55F, sz * 1.05F, rot, col, (int) (al * 235F));
+            camQuad(vcr, m, px, py, pz, cr, cu, sz * 0.26F, sz * 0.72F, rot, 0xFFFFFF, (int) (al * 190F));
+        }
+    }
+
+    /**
+     * BL-B 크리스탈 블레이드 — 꽃잎 칼날 투사체(PetalBladeProjectile) 렌더 교체용 (PetalBladeRenderer.render HEAD).
+     *  poseStack.last().pose() 는 카메라 기준 투사체 위치로 이미 이동된 행렬(로컬 원점 = 투사체 중심).
+     *  비행 방향을 카메라 평면에 투영한 각도로 칼날을 세우고 광휘(보라) → 크리스탈 검신 → 백열 코어 → 잔상 꼬리.
+     *  반환 true = 그렸음(원본 렌더 취소) · false = 그리지 못함(원본 유지).
+     */
+    public static boolean drawPetalBlade(PoseStack poseStack, MultiBufferSource buffer, Entity entity, float partialTick) {
+        try {
+            if (poseStack == null || buffer == null || entity == null) return false;
+            Minecraft mc = Minecraft.getInstance();
+            if (mc == null || mc.gameRenderer == null) return false;
+            Vec3 v = entity.getDeltaMovement();
+            float dx = 0F, dy = 0F, dz = 1F;
+            double len = v == null ? 0.0 : v.length();
+            if (len > 0.02) { dx = (float) (v.x / len); dy = (float) (v.y / len); dz = (float) (v.z / len); }
+            Quaternionf camQ = mc.gameRenderer.getMainCamera().rotation();
+            Vector3f cr = new Vector3f(1.0F, 0.0F, 0.0F).rotate(camQ);
+            Vector3f cu = new Vector3f(0.0F, 1.0F, 0.0F).rotate(camQ);
+            // 비행 방향을 카메라 평면에 투영 — camQuad 의 up 축(-sin rot, cos rot) = (a, b)
+            float a = dx * cr.x + dy * cr.y + dz * cr.z;
+            float b = dx * cu.x + dy * cu.y + dz * cu.z;
+            float al = (float) Math.sqrt(a * a + b * b);
+            float rot;
+            if (al > 0.05F) { a /= al; b /= al; rot = (float) Math.atan2(-a, b); } else { rot = 0F; }
+            Matrix4f m = poseStack.last().pose();
+            VertexConsumer vcr = buffer.getBuffer(type(TEX_LV5_CRYSTAL));
+            float flick = 0.88F + 0.12F * (float) Math.sin((entity.tickCount + partialTick) * 0.9F);
+            // 1) 잔상 꼬리 — 진행 반대 방향으로 늘어지는 보라·크리스탈 광휘
+            float tx = -dx * 0.95F, ty = -dy * 0.95F, tz = -dz * 0.95F;
+            camQuad(vcr, m, tx, ty, tz, cr, cu, 0.20F, 1.15F, rot, BLB_HALO, (int) (95F * flick));
+            camQuad(vcr, m, tx * 0.60F, ty * 0.60F, tz * 0.60F, cr, cu, 0.12F, 0.95F, rot, BLB_VIOLET, (int) (130F * flick));
+            camQuad(vcr, m, tx * 0.32F, ty * 0.32F, tz * 0.32F, cr, cu, 0.07F, 0.80F, rot, BLB_CRYSTAL, (int) (150F * flick));
+            // 2) 크리스탈 검신 — 광휘(보라) → 크리스탈 → 백열 코어
+            camQuad(vcr, m, 0F, 0F, 0F, cr, cu, 0.40F, 0.84F, rot, BLB_HALO, (int) (95F * flick));
+            camQuad(vcr, m, 0F, 0F, 0F, cr, cu, 0.24F, 0.68F, rot, BLB_CRYSTAL, (int) (240F * flick));
+            camQuad(vcr, m, 0F, 0F, 0F, cr, cu, 0.11F, 0.56F, rot, 0xFFFFFF, 245);
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
     }
 
     private static float clamp01(float v) {

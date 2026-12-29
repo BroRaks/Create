@@ -139,12 +139,20 @@ public class RaksMobs {
         modBus.addListener(RaksMobs::registerPayloads);
     }
 
-    /** 🐟 물고기 양손 번쩍 자랑(show_off) S2C 패킷 — raks_mobs:fish_showoff. */
+    /** 🐟 물고기 양손 번쩍 자랑(show_off) S2C 패킷 — raks_mobs:fish_showoff · ⚔️ 꽃잎 칼날 BL-B 라인 — raks_mobs:void_blade_line. */
     private static void registerPayloads(RegisterPayloadHandlersEvent event) {
-        event.registrar("1").playToClient(FishShowPayload.TYPE, FishShowPayload.STREAM_CODEC, (payload, ctx) ->
+        net.neoforged.neoforge.network.registration.PayloadRegistrar registrar = event.registrar("1");
+        registrar.playToClient(FishShowPayload.TYPE, FishShowPayload.STREAM_CODEC, (payload, ctx) ->
                 ctx.enqueueWork(() -> {
                     try {
                         com.raks.mobs.client.fish.FishShowClientState.onPayload(payload);
+                    } catch (Throwable ignored) {}
+                }));
+        registrar.playToClient(com.raks.mobs.network.VoidBladeLinePayload.TYPE, com.raks.mobs.network.VoidBladeLinePayload.STREAM_CODEC, (payload, ctx) ->
+                ctx.enqueueWork(() -> {
+                    try {
+                        com.raks.mobs.client.fx.VoidBlossomFxHook.applyBladeLine(payload.cx(), payload.y(), payload.cz(),
+                                payload.halfW(), payload.halfLen(), payload.dirRad(), payload.durMs(), payload.trailMs());
                     } catch (Throwable ignored) {}
                 }));
     }
