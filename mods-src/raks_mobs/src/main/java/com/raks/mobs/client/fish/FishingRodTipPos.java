@@ -1,5 +1,6 @@
 package com.raks.mobs.client.fish;
 
+import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.raks.mobs.fish.RaksFishingRodItem;
 import net.minecraft.client.Camera;
@@ -17,6 +18,7 @@ import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
+import org.joml.Vector4f;
 
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -163,6 +165,10 @@ public final class FishingRodTipPos {
         /** 1P: 캡처 프레임의 손 상태 — sway X/Y(도) 와 attackAnim. 조회 프레임 값으로 1프레임 지연을 보정한다. */
         public volatile boolean has1pState;
         public volatile float swayX1p, swayY1p, atk1p;
+        /** 1P: 캡처 프레임 손 패스의 투영행렬 m00·m11 — 손(70° 고정) 화면 픽셀을 월드 투영에서 재현하는 데 쓴다. 0 = 미기록. */
+        public volatile float proj00_1p, proj11_1p;
+        /** 1P: 캡처 프레임의 bobHurt·bobView 행렬(월드 투영에도 같은 B 가 곱해진다). null = 미기록. */
+        public volatile Matrix4f bob1p;
         /** 3P: 팁 − 소유자 렌더 위치(lerpPos) 상대 벡터(월드 축). 카메라가 돌아도 불변. */
         public volatile boolean has3p;
         public volatile float tx, ty, tz;
@@ -249,10 +255,24 @@ public final class FishingRodTipPos {
                 case FIRST_PERSON_RIGHT_HAND:
                 case FIRST_PERSON_LEFT_HAND: {
                     if (!local || !fpCam) return;
-                    Vector3f v = captureFirstPersonView(poseBefore, leftHand, tip, cam.rotation());
+                    // 2026-12-29 3차: 실제 GPU 모델뷰 × poseStack 으로 뷰 공간 팁을 구한다.
+                    //   바닐라(renderItemInHand): MV = R_cam⁻¹, pose = R_cam·B·H → MV·pose = B·H(뷰 공간).
+                    //   Iris 셰이더 HandRenderer: pose = Identity(H) 뷰 공간, MV = B → MV·pose = B·H(동일).
+                    //   (예전엔 pose 가 항상 R_cam·H 라 가정하고 conj(camRot) 를 곱해 셰이더에서 이중 회전됐다.)
+                    Vector3f v = null;
+                    try { v = captureFirstPersonViewFromRender(new Matrix4f(RenderSystem.getModelViewMatrix()).mul(poseBefore), leftHand, tip); }
+                    catch (Throwable ignored) {}
+                    if (v == null) v = captureFirstPersonView(poseBefore, leftHand, tip, cam.rotation()); // 바닐라 가정 폴백
                     if (v == null) return;
                     TipRecord rec = recordOf(player);
                     rec.fx = v.x; rec.fy = v.y; rec.fz = v.z; rec.t1p = now; rec.has1p = true;
+                    try { rec.bob1p = localBobMatrix(player, capturePartialTicks(mc)); } catch (Throwable ignored) {}
+                    try {
+                        Matrix4f hp = RenderSystem.getProjectionMatrix();
+                        if (hp != null && hp.m00() > 0.05F && hp.m11() > 0.05F && hp.m00() < 50F && hp.m11() < 50F) {
+                            rec.proj00_1p = hp.m00(); rec.proj11_1p = hp.m11();
+                        }
+                    } catch (Throwable ignored) {}
                     // 같은 프레임 손 렌더의 sway·attackAnim 을 함께 저장 → 조회 프레임에서 이 둘만 갈아끼워 1프레임 지연 제거.
                     if (mc.player instanceof LocalPlayer lp) {
                         float[] st = firstPersonHandState(lp, capturePartialTicks(mc));
@@ -300,6 +320,135 @@ public final class FishingRodTipPos {
         if (v == null) return null;
         v.rotate(new Quaternionf(camRot).conjugate());
         return isSaneViewTip(v.x, v.y, v.z) ? v : null;
+    }
+
+    /** 1인칭 캡처(실제 렌더 경로): MV(모델뷰) × poseStack → 뷰 공간 팁. 바닐라·Iris HandRenderer 모두 정확. */
+    public static Vector3f captureFirstPersonViewFromRender(Matrix4f mvTimesPose, boolean leftHand, float[] tipPx) {
+        if (mvTimesPose == null || tipPx == null) return null;
+        Vector3f v = rodTipFromPose(mvTimesPose, true, leftHand, tipPx);
+        if (v == null) return null;
+        return isSaneViewTip(v.x, v.y, v.z) ? v : null;
+    }
+
+    /** 원근 투영행렬인가(그림자 패스 직교행렬·비정상치 거부). */
+    public static boolean isPerspectiveProjection(Matrix4f p) {
+        if (p == null) return false;
+        try {
+            return Math.abs(p.m33()) < 0.1F && Math.abs(p.m23() + 1.0F) < 0.25F
+                    && p.m00() > 0.05F && p.m11() > 0.05F && p.m00() < 50F && p.m11() < 50F;
+        } catch (Throwable t) { return false; }
+    }
+
+    /** 지금 엔티티(월드) 패스의 RenderSystem 투영행렬(원근일 때만). */
+    public static Matrix4f activeWorldProjectionOrNull() {
+        try {
+            Matrix4f p = RenderSystem.getProjectionMatrix();
+            if (p == null) return null;
+            Matrix4f c = new Matrix4f(p);
+            return isPerspectiveProjection(c) ? c : null;
+        } catch (Throwable t) { return null; }
+    }
+
+    /**
+     * 1인칭 손 화면 픽셀 보정 — 손 패스는 FOV=70 고정(+Iris z 스케일) 투영으로 그려지고, 낚싯줄은
+     * 월드 투영(options.fov·줌·bob 등)으로 그려진다. 손 패스에서 팁이 찍히는 NDC(nx,ny)=P_h·(x,y)/(−z) 를
+     * 현재 월드 투영 P_w 에서 같은 NDC 로 보이는 뷰 벡터로 바꾼다: (x·P00_h/P00_w, y·P11_h/P11_w, z).
+     *   ★ 원근 투영이 아니면(그림자 패스 등) 원래 벡터 그대로.
+     */
+    public static Vector3f compensateViewForWorldProjection(Vector3f viewHand, float p00h, float p11h, Matrix4f worldProj) {
+        if (viewHand == null) return null;
+        if (!(p00h > 0.05F && p11h > 0.05F && p00h < 50F && p11h < 50F) || !isPerspectiveProjection(worldProj)) return viewHand;
+        float kx = p00h / worldProj.m00();
+        float ky = p11h / worldProj.m11();
+        if (!(kx > 0.05F && kx < 20F && ky > 0.05F && ky < 20F)) return viewHand;
+        return new Vector3f(viewHand.x * kx, viewHand.y * ky, viewHand.z);
+    }
+
+    /**
+     * 1P 최종 배치 — 손 체인 뷰 벡터 vNoBob(=M_now·D·l)을 '이번 프레임 손 패스가 그리는 화면 픽셀'에
+     * 정확히 오도록 현재 월드 투영 P_act 에 맞는 뷰 벡터로 바꾼다.
+     *   · 손 패스가 그리는 화면 NDC = P_h · (B_now·vNoBob) 의 x,y / (−z)   (손 FOV 70·Iris z 스케일 → m00/m11 동일)
+     *   · 월드 패스 clip = P_act · v_out (P_act = P_world·B_now — bob 포함). 같은 NDC·같은 깊이가 되도록
+     *     clip = (nx·w, ny·w, cz, w) 를 P_act⁻¹ 로 되돌려 v_out 을 구한다(깊이 보존).
+     *   · 원근 투영이 아니면(그림자 패스) 또는 비정상치면 B_now·vNoBob 그대로.
+     */
+    public static Vector3f placeAtHandNdc(Vector3f vNoBob, Matrix4f bNow, float p00h, float p11h, Matrix4f pAct) {
+        if (vNoBob == null) return null;
+        Vector3f u = (bNow == null) ? new Vector3f(vNoBob) : bNow.transformPosition(new Vector3f(vNoBob));
+        if (!isPerspectiveProjection(pAct)) return u;
+        if (!(p00h > 0.05F && p11h > 0.05F && p00h < 50F && p11h < 50F)) return u;
+        float d = -u.z;
+        if (!(d > 0.02F)) return u;
+        float nx = p00h * u.x / d, ny = p11h * u.y / d;
+        if (!(Float.isFinite(nx) && Float.isFinite(ny)) || Math.abs(nx) > 20.0F || Math.abs(ny) > 20.0F) return u;
+        try {
+            Vector4f c = pAct.transform(new Vector4f(vNoBob.x, vNoBob.y, vNoBob.z, 1.0F));
+            float w = c.w;
+            if (!(w > 0.02F)) return u;
+            Matrix4f inv = new Matrix4f(pAct).invert();
+            Vector4f vh = inv.transform(new Vector4f(nx * w, ny * w, c.z, w));
+            if (Math.abs(vh.w) < 1.0E-4F) return u;
+            Vector3f out = new Vector3f(vh.x / vh.w, vh.y / vh.w, vh.z / vh.w);
+            return (Float.isFinite(out.x) && Float.isFinite(out.y) && Float.isFinite(out.z)) ? out : u;
+        } catch (Throwable t) {
+            return u;
+        }
+    }
+
+    /**
+     * GameRenderer.bobHurt + bobView 와 같은 행렬(B) — 손 패스(Iris MV / 바닐라 poseStack)와 월드 투영 양쪽에 같은 B 가 곱해진다.
+     *   B = bobHurt(상처·사망) · bobView(걷기 흔들림, options.bobView).
+     */
+    public static Matrix4f localBobMatrix(Player p, float partial) {
+        Matrix4f m = new Matrix4f();
+        if (p == null) return m;
+        try {
+            float hurt = (float) p.hurtTime - partial;
+            if (hurt > 0.0F) {
+                float f = hurt / (float) p.hurtDuration;
+                f = Mth.sin(f * f * f * f * (float) Math.PI);
+                float dir = (float) p.getHurtDir();
+                m.rotate(new Quaternionf().rotationY(-dir * DEG));
+                float tilt = -f * 14.0F;
+                try {
+                    Minecraft mc = Minecraft.getInstance();
+                    if (mc != null && mc.options != null) tilt *= mc.options.damageTiltStrength().get().floatValue();
+                } catch (Throwable ignored) {}
+                m.rotate(new Quaternionf().rotationZ(tilt * DEG));
+                m.rotate(new Quaternionf().rotationY(dir * DEG));
+            }
+            if (p.isDeadOrDying()) {
+                float f2 = Math.min((float) p.deathTime + partial, 20.0F);
+                m.rotate(new Quaternionf().rotationZ((40.0F - 8000.0F / (f2 + 200.0F)) * DEG));
+            }
+            boolean bobOn = true;
+            try {
+                Minecraft mc = Minecraft.getInstance();
+                if (mc != null && mc.options != null) bobOn = mc.options.bobView().get().booleanValue();
+            } catch (Throwable ignored) {}
+            if (bobOn) {
+                float f3 = p.walkDist - p.walkDistO;
+                float f4 = -(p.walkDist + f3 * partial);
+                float f5 = Mth.lerp(partial, p.oBob, p.bob);
+                m.translate(Mth.sin(f4 * (float) Math.PI) * f5 * 0.5F, -Math.abs(Mth.cos(f4 * (float) Math.PI) * f5), 0.0F);
+                m.rotate(new Quaternionf().rotationZ(Mth.sin(f4 * (float) Math.PI) * f5 * 3.0F * DEG));
+                m.rotate(new Quaternionf().rotationX(Math.abs(Mth.cos(f4 * (float) Math.PI - 0.2F) * f5) * 5.0F * DEG));
+            }
+        } catch (Throwable ignored) {}
+        return m;
+    }
+
+    /** 창 가로/세로 비(실패 시 16:9). */
+    public static float windowAspect() {
+        try {
+            Minecraft mc = Minecraft.getInstance();
+            if (mc != null && mc.getWindow() != null) {
+                int w = mc.getWindow().getWidth();
+                int h = mc.getWindow().getHeight();
+                if (w > 0 && h > 0) return (float) w / (float) h;
+            }
+        } catch (Throwable ignored) {}
+        return 16.0F / 9.0F;
     }
 
     /**
@@ -372,17 +521,32 @@ public final class FishingRodTipPos {
             Vec3 eye = owner.getEyePosition(partialTicks);
             Vec3 ownerPos = owner.getPosition(partialTicks);
             // 1P: 직전 프레임 캡처의 sway·스윙을 현재 프레임 값으로 갈아끼워 1프레임 지연(회전 시 줄이 로드 끝보다 늦게 따라옴) 제거.
-            if (local && fpCam && rec != null && rec.has1p && rec.has1pState && mc.player instanceof LocalPlayer lp) {
-                float[] nowState = firstPersonHandState(lp, partialTicks);
-                if (nowState != null) {
-                    Vector3f cur = correctFirstPersonViewForNow(rec.fx, rec.fy, rec.fz, firstPersonRightArm(owner),
-                            rec.atk1p, rec.swayX1p, rec.swayY1p, nowState[2], nowState[0], nowState[1]);
-                    if (cur != null) {
-                        TipRecord tmp = new TipRecord();
-                        tmp.has1p = true; tmp.t1p = rec.t1p;
-                        tmp.fx = cur.x; tmp.fy = cur.y; tmp.fz = cur.z;
-                        rec = tmp;
+            //     + 손 패스(FOV 70·Iris) 화면 픽셀을 현재 월드 투영에서 같은 픽셀로 보이게 보정.
+            if (local && fpCam && rec != null && rec.has1p) {
+                Matrix4f bCap = rec.bob1p;
+                Vector3f cur = new Vector3f(rec.fx, rec.fy, rec.fz);
+                // 캡처의 bob(B)을 벗겨 순수 손 체인(M_cap·D·l)으로 되돌린다 — 월드 투영에 이미 B_now 가 들어 있으므로.
+                if (bCap != null) { try { cur = new Matrix4f(bCap).invert().transformPosition(cur); } catch (Throwable ignored) {} }
+                if (rec.has1pState && mc.player instanceof LocalPlayer lp) {
+                    float[] nowState = firstPersonHandState(lp, partialTicks);
+                    if (nowState != null) {
+                        Vector3f c = correctFirstPersonViewForNow(cur.x, cur.y, cur.z, firstPersonRightArm(owner),
+                                rec.atk1p, rec.swayX1p, rec.swayY1p, nowState[2], nowState[0], nowState[1]);
+                        if (c != null) cur = c;
                     }
+                }
+                float p00h = rec.proj00_1p, p11h = rec.proj11_1p;
+                if (!(p00h > 0.05F && p11h > 0.05F)) { // 투영 미기록(옛 캡처·테스트) → 손 FOV 70 기본값
+                    p11h = 1.0F / (float) Math.tan(35.0 * DEG);
+                    p00h = p11h / windowAspect();
+                }
+                Matrix4f bNow = localBobMatrix(owner, partialTicks);
+                Vector3f comp = placeAtHandNdc(cur, bNow, p00h, p11h, activeWorldProjectionOrNull());
+                if (comp != null) {
+                    TipRecord tmp = new TipRecord();
+                    tmp.has1p = true; tmp.t1p = rec.t1p;
+                    tmp.fx = comp.x; tmp.fy = comp.y; tmp.fz = comp.z;
+                    rec = tmp;
                 }
             }
             return resolveWorldFromSlots(local, fpCam, rec, System.nanoTime(), cam.rotation(), cp, eye, ownerPos);
@@ -592,6 +756,10 @@ public final class FishingRodTipPos {
 
         float[] view = firstPersonViewTip(tipPx, rightArm, attackAnim, swayX, swayY);
         Vector3f p = new Vector3f(view[0], view[1], view[2]);
+        // 손 FOV 70 고정 → 현재 월드 투영(FOV/줌/bob) 화면 픽셀 보정
+        float p11h = 1.0F / (float) Math.tan(35.0 * DEG);
+        Vector3f placed = placeAtHandNdc(p, localBobMatrix(player, partialTicks), p11h / windowAspect(), p11h, activeWorldProjectionOrNull());
+        if (placed != null) p = placed;
         try { p.rotate(cam.rotation()); } catch (Throwable t) { return null; }
         return new Vec3(cp.x + p.x, cp.y + p.y, cp.z + p.z);
     }
