@@ -210,22 +210,27 @@
     try { p.displayClientMessage(Text.of(String(text)), true) } catch (e) {}
   }
 
-  // 소리 — 모드/버전에 따라 playSound 가 없을 수 있어 전부 try/catch
-  function playSound(p, id, vol, pitch) {
+  // 소리 — 2026-12-29 형락님 승인 수정([5곳도 같이 수정]):
+  //   서버의 Player.playSound(...)는 내부적으로 level.playSound(except=this, ...)라 본인에게는 안 들리고
+  //   주변 사람에게만 들린다 → 본인 전용 playNotifySound로만 재생한다(다른 사람에게는 들리지 않음).
+  var LIFE_SND_EV_CLS = null, LIFE_SND_SRC_CLS = null, LIFE_SND_RL_CLS = null
+  function lifeSoundEventOf(id) {
     try {
-      if (typeof p.playSound === 'function') {
-        p.playSound(String(id), Number(vol), Number(pitch))
+      if (!LIFE_SND_EV_CLS) LIFE_SND_EV_CLS = Java.loadClass('net.minecraft.sounds.SoundEvent')
+      if (!LIFE_SND_RL_CLS) LIFE_SND_RL_CLS = Java.loadClass('net.minecraft.resources.ResourceLocation')
+      return LIFE_SND_EV_CLS.createVariableRangeEvent(LIFE_SND_RL_CLS.parse(String(id)))
+    } catch (e0) { return null }
+  }
+  function playSound(p, id, vol, pitch) {
+    if (!p) return false
+    try {
+      if (!LIFE_SND_SRC_CLS) LIFE_SND_SRC_CLS = Java.loadClass('net.minecraft.sounds.SoundSource')
+      var ev = lifeSoundEventOf(id)
+      if (ev !== null && typeof p.playNotifySound === 'function') {
+        p.playNotifySound(ev, LIFE_SND_SRC_CLS.PLAYERS, Number(vol), Number(pitch))
         return true
       }
-    } catch (e) {}
-    try {
-      var SE = Java.loadClass('net.minecraft.sounds.SoundEvents')
-      var ev = null
-      if (String(id).indexOf('challenge_complete') >= 0) ev = SE.UI_TOAST_CHALLENGE_COMPLETE
-      else if (String(id).indexOf('anvil') >= 0) ev = SE.ANVIL_LAND
-      else if (String(id).indexOf('levelup') >= 0) ev = SE.PLAYER_LEVELUP
-      if (ev) { p.playNotifySound(ev, 1.0, 1.0); return true }
-    } catch (e2) {}
+    } catch (e1) {}
     return false
   }
 

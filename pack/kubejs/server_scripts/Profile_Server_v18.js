@@ -445,11 +445,20 @@
     return set
   }
 
+  // 2026-12-29 형락님 승인 수정([5곳도 같이 수정]):
+  //   서버의 Player.playSound(...)는 내부적으로 level.playSound(except=this, ...)라 본인에게는 안 들리고
+  //   주변 사람에게만 들린다 → 본인 전용 playNotifySound로만 재생한다(다른 사람에게는 들리지 않음).
   var soundBroken = false
+  var McSoundEvent = null
+  var McSoundSource = null
   function playUnlockSound(player) {
     if (!CONFIG.UNLOCK_SOUND || soundBroken) return
     try {
-      player.playSound('minecraft:entity.player.levelup', 0.6, 1.2)
+      if (!player || typeof player.playNotifySound !== 'function') return
+      if (!McSoundEvent) McSoundEvent = Java.loadClass('net.minecraft.sounds.SoundEvent')
+      if (!McSoundSource) McSoundSource = Java.loadClass('net.minecraft.sounds.SoundSource')
+      var ev = McSoundEvent.createVariableRangeEvent(McResourceLocation.parse('minecraft:entity.player.levelup'))
+      player.playNotifySound(ev, McSoundSource.PLAYERS, 0.6, 1.2)
     } catch (e) {
       soundBroken = true
     }
