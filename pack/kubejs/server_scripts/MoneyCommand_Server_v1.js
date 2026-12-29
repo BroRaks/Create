@@ -9,6 +9,10 @@
 //   /돈 추가 <플레이어> <금액>   → (OP 2+) 잔액 추가
 //   /돈 차감 <플레이어> <금액>   → (OP 2+) 잔액 차감 (부족하면 차감하지 않음 · 0 미만 불가)
 //
+//   · <플레이어> 인자 전부(확인·보내기·설정·추가·차감)에 온라인 플레이어
+//     게임 아이디+프로필 닉네임 Tab 자동완성이 붙는다. (suggests)
+//     WORD 인자(보내기·설정·추가·차감)에는 공백이 있는 프로필 닉네임을 넣지 않는다.
+//
 //   · 실제 저장/이체는 Wallet_Server_v1.js(global['RaksWallet'].srv) 가 한다.
 //     지갑이 잔액을 바꾸면 온라인 대상에게 LifeShared.pushMoneyBar 로 즉시 동기화하고,
 //     명령어에서도 실행 직후 한 번 더 동기화한다.
@@ -81,6 +85,72 @@
       return s.replace(/[§&][0-9a-fk-or]/gi, '')
     } catch (e) {}
     return ''
+  }
+
+  // ── 탭 자동완성 후보 ─────────────────────────────────────────
+  //  resolveTarget 이 온라인에서 비교하는 값과 똑같이 게임 아이디(playerName)와
+  //  프로필 닉네임(profile_nick)을 모두 후보로 돌려준다.
+  //   · WORD 인자(보내기·설정·추가·차감)는 공백을 담을 수 없어 공백 닉네임은 뺀다.
+  //   · GREEDY_STRING 인자(확인)는 공백 닉네임도 그대로 고를 수 있다.
+  function onlineSuggestNames(server, remainingRaw, allowSpaces) {
+    var out = []
+    var seen = {}
+    var remaining = String(remainingRaw === null || remainingRaw === undefined ? '' : remainingRaw).toLowerCase()
+    var ps = onlinePlayers(server)
+    for (var i = 0; i < ps.length; i++) {
+      var p = ps[i]
+      if (!p) continue
+      var names = []
+      var nm = playerName(p)
+      if (nm && nm !== '?') names.push(nm)
+      var nick = profileNickOnline(p)
+      if (nick) names.push(nick)
+      if (names.length === 0) {
+        try {
+          var gp = String(p.gameProfile.name || '')
+          if (gp) names.push(gp)
+        } catch (eGp) {}
+      }
+      for (var n = 0; n < names.length; n++) {
+        var s = String(names[n] === null || names[n] === undefined ? '' : names[n]).replace(/^\s+|\s+$/g, '')
+        if (!s) continue
+        if (!allowSpaces && /\s/.test(s)) continue
+        var low = s.toLowerCase()
+        if (seen[low]) continue
+        seen[low] = true
+        if (!remaining || low.indexOf(remaining) === 0) out.push(s)
+      }
+    }
+    return out
+  }
+
+  // Brigadier SuggestionProvider: (ctx, builder) → builder.buildFuture()
+  function makeSuggestProvider(allowSpaces) {
+    return function (ctx, builder) {
+      try {
+        var server = null
+        try { server = ctx.source.server } catch (e0) {}
+        var remRaw = ''
+        try { remRaw = builder.getRemaining() } catch (e1) { remRaw = '' }
+        var remaining = String(remRaw === null || remRaw === undefined ? '' : remRaw)
+        var names = onlineSuggestNames(server, remaining, allowSpaces)
+        for (var i = 0; i < names.length; i++) {
+          try { builder.suggest(names[i]) } catch (e2) {}
+        }
+      } catch (e3) {}
+      return builder.buildFuture()
+    }
+  }
+
+  // 자동완성 연결이 실패해도 명령어 자체는 등록되게 한다.
+  function withPlayerSuggest(node, provider) {
+    try {
+      var n = node.suggests(provider)
+      return n || node
+    } catch (e) {
+      try { console.error(TAG + ' 플레이어 인자 탭 자동완성 연결 실패: ' + e) } catch (e2) {}
+      return node
+    }
   }
 
   // 프로필 시스템의 접속 기록: server.persistentData 'profile_known' ListTag
@@ -405,6 +475,9 @@
       try { return !!source.hasPermission(OP_LEVEL) } catch (e) { return false }
     }
 
+    var suggestGreedy = makeSuggestProvider(true)
+    var suggestWord = makeSuggestProvider(false)
+
     var root = C.literal('돈')
       .executes(function (ctx) { return cmdSelf(ctx) })
 
@@ -414,7 +487,7 @@
     try {
       var argCheck = makeStringArg(event, 'GREEDY_STRING')
       if (argCheck) {
-        check = check.then(C.argument('player', argCheck)
+        check = check.then(withPlayerSuggest(C.argument('player', argCheck), suggestGreedy)
           .requires(function (source) { return opOnly(source) })
           .executes(function (ctx) { return cmdCheckOther(ctx) }))
       } else {
@@ -431,7 +504,7 @@
       var argSendAmount = makeStringArg(event, 'WORD')
       if (argSendPlayer && argSendAmount) {
         root = root.then(C.literal('보내기')
-          .then(C.argument('player', argSendPlayer)
+          .then(withPlayerSuggest(C.argument('player', argSendPlayer), suggestWord)
             .then(C.argument('amount', argSendAmount)
               .executes(function (ctx) { return cmdSend(ctx) }))))
       } else {
@@ -454,7 +527,7 @@
           }
           root = root.then(C.literal(label)
             .requires(function (source) { return opOnly(source) })
-            .then(C.argument('player', argP)
+            .then(withPlayerSuggest(C.argument('player', argP), suggestWord)
               .then(C.argument('amount', argA)
                 .executes(function (ctx) { return cmdAdmin(ctx, mode) }))))
         } catch (eMode) {
@@ -465,7 +538,7 @@
 
     try {
       event.register(root)
-      console.info(TAG + ' /돈 명령어 준비 완료 — /돈 · /돈 확인 · /돈 보내기 <플레이어> <금액> · (OP) /돈 확인 <플레이어> · /돈 설정/추가/차감 <플레이어> <금액>')
+      console.info(TAG + ' /돈 명령어 준비 완료 — /돈 · /돈 확인 · /돈 보내기 <플레이어> <금액> · (OP) /돈 확인 <플레이어> · /돈 설정/추가/차감 <플레이어> <금액> · 플레이어 인자 Tab 자동완성')
     } catch (eReg) {
       console.error(TAG + ' /돈 명령 등록 실패: ' + eReg)
     }
