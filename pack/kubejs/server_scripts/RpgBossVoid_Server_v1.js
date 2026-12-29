@@ -9,7 +9,7 @@
 //          → 제단 위에 0.5초 서 있거나 우클릭하면 곧바로 텔레포트하지 않고 「공허의 꽃」 입장 UI 창(군주/보스 던전 스타일 —
 //            보스 이름·설명·권장 레벨·난이도 선택·파티 인원·[입장하기]/[닫기])을 열고, [입장하기] 를 눌렀을 때만 보스 차원으로 입장한다.
 //            (클라 UI: client_scripts/RpgBossVoidEntryUI_Client_v1.js · 채널 rpg:boss_void_ui / rpg:boss_void_act)
-//        · OP 명령어 /보이드 · /RRPG보이드 : 입장 [쉬움|보통|어려움] · 소환 · 나가기 · 정리 · 상태
+//        · OP 입장 명령은 /rrpg보스 입장 식물 [쉬움|보통|어려움] (RpgBossSpore_Server_v1.js 명령 트리 → S.srv.enterFromCommand)
 //   ③ 보스 — bosses_of_mass_destruction:void_blossom · 태그 rrpg_boss · rrpg_boss_void · Lv.20
 //        · 원본 BOMD 공격 패턴 유지: 가시 솟구침 · 가시 파도(7/14/21 링) · 포자탄(착탄 → 반경 7 포자 지대) · 꽃잎 칼날 3회
 //        · 그 위에 RaksFx S2-C「코어 플라즈마 버스트」 사각 바닥 장판(황금 크리스탈 프레임 + 노랑→주황→빨강 게이지 · 2026-12-29)과
@@ -1491,7 +1491,7 @@
   }
   function exitPortalDeny(p) {
     if (!p) return
-    actionBar(p, '§c[퇴장 포탈] §f공허의 꽃을 처치하면 퇴장 포탈이 열립니다! (포기: /보이드 나가기)')
+    actionBar(p, '§c[퇴장 포탈] §f공허의 꽃을 처치하면 퇴장 포탈이 열립니다!')
   }
   function setExitPortalVisual(server, locked) {
     var level = server ? server.getLevel(DIM) : null
@@ -2229,9 +2229,8 @@
     })
   } catch (eRegUiAct) { console.error(TAG + ' rpg:boss_void_act 수신기 등록 실패: ' + eRegUiAct) }
 
-  // OP 명령 입장 공용 경로 — /보이드 입장 [쉬움|보통|어려움] (이 파일 명령 트리) 과
-  //   /RRPG보스 입장 식물 [쉬움|보통|어려움] (RpgBossSpore_Server_v1.js 명령 트리 → S.srv.enterFromCommand) 이
-  //   같은 tryEnter('op') 경로를 타도록 한 곳에 둔다. 기존 opEnter(재사용 대기 0 · 성공 안내 문구)와 동일 동작.
+  // OP 입장 공용 경로 — /rrpg보스 입장 식물 [쉬움|보통|어려움] (RpgBossSpore_Server_v1.js 명령 트리 → S.srv.enterFromCommand) 이
+  //   tryEnter('op') 경로를 타도록 한 곳에 둔다. 재사용 대기 0 · 성공 안내 문구 유지.
   function enterFromCommand(ctx, server, p, diffId) {
     if (!server || !p) return 0
     var dk = S.normDiff(diffId || DEFAULT_DIFF)
@@ -2247,131 +2246,6 @@
     tell(p, t)
     return 1
   }
-
-  // ── OP 명령어 /보이드 · /RRPG보이드 · /rrpg보이드 ──────────────
-  //   입장 [쉬움|보통|어려움] · 소환 [쉬움|보통|어려움] · 나가기 · 정리 · 상태
-  try {
-    ServerEvents.commandRegistry(function (event) {
-      var C = event.commands
-      var opReq = function (source) { return source.hasPermission(2) }
-      function cmdSource(ctx) {
-        var p = null
-        try { p = ctx.source.player } catch (e0) {}
-        if (!p) { try { p = ctx.source.getPlayer() } catch (e1) {} }
-        return p
-      }
-      function cmdServer(ctx) {
-        try { if (ctx.source.server) return ctx.source.server } catch (e0) {}
-        try { if (typeof ctx.source.getServer === 'function') return ctx.source.getServer() } catch (e1) {}
-        return null
-      }
-      function reply(ctx, text) {
-        var t = String(text)
-        var p = cmdSource(ctx)
-        if (p) { tell(p, t); return }
-        try { ctx.source.sendSuccess(Text.of(t), false); return } catch (e0) {}
-        try { ctx.source.sendSystemMessage(Text.of(t)); return } catch (e1) {}
-      }
-      function opEnter(ctx, server, p, dk) {
-        return enterFromCommand(ctx, server, p, dk)
-      }
-      function opSummon(ctx, server, dk) {
-        if (!server) return 0
-        if (FIGHT) { reply(ctx, '§e[공허의 꽃] 이미 전투 중입니다.'); return 0 }
-        COOLDOWN_UNTIL = 0
-        if (!ensureArena(server)) { reply(ctx, '§c[공허의 꽃] 아레나 생성 실패'); return 0 }
-        var b = spawnBoss(server, dk)
-        if (!b) { reply(ctx, '§c[공허의 꽃] 보스 소환 실패 — 좌표·로그 확인'); return 0 }
-        startFight(server, b, dk)
-        reply(ctx, '§a[공허의 꽃] ' + B.name + ' (' + S.diffOf(dk).name + ')를 소환했습니다. (' + AX + ',' + (AY + 1) + ',' + AZ + ')')
-        return 1
-      }
-      function buildRoot(lit) {
-        var root = C.literal(lit)
-        root.executes(function (ctx) {
-          var server = cmdServer(ctx)
-          var p = cmdSource(ctx)
-          if (!server || !p) return 0
-          tell(p, statusText(server))
-          return 1
-        })
-        root.then(C.literal('상태').requires(opReq).executes(function (ctx) {
-          var server = cmdServer(ctx)
-          if (!server) return 0
-          reply(ctx, statusText(server))
-          return 1
-        }))
-        var enterNode = C.literal('입장')
-        enterNode.requires(opReq)
-        enterNode.executes(function (ctx) {
-          var server = cmdServer(ctx), p = cmdSource(ctx)
-          if (!server || !p) return 0
-          return opEnter(ctx, server, p, DEFAULT_DIFF)
-        })
-        enterNode.then(C.literal('쉬움').executes(function (ctx) {
-          var server = cmdServer(ctx), p = cmdSource(ctx)
-          if (!server || !p) return 0
-          return opEnter(ctx, server, p, 'easy')
-        }))
-        enterNode.then(C.literal('보통').executes(function (ctx) {
-          var server = cmdServer(ctx), p = cmdSource(ctx)
-          if (!server || !p) return 0
-          return opEnter(ctx, server, p, 'normal')
-        }))
-        enterNode.then(C.literal('어려움').executes(function (ctx) {
-          var server = cmdServer(ctx), p = cmdSource(ctx)
-          if (!server || !p) return 0
-          return opEnter(ctx, server, p, 'hard')
-        }))
-        root.then(enterNode)
-        var sumNode = C.literal('소환')
-        sumNode.requires(opReq)
-        sumNode.executes(function (ctx) {
-          var server = cmdServer(ctx)
-          if (!server) return 0
-          return opSummon(ctx, server, DEFAULT_DIFF)
-        })
-        sumNode.then(C.literal('쉬움').executes(function (ctx) {
-          var server = cmdServer(ctx)
-          if (!server) return 0
-          return opSummon(ctx, server, 'easy')
-        }))
-        sumNode.then(C.literal('보통').executes(function (ctx) {
-          var server = cmdServer(ctx)
-          if (!server) return 0
-          return opSummon(ctx, server, 'normal')
-        }))
-        sumNode.then(C.literal('어려움').executes(function (ctx) {
-          var server = cmdServer(ctx)
-          if (!server) return 0
-          return opSummon(ctx, server, 'hard')
-        }))
-        root.then(sumNode)
-        root.then(C.literal('나가기').executes(function (ctx) {
-          var server = cmdServer(ctx), p = cmdSource(ctx)
-          if (!server || !p) return 0
-          if (entityDimId(p) !== DIM || !S.inArena(p.x, p.z, 6)) {
-            reply(ctx, '§e[공허의 꽃] 아레나 안에 있을 때만 나갈 수 있습니다.')
-            return 0
-          }
-          tpBack(server, p)
-          tell(p, '§b[공허의 꽃 정원] §f입장했던 자리로 돌아왔습니다.')
-          return 1
-        }))
-        root.then(C.literal('정리').requires(opReq).executes(function (ctx) {
-          var server = cmdServer(ctx)
-          if (!server) return 0
-          var n = cleanupAll(server)
-          reply(ctx, '§a[공허의 꽃] 정리 완료 — 보스·꽃봉오리 ' + n + '개 제거 · 재사용 대기 초기화 · 퇴장 포탈 개방')
-          return 1
-        }))
-        return root
-      }
-      event.register(buildRoot('보이드'))
-      event.register(buildRoot('RRPG보이드'))
-      event.register(buildRoot('rrpg보이드'))
-    })
-  } catch (eRegCmd) { console.error(TAG + ' 명령어 등록 실패: ' + eRegCmd) }
 
   // ── QA · 다른 스크립트용 다리 ─────────────────────────────────
   var API = {

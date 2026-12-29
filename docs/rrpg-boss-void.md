@@ -8,7 +8,7 @@ RRPG 보스 차원(`kubejs:rrpg_boss`)의 **Lv.20 초반 보스**로 연결한�
 | 파일 | 역할 |
 |---|---|
 | `startup_scripts/RpgBossVoid_Shared_v1.js` | `global.RpgBossVoid` — 보스·아레나·난이도·원본 공격 수치/좌표/도우미 (S2-C 사각 장판 반폭 포함) |
-| `server_scripts/RpgBossVoid_Server_v1.js` | 아레나·입구 제단 자동 건설, 입장/퇴장 포탈, 보스 소환·속성, 회복 차단(유지), 원본 공격 동기화, 보상, OP 명령 |
+| `server_scripts/RpgBossVoid_Server_v1.js` | 아레나·입구 제단 자동 건설, 입장/퇴장 포탈, 보스 소환·속성, 회복 차단(유지), 원본 공격 동기화, 보상, OP 입장 연동(`enterFromCommand`) |
 | `client_scripts/RpgBossVoid_Client_v1.js` | `rpg:boss_void` 수신 → RaksFx `vb_*` 렌더, 배너·비네트(α≤0.20)·화면 흔들림(≤±1.6°), BOMD 초록 보스바 숨김, 포탈 동기화(P2 보스 포탈 · T2 마을↔1섬 관문 포탈) |
 | `mods-src/raks_mobs/.../fx/RaksFx.java` · `RaksFxRenderer.java` | 공허의 꽃 `SHAPE_VB_CIRCLE 16`(사각 장판) · `BEAM 17` · `LINE 18` · `IMPACT 19` + `rampRisk` · 포탈 스킨 `style('p2'/'t2')` |
 | `mods-src/raks_mobs/.../compat/BomdVoidBridge.java` | BOMD 1.3.3 리플렉션 브리지 — `hitboxId()`(0 Idle/1 Spike/2 Petal/3~5 SpikeWave/6 Spore), `projectileImpacted()`, `isVoidBlossom()` |
@@ -38,9 +38,7 @@ RRPG 보스 차원(`kubejs:rrpg_boss`)의 **Lv.20 초반 보스**로 연결한�
 - **입구 제단**: 시작의 섬 4구역 늪지 · 기존 균사체 보스 포탈(500, 38) **서쪽 13블록 (487, 38)** 에 서버가 지표를 찾아 자동 건설(수면이면 수면 높이에 돌 기둥으로 올림).
   - 제단 위에 **0.5초(10틱)** 서 있거나 **우클릭** → Lv.20 보스전 입장 (기본 난이도 **쉬움**). 같은 파티·16블록 안 인원 동반.
   - 입장료 없음 · BOMD 원본 아이템/드롭과 무관.
-- **OP 명령어** (`/보이드` · `/RRPG보이드` · `/rrpg보이드`, 권한 2):
-  - `입장 [쉬움|보통|어려움]` · `소환 [쉬움|보통|어려움]` · `나가기` · `정리` · `상태`
-  - `/rrpg보스 입장 식물 [쉬움|보통|어려움]`(별칭 `/RRPG보스`, 권한 2 · 인자 없으면 쉬움) — `RpgBossSpore_Server_v1.js` 명령 트리에서 `global.RpgBossVoid.srv.enterFromCommand` 로 같은 `입장` 경로를 탄다.
+- **OP 입장 명령어**: `/rrpg보스 입장 식물 [쉬움|보통|어려움]` (권한 2 · `RpgBossSpore_Server_v1.js` 명령 트리에서 이 스크립트의 `enterFromCommand` 로 연결 · 인자 없으면 공허의 꽃 기본 난이도 `쉬움`)
 
 ## 보스 스탯 · 난이도
 
