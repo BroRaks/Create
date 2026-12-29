@@ -281,8 +281,9 @@
   // 서버 권위 상태 보정 — 100ms 패킷마다 커서를 덮어쓰고 속도를 0으로 꺾던 하드 스냅을 없앴다(뚝뚝 끊김 원인).
   //   패킷의 위치·진행도 차이는 '오차'로만 저장해 두고 stepSim 뒤 applyServerCorrections 가 천천히 흡수한다.
   //   sim.v 는 절대 리셋하지 않는다. |차이|가 아주 클 때(패킷 지연 등)만 즉시 맞춘다.
-  //   ★ 2026-12-28 C-3: 서버 t 로 매 패킷마다 sim.t 를 끌어당기던 tErr 보정을 제거(진행도가 뒤로 밀려 100%인데 놓치는 원인).
-  //   0.6초 이상 어긋날 때만 스냅하고, 그 밖에는 로컬 시간 기준으로 진행한다.
+  //   ★ 2026-12-29 형락님 "한번씩 순간이동하는거같은데" — 0.6초 하드 스냅(물고기 바 zone 순간이동) 제거.
+  //   서버 t 와의 오차는 mg.tErr 에 담아 두고 stepSim 이 매 프레임 초당 최대 T_SYNC_MAX_RATE 초만큼 흐름 속도를
+  //   가감해 부드럽게 따라잡는다(역주행·점프 없음). 극단적 탈동기화(|오차| > T_SYNC_HARD_SNAP)만 즉시 맞춘다.
   function onStatePacket(event) {
     var d = eventData(event)
     if (!d || !mg || !mg.roundActive || !mg.sim || !mg.params) return
@@ -293,7 +294,8 @@
     mg.lastStateAt = now
     var stT = dNum(d, 't', 0) / 1000
     var tDiff = stT - mg.sim.t
-    if (Math.abs(tDiff) > 0.6) { mg.sim.t = Math.max(0, stT); mg.tErr = 0 }
+    if (Math.abs(tDiff) > T_SYNC_HARD_SNAP) { mg.sim.t = Math.max(0, stT); mg.tErr = 0 }
+    else mg.tErr = tDiff
     var cursor = dNum(d, 'cursor', NaN)
     if (isFinite(cursor)) {
       var cdiff = F.clamp01(cursor) - mg.sim.x
@@ -479,6 +481,9 @@
     try { if (mc.player) mc.player.sendData(CH_CANCEL, { sid: sid }) } catch (e1) {}
   }
 
+  // 시각 동기 보정 상수 — 2026-12-29
+  var T_SYNC_HARD_SNAP = 5.0   // 초 — 이보다 큰 탈동기화는 비정상으로 보고 즉시 맞춘다(안전장치)
+  var T_SYNC_MAX_RATE = 0.45   // 초/초 — 시각 오차 흡수 최대 속도. 프레임 시간 흐름은 0.55~1.45배 안에서만 변한다
   // 렌더 프레임 dt 물리 스텝 — 화면이 그려지는 매 프레임(drawMinigame)과 클라 틱 양쪽에서 부른다.
   //   같은 lastSimAt 델타를 나눠 쓰므로 같은 시각에 두 번 불려도 dt=0(또는 남은 델타만)이라 중복 적분이 없다.
   //   dt 는 0~0.25초로 클램프, 25ms 서브스텝으로 서버(F.stepTension)와 같은 식을 적분한다.
@@ -489,6 +494,21 @@
     if (!(dt > 0)) { mg.lastSimAt = now; return }
     mg.lastSimAt = now
     if (dt > 0.25) dt = 0.25
+    // 시각 오차(tErr) 흡수 — 이번 프레임 보정량을 ±T_SYNC_MAX_RATE·dt 로 잘라 sim.t 에 먼저 반영한다.
+    //   · tErr > 0 (클라가 서버보다 늦음): 시간이 조금 더 빨리 흐른다(최대 1.45배)
+    //   · tErr < 0 (클라가 서버보다 빠름): 시간이 조금 느리게 흐른다(최소 0.55배) — 절대 뒤로 가지 않는다(역주행 금지)
+    //   · 보정을 서브스텝 전에 넣어 F.stepTension 이 같은 프레임에 zone·inside 를 다시 계산하게 한다
+    //     (프레임 끝에서 sim.t 만 옮기고 zone 을 다음 프레임에야 갱신하면 그 프레임에 순간이동처럼 보인다).
+    if (mg.tErr) {
+      var tCap = T_SYNC_MAX_RATE * dt
+      var tCorr = mg.tErr > tCap ? tCap : (mg.tErr < -tCap ? -tCap : mg.tErr)
+      if (tCorr) {
+        var tNew = Math.max(0, mg.sim.t + tCorr)
+        mg.tErr = mg.tErr - (tNew - mg.sim.t)
+        mg.sim.t = tNew
+        if (Math.abs(mg.tErr) < 0.0005) mg.tErr = 0
+      }
+    }
     var rem = dt
     while (rem > 0.0001) {
       var step = rem > 0.025 ? 0.025 : rem
@@ -500,7 +520,8 @@
     if (mg.hold) playReelSound(mg.sim.progress, !!mg.sim.inside, now)
     else reelSoundAt = 0
   }
-  // 서버 보정 오차를 매 프레임 조금씩 흡수 — 위치(초당 8배)·진행도(10배)·시각(4배) 지수 수렴. sim.v 는 건드리지 않는다.
+  // 서버 보정 오차를 매 프레임 조금씩 흡수 — 위치(초당 8배)·진행도(10배) 지수 수렴. sim.v 는 건드리지 않는다.
+  //   시각(tErr) 흡수는 zone 재계산과 같은 프레임에 이뤄져야 하므로 stepSim 이 서브스텝 전에 직접 처리한다.
   function applyServerCorrections(dt) {
     if (!mg || !mg.sim) return
     var sim = mg.sim
@@ -515,12 +536,6 @@
       sim.progress = F.clamp01(sim.progress + mg.progErr * kp)
       mg.progErr = mg.progErr * (1 - kp)
       if (Math.abs(mg.progErr) < 0.0005) mg.progErr = 0
-    }
-    if (mg.tErr) {
-      var kt = Math.min(1, dt * 4)
-      sim.t = Math.max(0, sim.t + mg.tErr * kt)
-      mg.tErr = mg.tErr * (1 - kt)
-      if (Math.abs(mg.tErr) < 0.0005) mg.tErr = 0
     }
   }
 
