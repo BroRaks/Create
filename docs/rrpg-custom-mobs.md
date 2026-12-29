@@ -106,9 +106,10 @@ NeoForge 1.21.1 / EMF 3.3.16 / ETF 7.2.9. 몬스터·NPC·탈것 모드 22종(+�
   - `/드래곤 재생성` — 기존 드래곤 제거 + 아레나 강제 리빌드(air 정리 포함) + 드래곤 1마리 재소환(아레나 안 사용자는 남쪽 입장 지점으로).
   - 기존 `/드래곤 소환 [거리]` · `/드래곤 제거 [전체]` · `/드래곤 정보` · `/드래곤 포격` · `/드래곤소환 [거리]` 유지.
 - `/RRPG보스` 명령 통일 (`RpgBossSpore_Server_v1.js` · 대소문자 무관 `/RRPG보스` + `/rrpg보스` 두 별칭 등록):
-  - `/rrpg보스 입장 기사 [쉬움|보통|어려움]` (= 균사체 포자 군주 · 기본값 쉬움 — 3단계 난이도는 `docs/rpg-boss-spore.md` 4차) · `/rrpg보스 입장 [쉬움|보통|어려움]` · 무인자 `/rrpg보스` = 「보스 던전」 UI.
+  - `/rrpg보스 입장 균사체기사 [쉬움|보통|어려움]` (= 균사체 포자 군주 · 기본값 쉬움 — 3단계 난이도는 `docs/rpg-boss-spore.md` 4차 · 2026-12-30 구 `입장 기사` 에서 리네임) · `/rrpg보스 입장 [쉬움|보통|어려움]` · 무인자 `/rrpg보스` = 「보스 던전」 UI.
+  - `/rrpg보스 입장 기사 [쉬움|보통|어려움]` — 강철 기사 `mowziesmobs:ferrous_wroughtnaut` · 전용 「강철 성채」 아레나 (`RpgBossKnight_Server_v1.js` → `global.RpgBossSpore.knight` · `docs/rrpg-boss-knight.md`).
   - `/rrpg보스 입장 드래곤` — `RpgDragonBoss_Server_v1.js` 가 `global.RpgBossSpore.dragon` 에 노출한 `enterFromCommand` 으로 드래곤 아레나 입장.
-  - `/rrpg보스 나가기` — 드래곤 아레나(`dg.inArena`)에 있으면 `dg.leave` 로 입장 전 위치 복귀, 스포어 아레나면 기존 `tpToPad` 복귀.
+  - `/rrpg보스 나가기` — 드래곤 아레나(`dg.inArena`)에 있으면 `dg.leave` · 공허의 꽃 아레나(`vb.inArena`)면 `vb.leaveFromCommand` · 강철 성채(`kn.inArena`)면 `kn.leaveFromCommand` 로 입장 전 위치 복귀, 스포어 아레나면 기존 `tpToPad` 복귀.
 - 검증: `dragon_boss_qa/run_qa.py` **268 checks ALL PASS** (그리드 시뮬레이션 포함) · `audit_qa` **9/9 ALL PASS** · `boss_spore_qa` 서버 1,166/클라 204 assert 실패 0(이름표 정적 2건은 기존 미포함 사항).
 
 ## 2026-12-24 (3) — 삼두 흑요석 드래곤 3단계 난이도 (쉬움 · 보통 · 어려움 · 기본값 쉬움)

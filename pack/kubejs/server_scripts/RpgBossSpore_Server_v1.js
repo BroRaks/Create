@@ -3419,9 +3419,11 @@
     }
   } catch (eRegEI) { console.error(TAG + ' EntityInteract 등록 실패: ' + eRegEI) }
 
-  // OP 명령어: /RRPG보스 (별칭 /rrpg보스) 소환 · 입장 [보통|어려움|기사 [보통|어려움]|드래곤 [보통|어려움]|식물 [보통|어려움]] · 나가기 · 정리 · 상태
-  //   ★ 2026-12-24 — /rrpg보스 입장 기사 (= 균사체 포자 군주 · 기존 아레나) · /rrpg보스 입장 드래곤 (= 삼두 흑요석 드래곤
-  //     전용 흑요석 아레나 · RpgDragonBoss_Server_v1.js 가 global.RpgBossSpore.dragon 으로 연결)
+  // OP 명령어: /RRPG보스 (별칭 /rrpg보스) 소환 · 입장 [보통|어려움|균사체기사 [쉬움|보통|어려움]|기사 [쉬움|보통|어려움]|드래곤 [쉬움|보통|어려움]|식물 [쉬움|보통|어려움]] · 나가기 · 정리 · 상태
+  //   ★ 2026-12-30 — /rrpg보스 입장 균사체기사 (= 균사체 포자 군주 · 기존 아레나 — 구 '기사' 에서 리네임)
+  //     · /rrpg보스 입장 기사 (= 강철 기사 mowziesmobs:ferrous_wroughtnaut · 전용 「강철 성채」 아레나 ·
+  //       RpgBossKnight_Server_v1.js 가 global.RpgBossSpore.knight 로 연결)
+  //   ★ 2026-12-24 — /rrpg보스 입장 드래곤 (= 삼두 흑요석 드래곤 전용 흑요석 아레나 · RpgDragonBoss_Server_v1.js 가 global.RpgBossSpore.dragon 으로 연결)
   //     대소문자 무관하게 /RRPG보스 와 /rrpg보스 둘 다 같은 명령 트리를 등록한다.
   try {
     ServerEvents.commandRegistry(function (event) {
@@ -3457,6 +3459,11 @@
         try { if (V && V.srv && typeof V.srv.enterFromCommand === 'function') return V.srv } catch (eVd) {}
         return null
       }
+      // 강철 기사 아레나 다리 — RpgBossKnight_Server_v1.js 가 로드되며 채우는 S.knight
+      function knightBridge() {
+        try { if (S && S.knight && typeof S.knight.enterFromCommand === 'function') return S.knight } catch (eKn) {}
+        return null
+      }
       function buildRoot(lit) {
         var root = C.literal(lit)
         // /RRPG보스 (인자 없음) → 「보스 던전」 입장 UI 열기
@@ -3484,6 +3491,11 @@
           var vb = voidBridge()
           if (vb && typeof vb.inArena === 'function' && vb.inArena(p)) {
             return (typeof vb.leaveFromCommand === 'function' && vb.leaveFromCommand(server, p)) ? 1 : 0
+          }
+          // 강철 기사 아레나 안이면 그 아레나의 입장 전 위치로 복귀
+          var kn = knightBridge()
+          if (kn && typeof kn.inArena === 'function' && kn.inArena(p)) {
+            return (typeof kn.leaveFromCommand === 'function' && kn.leaveFromCommand(server, p)) ? 1 : 0
           }
           if (entityDimId(p) !== DIM || !slotAt(p.x, p.z)) {
             reply(ctx, '§e[RRPG보스] 아레나 안에 있을 때만 나갈 수 있습니다.')
@@ -3532,33 +3544,80 @@
           if (!server || !p) return 0
           return opEnter(ctx, server, p, 'hard')
         }))
-        // /rrpg보스 입장 기사 [쉬움|보통|어려움] — 균사체 포자 군주(기사) 아레나 입장 (기본값 쉬움)
-        var knightNode = C.literal('기사')
-        knightNode.executes(function (ctx) {
+        // /rrpg보스 입장 균사체기사 [쉬움|보통|어려움] — 균사체 포자 군주(raks_mobs:spore_lord) 아레나 입장 (기본값 쉬움 · 구 '기사' 리네임)
+        var sporeKnightNode = C.literal('균사체기사')
+        sporeKnightNode.executes(function (ctx) {
           var server = cmdServer(ctx)
           var p = cmdSource(ctx)
           if (!server || !p) return 0
           return opEnter(ctx, server, p, DEFAULT_DIFF)
         })
-        knightNode.then(C.literal('쉬움').executes(function (ctx) {
+        sporeKnightNode.then(C.literal('쉬움').executes(function (ctx) {
           var server = cmdServer(ctx)
           var p = cmdSource(ctx)
           if (!server || !p) return 0
           return opEnter(ctx, server, p, 'easy')
         }))
-        knightNode.then(C.literal('보통').executes(function (ctx) {
+        sporeKnightNode.then(C.literal('보통').executes(function (ctx) {
           var server = cmdServer(ctx)
           var p = cmdSource(ctx)
           if (!server || !p) return 0
           return opEnter(ctx, server, p, 'normal')
         }))
-        knightNode.then(C.literal('어려움').executes(function (ctx) {
+        sporeKnightNode.then(C.literal('어려움').executes(function (ctx) {
           var server = cmdServer(ctx)
           var p = cmdSource(ctx)
           if (!server || !p) return 0
           return opEnter(ctx, server, p, 'hard')
         }))
-        enterNode.then(knightNode)
+        enterNode.then(sporeKnightNode)
+        // /rrpg보스 입장 기사 [쉬움|보통|어려움] — 강철 기사(mowziesmobs:ferrous_wroughtnaut) 전용 「강철 성채」 아레나 입장 (기본값 쉬움)
+        var steelKnightNode = C.literal('기사')
+        steelKnightNode.executes(function (ctx) {
+          var server = cmdServer(ctx)
+          var p = cmdSource(ctx)
+          if (!server || !p) return 0
+          var kn = knightBridge()
+          if (!kn) {
+            reply(ctx, '§c[RRPG보스] 강철 기사 아레나 스크립트(RpgBossKnight_Server_v1.js)를 찾을 수 없습니다 — 파일·서버 로그를 확인하세요.')
+            return 0
+          }
+          return kn.enterFromCommand(ctx, server, p, DEFAULT_DIFF)
+        })
+        steelKnightNode.then(C.literal('쉬움').executes(function (ctx) {
+          var server = cmdServer(ctx)
+          var p = cmdSource(ctx)
+          if (!server || !p) return 0
+          var kn = knightBridge()
+          if (!kn) {
+            reply(ctx, '§c[RRPG보스] 강철 기사 아레나 스크립트(RpgBossKnight_Server_v1.js)를 찾을 수 없습니다 — 파일·서버 로그를 확인하세요.')
+            return 0
+          }
+          return kn.enterFromCommand(ctx, server, p, 'easy')
+        }))
+        steelKnightNode.then(C.literal('보통').executes(function (ctx) {
+          var server = cmdServer(ctx)
+          var p = cmdSource(ctx)
+          if (!server || !p) return 0
+          var kn = knightBridge()
+          if (!kn) {
+            reply(ctx, '§c[RRPG보스] 강철 기사 아레나 스크립트(RpgBossKnight_Server_v1.js)를 찾을 수 없습니다 — 파일·서버 로그를 확인하세요.')
+            return 0
+          }
+          return kn.enterFromCommand(ctx, server, p, 'normal')
+        }))
+        steelKnightNode.then(C.literal('어려움').executes(function (ctx) {
+          var server = cmdServer(ctx)
+          var p = cmdSource(ctx)
+          if (!server || !p) return 0
+          var kn = knightBridge()
+          if (!kn) {
+            reply(ctx, '§c[RRPG보스] 강철 기사 아레나 스크립트(RpgBossKnight_Server_v1.js)를 찾을 수 없습니다 — 파일·서버 로그를 확인하세요.')
+            return 0
+          }
+          return kn.enterFromCommand(ctx, server, p, 'hard')
+        }))
+        enterNode.then(steelKnightNode)
         // /rrpg보스 입장 드래곤 [쉬움|보통|어려움] — 삼두 흑요석 드래곤 전용 흑요석 아레나 입장 (기본값 쉬움)
         var dragonNode = C.literal('드래곤')
         dragonNode.executes(function (ctx) {
