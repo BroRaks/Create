@@ -3480,6 +3480,11 @@
           if (dg && dg.inArena(p)) {
             return dg.leave(server, p) ? 1 : 0
           }
+          // 공허의 꽃(식물) 아레나 안이면 그 아레나의 입장 전 위치로 복귀
+          var vb = voidBridge()
+          if (vb && typeof vb.inArena === 'function' && vb.inArena(p)) {
+            return (typeof vb.leaveFromCommand === 'function' && vb.leaveFromCommand(server, p)) ? 1 : 0
+          }
           if (entityDimId(p) !== DIM || !slotAt(p.x, p.z)) {
             reply(ctx, '§e[RRPG보스] 아레나 안에 있을 때만 나갈 수 있습니다.')
             return 0

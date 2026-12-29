@@ -194,6 +194,7 @@
   function cmd(server, c) {
     if (!server || typeof server.runCommandSilent !== 'function') return false
     try { server.runCommandSilent(String(c)); return true } catch (e) { return false }
+  }
   // ── 성능: 엔티티 타입 문자열 'ns:path' 파싱 — 정규식 제거 · 결과 캐시 ──
   var TYPE_ID_CACHE = {}
   function parseTypeLower(raw) {
@@ -226,7 +227,6 @@
     }
     if (n <= 96) TYPE_ID_CACHE[key] = out
     return out
-  }
   }
   function entityTypeIdOf(ent) {
     if (!ent) return ''
@@ -1567,6 +1567,27 @@
     delete ENTRY_POS[u]
     return r
   }
+  // ── /rrpg보스 나가기 지원 (RpgBossSpore_Server_v1.js 명령 트리 → S.srv.inArena / leaveFromCommand) ──
+  //   공허의 꽃 아레나(kubejs:rrpg_boss · (0,64,-800) 전투 r32) 안이면 입장했던 자리(없으면 입구 제단)로 즉시 복귀.
+  function inArena(p) {
+    if (!p) return false
+    if (entityDimId(p) !== DIM) return false
+    return S.inArena(p.x, p.z, 8)
+  }
+  function leaveFromCommand(server, p) {
+    if (!server || !p) return false
+    if (entityDimId(p) !== DIM) return false
+    var ok = tpBack(server, p)
+    if (!ok) {
+      tell(p, '§c[공허의 꽃] 입장했던 자리로 복귀하지 못했습니다.')
+      return false
+    }
+    unwatchUi(p)
+    try { p.sendData(CH_UI, { act: 'close' }) } catch (eLc) {}
+    refreshParticipants(server)
+    actionBar(p, '§b[공허의 꽃] §f입장했던 자리로 복귀했습니다.')
+    return true
+  }
   function processReturns(server) {
     if (!RETURN_QUEUE.length) return
     var players = playersOf(server)
@@ -2268,6 +2289,8 @@
     ensureBossStats: ensureBossStats,
     tryEnter: tryEnter,
     enterFromCommand: enterFromCommand,
+    inArena: inArena,
+    leaveFromCommand: leaveFromCommand,
     tryExitPortal: tryExitPortal,
     exitPortalLocked: exitPortalLocked,
     setExitPortalVisual: setExitPortalVisual,
