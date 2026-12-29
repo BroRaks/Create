@@ -20,7 +20,7 @@
 ## 2) 설정 (`pack/config/`)
 
 - **`entityculling.json`** — Cinematic Cataclysm 컷신 5종(`cinematiccataclysm:maledictus_cutscene`, `scylla_cutscene`, `ignis_cutscene`, `ancient_remnant_cutscene`, `leviathan_cutscene`)을 `entityWhitelist` + `tickCullingWhitelist` 에 추가(EntityCulling 1.12.3 기본값 전체 포함).
-- **`epicfight-common.toml`** — `loot.skill_book_mob_drop_chance_modifier=-100`, `loot.skill_book_chest_drop_chance_modifier=-100`, `default_gamerule.globalStun=false`, `initialMode=0`(Mining), `epicDrop=false`, `canSwitchPlayerMode=false`.
+- **`epicfight-common.toml`** — `loot.skill_book_mob_drop_chance_modifier=-100`, `loot.skill_book_chest_drop_chance_modifier=-100`, `default_gamerule.globalStun=false`, `initialMode=0`(Mining), `epicDrop=false`, `canSwitchPlayerMode=false`, `hasFallAnimation=false`(낙뎀 착지 경직 OFF · 2026-12-29).
 - **`epicfight-client.toml`** — `show_target_indicator=false`, `health_bar_show_option="NONE"`, `mine_block_guide_option="NONE"`, `enable_target_entity_guide=false`, `camera_auto_switch=false`, `show_epicfight_attributes=false`, `camera.camera_mode="DISABLED"` → 생활 월드에 Epic Fight HUD 오버레이(스태미나 바·락온·무기 스킬 게이지·체력바) 없음.
 - **`wom.toml` / `wom-client.toml`** — `spawnStrongerMobs=false`, `strongerMobsDropEmeralds=false`, `strongerMobsMoreEXP=false`, `skeletonMoreMelee=0` (클라: `boosted_mob_over_distance`·`mob_drop_emerald_over_health`·`mob_more_xp_over_health`·`skeleton_melee=false`·`skeleton_mele_percentage=0`).
 
@@ -66,3 +66,19 @@
 - `raks_mobs` 빌드 성공 (`python3 mods-src/raks_mobs/build.py`).
 - `KJ_PACK=epicfight_work/Create/pack/kubejs python3 audit_qa/run_all.py` → **9/9 ALL PASS** (rhino parse 184 · redecl · block-scope var · lint · events · ids · channels · load smoke client 109 / server 117).
 - 실제 게임 런타임(전투 모드 전환·HUD 표시·mixin 적용)은 아직 미검증 — 실기 확인 필요.
+
+## 7) 낙하 데미지 착지 경직 OFF (2026-12-29 · 형락님 제보 "낙뎀 맞으면 epic Fight 모드때문인지 제자리에 안 움직여지고 멈추네")
+
+### 원인 (Epic Fight 21.18.0 `epic-fight-21.18.0-mc1.21.1-neoforge.jar` 실제 바이트코드)
+- `VanillaEntityEventHooks.onCalculateDamagePre` (NeoForge `LivingDamageEvent.Pre`) — `damageSource.is(DamageTypes.FALL) && finalDamage > 1.0f && EpicFightGameRules.HAS_FALL_ANIMATION` 이면 `entitypatch.playAnimationSynchronized(Animations.BIPED_LANDING, 0.0f)`.
+  - `Animations.BIPED_LANDING` = `new LongHitAnimation(0.03f, "biped/living/landing", biped)` (`assets/epicfight/animmodels/animations/biped/living/landing.json`, 길이 `0.8333s`).
+  - `LongHitAnimation` 은 `stateSpectrumBlueprint` 에 `TURNING_LOCKED=true · MOVEMENT_LOCKED=true · INACTION=true · COMBO_ATTACKS_DOABLE=false · SKILL_EXECUTABLE=false · HURT_LEVEL=2`(0 ~ `Float.MAX_VALUE`) + `STOP_MOVEMENT · REMOVE_DELTA_MOVEMENT · FIXED_HEAD_ROTATION` 속성을 건다.
+  - 클라 `ControlEngine.inputTick` 이 `playerpatch.getEntityState().movementLocked()` 동안 이동 입력(`xxa/zza`·점프·스프린트)을 0으로 지우고, `ActionAnimation.tick` 이 `REMOVE_DELTA_MOVEMENT` 로 수평 Δ 이동을 0으로 만든다 → **낙뎀을 받으면 착지 자세로 제자리에 멈춤**.
+- 같은 게이트를 쓰는 두 번째 경로: `MixinEntity.setOnGroundWithMovement` → `LivingEntityPatch.onFall(...)` → `isAirborneState() && HAS_FALL_ANIMATION` 이면 같은 `BIPED_LANDING` 재생.
+- 게임룰 `hasFallAnimation` 은 Epic Fight 기본값 **true** (`EpicFightGameRules.HAS_FALL_ANIMATION`, 동기화 true). 제작자 공식 안내도 "fall damage stunning 은 `/gamerule hasFallAnimation false`" (Epic-Fight/epicfightmod#1956).
+- 다른 모드 점검: `wom` · `sword_soaring` · `invincible` · `block_factorys_bosses` · `fdbosses` · `cinematiccataclysm` · `raks_mobs` 는 낙하 경직을 따로 걸지 않는다(Epic Fight `FallEvent`/`StunType.FALL` 구독 없음 — `sword_soaring`·`block_factorys_bosses` 는 바닐라 `LivingFallEvent` 만 사용).
+
+### 수정
+- `pack/config/epicfight-common.toml` → `[default_gamerule] hasFallAnimation = false` (새 월드 기본값 · `config/*-client.toml` 이 아니므로 패처가 기존 유저 파일도 갱신).
+- `pack/kubejs/server_scripts/CombatAddonRuleBlock_Server_v1.js` RULES 에 `['hasFallAnimation', 'false']` 추가 → `ServerEvents.loaded` 마다 `/gamerule hasFallAnimation false` (**기존 월드는 level.dat 에 true 가 저장돼 있어도 서버 시작 때 다시 false**).
+- 전투 피격 스턴(`StunType.SHORT/LONG/KNOCKDOWN/HOLD/NEUTRALIZE`)·무기 공격 모션은 이 게임룰을 타지 않음 → **100% 유지**. 낙뎀 피해 수치 자체는 바닐라 그대로다.

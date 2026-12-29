@@ -1,6 +1,7 @@
 # Epic Fight 21.18.0 — RRPG 서버용 덮어쓰기 설정 (Crystal Raks Create)
 #  · 생활 월드 = 바닐라 그대로: 초기 모드 0(VANILLA=Mining), 전투 모드 전환 불가, 에픽 드롭 OFF, 몹 스턴 OFF
 #  · 스킬북 드롭/상자 확률 -100 (완전 차단)
+#  · 낙하 데미지 착지 경직(hasFallAnimation) OFF — 낙뎀 맞으면 제자리에 멈추던 현상 제거 (2026-12-29)
 #  · 모드 전환(RRPG ` 토글 연동)은 KubeJS RpgEpicMode_Server_v1.js 가 Epic Fight API 로 직접 수행한다.
 
 [loot]
@@ -19,3 +20,10 @@
     # true 여야 모드 전환 키 경고 메시지가 안 뜬다. 전환 키는 KubeJS 가 상시 해제하고,
     # 실제 모드는 자체 ` 토글 상태 하나로 서버·클라가 강제 동기화한다 (2026-12-25)
     canSwitchPlayerMode = true
+    # 낙하 데미지(>1) 착지 애니메이션·경직 OFF — 기본 true.
+    #   true 면 Epic Fight 가 BIPED_LANDING(LongHitAnimation)을 재생하며 MOVEMENT_LOCKED·TURNING_LOCKED·INACTION 을 걸어
+    #   낙뎀을 받은 플레이어가 착지 자세로 제자리에 멈춘다 (2026-12-29 형락님 제보 "낙뎀 맞으면 제자리에 안 움직여지고 멈추네").
+    #   이 게임룰은 낙하 착지 경직에만 쓰인다 — 전투 피격 스턴·무기 공격 모션은 그대로다.
+    #   기존 월드는 level.dat 에 true 가 저장돼 있어서, 서버 시작 시 CombatAddonRuleBlock_Server_v1.js 가
+    #   `/gamerule hasFallAnimation false` 로 다시 강제한다.
+    hasFallAnimation = false

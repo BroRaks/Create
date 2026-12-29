@@ -9,6 +9,13 @@
 //       · canSwitchPlayerMode=true  — 게임룰이 false 면 모드 전환 키를 누를 때마다 빨간 경고 메시지가 뜬다(2026-12-25).
 //         전환 키 자체는 CombatAddonKeys + RpgEpicMode_Client 가 상시 해제하고, 설령 다른 경로로 바뀌어도
 //         RpgEpicMode_Server(0.5초)·Client(매 틱)가 자체 ` 토글 상태 하나로 되돌리므로 두 상태가 꼬이지 않는다.
+//       · hasFallAnimation=false   — 낙하 데미지(>1) 착지 애니메이션·경직 OFF (2026-12-29 형락님
+//         "낙뎀 맞으면 epic Fight 모드때문인지 제자리에 안 움직여지고 멈추네").
+//         true 면 Epic Fight 가 BIPED_LANDING(LongHitAnimation)을 재생하면서 MOVEMENT_LOCKED·TURNING_LOCKED·
+//         INACTION 을 걸어 이동 입력을 0으로 지우고 제자리에 멈춘다(LivingEntityPatch.onFall ·
+//         VanillaEntityEventHooks.onCalculateDamagePre — 둘 다 이 게임룰로만 게이트된다).
+//         기존 월드는 level.dat 에 true 가 저장돼 있어서 여기서 매 서버 시작마다 다시 false 로 내린다.
+//         전투 피격 스턴(StunType LONG/SHORT/KNOCKDOWN…)과 무기 공격 모션은 이 게임룰과 무관 — 그대로 유지된다.
 //   ② Weapons of Miracles 2.0.178 (wom.toml 기본값도 false/0)
 //       · spawnStrongerMobs=false       — 멀수록 몹 강화 OFF
 //       · strongerMobsDropEmeralds=false — 강한 몹 에메랄드 추가 드롭 OFF
@@ -28,6 +35,7 @@
     ['initialMode', '0'],
     ['epicDrop', 'false'],
     ['canSwitchPlayerMode', 'true'],
+    ['hasFallAnimation', 'false'],
     // Weapons of Miracles
     ['spawnStrongerMobs', 'false'],
     ['strongerMobsDropEmeralds', 'false'],
