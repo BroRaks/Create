@@ -313,3 +313,104 @@
 - `summary` 문구는 새 수치와 100% 일치시켰다(예: `bobber_carbon` = `입질 대기 ×0.65`, `hook_titanium` = `희귀 ×1.50 · 전설 ×1.60 · 신화 ×1.85 · 치우침 ×0.60`).
 - 검증: `verify_all.py`(200시드/등급 · 1ms 샘플) 최고 속도 0.9499~0.9500× · 시작 왼쪽 벽 100% · 결정론 오차 0 · 패턴 구조 전수 OK · 파츠 effects/summary 일치 · T5 합계 3,000,000원. `verify_walls.py`(base/mid/max 장비 × 5등급 × 60시드) 출발 후 벽 접촉 0회 · 벽 정체 최대 0.000초. `verify_packet.py` 서버↔클라 패킷 왕복 오차 0. `audit_qa/run_all.py` 9/9 ALL PASS.
 
+
+
+---
+
+## 11) 2026-12-30 — 물고기 53종 → 100종 확장 (신규 47종 · 1.5.79 기준)
+
+형락님 요청 `"더 넣어서 100종 맞추자"` → 기존 53종(일반 10 · 고급 13 · 희귀 12 · 전설 10 · 신화 8)에 **신규 47종**을 더해 **정확히 100종**(일반 20 · 고급 25 · 희귀 23 · 전설 20 · 신화 12)으로 확장. `raks_mobs` 소스/jar는 병렬 작업과 겹치므로 **무변경**(아이템·2D 아이콘·도감·판매 모두 KubeJS 자산만으로 동작).
+
+### 무엇이 바뀌었나
+- `startup_scripts/Fishing_Shared_v1.js` — `FISH` 배열에 신규 47종 추가(기존 53종 라인·수치·순서 **그대로**, 등급 블록 끝에 덧붙임). 등급 가중치(`GRADES.weight` 70/25/3.5/1.3/0.2)·미끼·낚싯대·파츠·`FISHING` 상수 무변경.
+- `assets/kubejs/textures/item/fish_*.png` 47장 추가(기존 53 + 신규 47 = 100장) · `assets/kubejs/models/item/fish_*.json` 47개 추가(기존과 같은 `item/generated · kubejs:item/fish_<base>`).
+- 아이템 등록(`StartupEvents.registry('item')`)·한글 이름(`displayName`)·도감(`Codex_Shared` 어물 `fishEntries` — `F.FISH` 동적)·판매 탭·도감 완성 조건(`discoveredCount >= F.FISH.length`)은 전부 `FISH` 배열에서 자동으로 100종이 된다. **별도 하드코딩 없음**(`ko_kr.json` 은 어종 이름을 쓰지 않는다 — 기존 53종과 동일하게 `displayName`).
+- `docs/fishing.md` 이 절만 추가.
+
+### 신규 47종 구성 (모듈 미사용분 전부 + 2종)
+- `hybrid_aquatic` 1.7.5 미사용 40종 전부: african_butterflyfish · argonaut · barreleye · blobfish · blowfish · boxfish · cichlid · clam · crayfish · damselfish · danio · discus · dragonfish · flashlight_fish · gourami · hagfish · halibut · herring · john_dory · koi · mussel · needlefish · opah · oyster · parrotfish · pearlfish · pleco · ratfish · sheepshead_wrasse · shrimp · snailfish · squirrelfish · starfish · stingray · stonefish · surgeonfish · tetra · tiger_barb · trevally · triggerfish.
+- `aquamirae` 미사용 2종: `spinefish`(가시고기) · `void_squid`(공허 오징어).
+- `naturalist` 미사용 3종: `crab_red`(붉은 게) · `crab_blue`(푸른 게) · `crab_orange`(주황 게).
+- 추가 2종(심해 전설·신화급, 모드 실제 모델 보유): `frilled_shark`(주름상어 · HA) · `vampire_squid`(흡혈오징어 · HA).
+
+### 신규 47종 표 (등급 · 서식 · 크기(cm) · cond · basePrice · 등급 상한가 · 평균 기대 판매가)
+| 등급 | ID | 이름 | 영문 | 서식 | 크기 | cond | basePrice | 상한가 | 기대 판매가 |
+|---|---|---|---|---|---|---|---|---|---|
+| 일반 | `kubejs:fish_clam` | 대합 | Clam | sea | 5–12 | 0.03 | 344 | 344 | 250 |
+| 일반 | `kubejs:fish_damselfish` | 자리돔 | Damselfish | day_sea | 5–12 | 0.02 | 354 | 354 | 254 |
+| 일반 | `kubejs:fish_danio` | 다니오 | Danio | river | 4–10 | 0.022 | 318 | 318 | 228 |
+| 일반 | `kubejs:fish_mussel` | 홍합 | Mussel | sea | 5–11 | 0.026 | 334 | 334 | 241 |
+| 일반 | `kubejs:fish_oyster` | 굴 | Oyster | sea | 6–14 | 0.024 | 344 | 344 | 252 |
+| 일반 | `kubejs:fish_starfish` | 불가사리 | Starfish | sea | 10–25 | 0.01 | 324 | 324 | 239 |
+| 일반 | `kubejs:fish_pleco` | 플레코 | Pleco | river | 15–45 | 0.012 | 348 | 348 | 256 |
+| 일반 | `kubejs:fish_crab_red` | 붉은 게 | Red Crab | sea | 5–12 | 0.032 | 344 | 344 | 251 |
+| 일반 | `kubejs:fish_crab_blue` | 푸른 게 | Blue Crab | sea | 5–12 | 0.032 | 344 | 344 | 251 |
+| 일반 | `kubejs:fish_crab_orange` | 주황 게 | Orange Crab | sea | 5–12 | 0.032 | 344 | 344 | 251 |
+| 고급 | `kubejs:fish_crayfish` | 가재 | Crayfish | night_river | 6–15 | 0.016 | 975 | 1,121 | 815 |
+| 고급 | `kubejs:fish_herring` | 청어 | Herring | sea | 20–35 | 0.0085 | 1,000 | 1,150 | 859 |
+| 고급 | `kubejs:fish_shrimp` | 보리새우 | Shrimp | night_sea | 8–18 | 0.01 | 990 | 1,138 | 829 |
+| 고급 | `kubejs:fish_tiger_barb` | 호랑이바브 | Tiger Barb | river | 4–10 | 0.02 | 975 | 1,121 | 798 |
+| 고급 | `kubejs:fish_cichlid` | 시클리드 | Cichlid | river | 10–30 | 0.02 | 985 | 1,133 | 834 |
+| 고급 | `kubejs:fish_tetra` | 테트라 | Tetra | river | 4–9 | 0.035 | 975 | 1,121 | 799 |
+| 고급 | `kubejs:fish_african_butterflyfish` | 아프리카나비고기 | African Butterflyfish | day_river | 8–15 | 0.015 | 975 | 1,121 | 822 |
+| 고급 | `kubejs:fish_blowfish` | 가시복 | Blowfish | sea | 10–30 | 0.03 | 990 | 1,138 | 838 |
+| 고급 | `kubejs:fish_boxfish` | 상자복 | Boxfish | clear_sea | 8–25 | 0.028 | 990 | 1,138 | 837 |
+| 고급 | `kubejs:fish_gourami` | 구라미 | Gourami | river | 10–25 | 0.02 | 975 | 1,121 | 829 |
+| 고급 | `kubejs:fish_needlefish` | 학꽁치 | Needlefish | day_sea | 20–60 | 0.0025 | 990 | 1,138 | 838 |
+| 고급 | `kubejs:fish_surgeonfish` | 양쥐돔 | Surgeonfish | clear_sea | 12–30 | 0.022 | 990 | 1,138 | 841 |
+| 희귀 | `kubejs:fish_argonaut` | 조개낙지 | Argonaut | sea | 10–25 | 0.012 | 2,580 | 3,483 | 2,573 |
+| 희귀 | `kubejs:fish_barreleye` | 통안어 | Barreleye | night_sea | 10–20 | 0.012 | 2,850 | 3,848 | 2,854 |
+| 희귀 | `kubejs:fish_blobfish` | 블롭피쉬 | Blobfish | night_sea | 20–50 | 0.026 | 2,750 | 3,713 | 2,744 |
+| 희귀 | `kubejs:fish_discus` | 디스커스 | Discus | rain_river | 12–25 | 0.03 | 2,440 | 3,294 | 2,445 |
+| 희귀 | `kubejs:fish_flashlight_fish` | 발광어 | Flashlight Fish | night_sea | 8–20 | 0.014 | 2,850 | 3,848 | 2,822 |
+| 희귀 | `kubejs:fish_john_dory` | 달고기 | John Dory | sea | 30–70 | 0.016 | 2,580 | 3,483 | 2,579 |
+| 희귀 | `kubejs:fish_stonefish` | 스톤피쉬 | Stonefish | sea | 20–40 | 0.032 | 2,580 | 3,483 | 2,591 |
+| 희귀 | `kubejs:fish_pearlfish` | 첨치 | Pearlfish | night_sea | 15–40 | 0.003 | 2,850 | 3,848 | 2,832 |
+| 희귀 | `kubejs:fish_spinefish` | 가시고기 | Spinefish | night_river | 8–18 | 0.012 | 2,880 | 3,888 | 2,848 |
+| 희귀 | `kubejs:fish_squirrelfish` | 얼게돔 | Squirrelfish | night_sea | 20–40 | 0.018 | 2,850 | 3,848 | 2,861 |
+| 희귀 | `kubejs:fish_triggerfish` | 쥐치 | Triggerfish | sea | 20–45 | 0.018 | 2,580 | 3,483 | 2,582 |
+| 전설 | `kubejs:fish_opah` | 붉평치 | Opah | sea | 100–200 | 0.012 | 14,100 | 23,970 | 17,830 |
+| 전설 | `kubejs:fish_halibut` | 넙치 | Halibut | sea | 80–220 | 0.008 | 14,100 | 23,970 | 17,679 |
+| 전설 | `kubejs:fish_trevally` | 잿방어 | Trevally | sea | 60–160 | 0.012 | 14,100 | 23,970 | 17,691 |
+| 전설 | `kubejs:fish_parrotfish` | 비늘돔 | Parrotfish | clear_sea | 40–100 | 0.014 | 14,100 | 23,970 | 17,719 |
+| 전설 | `kubejs:fish_koi` | 무늬잉어 | Koi | rain_river | 40–110 | 0.017 | 10,000 | 17,000 | 12,538 |
+| 전설 | `kubejs:fish_ratfish` | 은상어 | Ratfish | night_sea | 40–100 | 0.008 | 13,950 | 23,715 | 17,531 |
+| 전설 | `kubejs:fish_snailfish` | 꼼치 | Snailfish | night_sea | 30–80 | 0.006 | 13,950 | 23,715 | 17,503 |
+| 전설 | `kubejs:fish_stingray` | 가오리 | Stingray | sea | 80–250 | 0.006 | 14,100 | 23,970 | 17,631 |
+| 전설 | `kubejs:fish_hagfish` | 먹장어 | Hagfish | night_sea | 40–120 | 0.0025 | 13,950 | 23,715 | 17,458 |
+| 전설 | `kubejs:fish_sheepshead_wrasse` | 양놀래기 | Sheepshead Wrasse | sea | 30–90 | 0.015 | 14,100 | 23,970 | 17,646 |
+| 신화 | `kubejs:fish_void_squid` | 공허 오징어 | Void Squid | night_sea | 100–250 | 0.0045 | 55,300 | 120,000(상한) | 89,936 |
+| 신화 | `kubejs:fish_vampire_squid` | 흡혈오징어 | Vampire Squid | night_sea | 50–120 | 0.006 | 55,300 | 120,000(상한) | 90,027 |
+| 신화 | `kubejs:fish_dragonfish` | 용고기 | Dragonfish | night_sea | 30–80 | 0.006 | 55,300 | 120,000(상한) | 89,794 |
+| 신화 | `kubejs:fish_frilled_shark` | 주름상어 | Frilled Shark | sea | 100–300 | 0.006 | 55,300 | 120,000(상한) | 89,563 |
+
+- `weightMin · weightMax` 는 기존 53종과 같은 식(길이-무게 `W(kg)=cond×L(cm)³/1000`, 최소 살집 0.88 · 최대 1.12)으로 계산해 표에 넣었다. 서식 코드는 기존 `HABITAT_SPEC` 19종만 사용(새 서식 없음).
+- 설계 원칙: 신규 전설·신화는 **바다 계열 서식만**(기존에 비어 있던 '강·맑음 전설' 풀을 새로 열지 않는다 → 등급 확률 분포 그대로). `koi`(무늬잉어)는 기존 '황금 잉어'(비 오는 강 전설)와 같은 서식·같은 가격대(EV 12,538)로 넣어 그 풀의 기대값을 유지. 각 등급의 신규종 basePrice 는 기존 동일 등급의 서식별 기대 판매가에 맞춰 역산했고, 아래 시뮬로 재조정.
+
+### 아이콘·텍스처 출처 (모드 원본 도트 재사용)
+- **40종(hybrid_aquatic 38 + koi·argonaut 포함)**: 모드 jar의 **공식 16×16 아이템 스프라이트**(`assets/hybrid_aquatic/textures/item/<name>.png`)를 64×64 NEAREST ×4 확대 + 1px 다크 아웃라인(`polish`) — 기존 아이콘과 같은 64×64 RGBA 도트.
+- **렌더 3종**: `fish_starfish`(HA `critter/starfish/starfish` geo + `starfish_medium.png` 정투영 3/4 → 흰 텍스처를 산호빛으로 틴트) · `fish_frilled_shark` · `fish_vampire_squid`(HA 공식 geo 모델을 GeoProbe 실로더 UV 변환 후 정투영 렌더, 64×64 · 아웃라인) — 아이템 스프라이트가 없는 2종 + 3D 도트가 더 나은 불가사리.
+- **5종**: `spinefish`·`void_squid`(aquamirae 공식 아이템 텍스처 16×16) · `crab_red/blue/orange`(naturalist 공식 아이템 텍스처 16×16) → 같은 방식으로 64×64 ×4 확대 + 아웃라인.
+- 47장 전부 `64×64 RGBA` · 투명 배경 · 1px 외곽 여백 확인. 아이콘 작업 폴더 `/workspace/fish100_work/icons/final/`(+ `final_sheet47.png`), 스크립트 `icons/import_icons.py · uv_convert.py · render_icons.py`.
+
+### 3D 모델(raks_mobs) 호환 — 수정 없음
+- `raks_mobs` 의 `FishItems.known(base)` = `SIZE` 표(기존 53종 + `fish_` 접두어)에 없는 base 는 `Fish3DRenderer` 가 **3D 모델을 그리지 않고 기본 2D 아이템으로 표시**한다(그리기·자랑 포즈·머리 위 표시 모두 `known(base)` 가드로 skip, 크래시 없음). 낚싯대(10종)·찌·바늘·줄 렌더는 base 와 무관하게 그대로.
+- 즉 신규 47종은 **손에 들면 2D 아이콘**(3D 물고기 모델 없음) · 낚시 미니게임·크기/무게·판매·도감은 정상. `raks_mobs` 소스/jar 무변경.
+- 추후 3D 모델을 붙이려면 `raks_mobs` 의 `FishItems.SIZE`·`BOTTOM` + `geo/entity/fish_<base>.geo.json`·텍스처·애니메이션 추가가 필요(이번 작업 범위 밖).
+
+### 밸런스 검증 (기존 1.5.79 = 53종 vs 100종 · quickjs 실 스크립트 · 40만 회 × 8서식 균등)
+- 등급 가중치·확률: 미끼 없음 `일반 68.99 · 고급 25.39 · 희귀 4.17 · 전설 1.22 · 신화 0.235%`, 용왕 떡밥 `13.00 · 43.47 · 25.73 · 10.42 · 7.38%` — **53종/100종 완전 동일**(등급 추첨은 등급 단위 가중치, 서식 빈 풀 없음).
+- 회당 기대 판매가: 미끼 없음 **881.4 → 882.9원 (+0.17%)** · 용왕 떡밥 **10,600.7 → 10,590.4원 (−0.10%)**.
+- **용왕의 떡밥 16회 기대 수익: 169,612 → 169,446원 (−0.10%)** · 16회 기대 마리수 동일(일반 2.08 · 고급 6.96 · 희귀 4.12 · 전설 1.67 · 신화 1.18).
+- 등급별 평균 판매가 최대 변화 **+1.10%(고급)** · 용왕 16회 등급별 기대 수익 최대 변화 **+1.11%** · 8서식별 회당 기대 수익 최대 변화 미끼 **+0.80%** · 용왕 **+0.36%** — 전부 ±3% 이내.
+- 참고: 등급×서식 40칸 중 ±3% 초과 셀 1개 — `희귀 / 강·밤·비 −3.7%`(그 서식의 희귀 풀이 3종→5종, 전체 기대 수익 영향 +0.0x%). 상세 표 `fish100_work/out/cand_sim.json`, 비교 `qa/compare.py`, 검증 `qa/verify.py`.
+
+### QA 결과 (2026-12-30)
+- `audit_qa/run_all.py` (`KJ_PACK=fish100_work/repo/pack/kubejs`): **9/9 ALL PASS** (Rhino parse · 재선언 · 블록 스코프 · 린트 · 이벤트 · ID · 채널 · 로드 스모크 client 134/server 160 파일 0 fail).
+- `fish100_work/qa/verify.py` (quickjs 실 스크립트 + 파일 검사): **33/33 PASS** — FISH 100 · 고유 id/한글 이름/base 100 · 등급 20/25/23/20/12 · `StartupEvents` 아이템 등록 fish_* 100(로그 `물고기 100/100`) · 도감 어물 100 · 기존 53종 필드·소스 라인 100% 무변경 · 텍스처 64×64 RGBA 100/100 · 모델 JSON 100/100 · 등급 가중 합 100.0 · 밸런스 지표 전부 ±3% 이내.
+- 시뮬레이션: `fish100_work/qa/sim.py`(40만 회 × 8서식, 실제 `pickGrade/pickFish/habitatWeight/rollCatch/priceOf`) · 비교 `compare.py`.
+
+### 실서버 인게임 미검증 항목
+- 신규 47종 아이콘의 인게임 렌더(인벤토리·손·도감·판매 탭)와 `displayName` 표시(서버 재시작 후 로드 — `Fishing_Shared_v1.js` 는 startup 이라 **재시작 필요**).
+- 신규 47종 낚시 성공 시 2D 아이콘으로 정상 표시되고 3D 렌더/자랑 포즈에서 오류·빈손 없음(`FishItems.known` 가드).
+- 신규 어종의 서식·크기·무게 분포 체감(표 수치는 시뮬 검증, 실플레이 미검증).
