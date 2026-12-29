@@ -52,11 +52,51 @@
 - **인원수 스케일링**: `RpgBossPartyScale_Server_v1.js` 가 `rrpg_boss` 태그 + `kubejs:rrpg_boss` 를 자동 감지(어댑터 없음 = **속성 모드** — `MAX_HEALTH`/`ATTACK_DAMAGE` 에 `ADD_MULTIPLIED_BASE`, `ARMOR` 에 `ADD_VALUE`). 1인 ×1.00 / 2인 ×1.65 HP·×1.12 ATK·+1.5 방어 / 3인 ×2.30·×1.24·+3.0 … 8인 ×5.55·×1.84·+10.5. 보스바 max·value 는 이 스크립트가 실제 최대 체력(`getMaxHealth`) 기준으로 매 10틱 동기화한다.
 - **실패 정리**: 제한 시간 10분(초과 시 안내 후 입장 전 위치 복귀 · 보스 discard) · 전멸 · 전원 이탈 시 보스·보스바 정리, 종료 후 60초 재정비 쿨다운(OP 명령 입장은 쿨다운 무시). 승리 시 80틱(4초) 뒤 입장했던 자리로 복귀.
 
+## ⚔️ C안(백금 황금 기사단) 1:1 정확한 피격 칸 바닥 장판 — `WroughtnautFxHook` (2026-12-30)
+
+형락님 지시: *"강철기사 저거도 c안느낌으로해서 / 바로 메인"* · *"쓸모없는 테두리가 많아서 어디까지 때리는지 구분이안된다 / 보스가 때리는 정확한 칸만 바닥 장판 깔려야하는데"* · *"횡베기 같은건 장판이 아니지않아? / 그런 모션은 장판빼고"*
+
+| 파일 | 역할 |
+|---|---|
+| `mods-src/raks_mobs/.../client/fx/WroughtnautFxHook.java` | 클라 훅 — 원작 애니메이션 상태만 읽어 `WroughtnautPatterns` → `RaksFx.knightFx` (태그 `rrpg_boss_knight` 개체만 · 생활 월드 자연 개체 0%) |
+| `.../client/fx/WroughtnautPatterns.java` | 실측 패턴표 (순수 Java · JVM 단위 테스트) |
+| `.../client/fx/ExactTileGrid.java` | 1블록=1셀 정확한 피격 칸 격자 (원·링·부채꼴·직선·사각·등 뒤 약점·발구르기 고리) — Cataclysm 8종 공용 |
+| `.../mixin/WroughtnautFxHookMixin.java` | `@Mixin(targets = EntityWroughtnaut, remap = false)` · `tick()V` TAIL · `defaultRequire 0` (Mowzie 미설치 안전) |
+| `RaksFx` (`SHAPE_KNIGHT_FX = 28`) · `RaksFxRenderer.drawKnightFx` | C안 팔레트 렌더 · 키잉 `wn:*` (TTL 240ms · 훅이 멈추면 자동 소멸) |
+| `server_scripts/RpgBossKnight_Server_v1.js` | 커스텀 360° 차징 회전 패턴 (`SPIN` · `fireChargedSpin`) |
+
+### 패턴 (원작 `mowziesmobs 1.8.2` 실측 그대로 · 바깥 장식 테두리 0 · 1블록=1셀)
+
+| 패턴 | 원작 판정 | 바닥 장판 (C안) |
+|---|---|---|
+| 도끼 횡베기 1타 `ATTACK_ANIMATION` 50틱 | tick 27 · r 5.0 · arc 100° | **없음** (횡베기는 장판 아님 — 도끼 모션만) |
+| 2연타 `ATTACK_TWICE_ANIMATION` 36틱 | tick 12 · r 4.7 · arc 100° | **없음** |
+| 수직 내려찍기 `VERTICAL_ATTACK_ANIMATION` 105틱 | tick 27 · 전방 arc 40°(±20°) · r 5.0 · dmg×1.5 | tick 0~26 전방 부채꼴 피격 칸 예고(백금→황금→앰버 램프 · 10칸) · tick 27~32 같은 칸 착탄 섬광 · tick 27~84 **등 뒤 140°(`|rel| ≥ 110°`) · r 5.0 약점 칸**(31칸 · 에메랄드/시안) |
+| 발 구르기 `STOMP_ATTACK_ANIMATION` 40틱 | tick 10/12/14/16 → `d = tick/2 − 2` = 3,4,5,6 고리 · 원 위 표본점 ±1.5 상자 | tick 0~9 고리 3·4·5·6 전체 위험대 예고(188칸) · tick 10 d=3(72칸) → 12 d=4(96) → 14 d=5(120) → 16 d=6(144) 실제 확산 고리만 · 각 고리 3틱 페이드 |
+| 360° 회전 베기 `ATTACK_THRICE_ANIMATION` 59틱 (원작 콤보 3타 + 커스텀 차징 패턴 공용) | tick 24 · r 5.2 · 각도 검사 없음 = 360° | tick 0~23 r 5.2 원 피격 칸 차징(1.2초 예고 · 89칸) · tick 24~33 같은 원 칸 착탄 섬광 |
+
+- **정확한 칸 규칙**: 블록 1셀 = 1블록. 각 셀 **중심 `(ix+0.5, iz+0.5)`** 이 원작 판정 공식(dist ≤ r · |angleDiff| ≤ 반각 · 등 뒤 |rel| ≥ 110° · 직선 proj/perp)에 들어가는 칸만 칠한다. 부채꼴 꼭짓점(보스가 선 중심 칸)은 거리 0 이라 포함, 안 맞는 칸은 완전 투명.
+- **발 구르기 고리**: 원작이 원 위 표본점 ±1.5 AABB 로 판정하므로, 셀 중심 ±1.5 상자와 반지름 d 원의 교차(ExactTileGrid.ringHitsBox)로 정확히 계산한다.
+- **C안 팔레트**: 예고 백금 `#FFF3D0`→황금 `#FFF8E8`→골드 `#FFE07A`→앰버 `#FFB14A`→잔불 `#FF7A2E` · 경계 백금/화이트 · 약점 에메랄드 `#4DFFB4` → 시안 `#7DF3FF` → 하이라이트 `#CFFBFF`.
+- **그리기**: 셀 채움(1블록 정확) + 옅은 1×1 셀 격자(서·북 변 0.022블록) + 지역 경계에 맞닿은 변에만 얇은 경계선(0.05블록) — 바깥 큰 사각 장식 테두리 없음.
+- **`rrpg_boss_knight` 태그 개체만**: RRPG 보스 차원 강철 성채 소환수에만 표시, 생활 월드 자연 Wroughtnaut·Mowzie 구조물은 원작 100% 그대로.
+
+### 커스텀 패턴 — 차징 후 360° 회전 베기 (`SPIN` · `fireChargedSpin`)
+
+- 원작 `ATTACK_THRICE_ANIMATION`(59틱 · **tick 24 판정 · r 5.2 · 360°**)을 `AnimationHandler.INSTANCE.sendAnimationMessage(boss, EntityWroughtnaut.ATTACK_THRICE_ANIMATION)` 로 단독 발동한다(원作 `-2π` 회전 모션·사운드 프로시저 재사용 — 합성음 0).
+- 차징은 원작 모션의 **0~23틱 예비(24틱 = 1.2초)** 그대로다 — 원작 판정이 24틱에 들어오므로 계획서의 30틱은 실측 판정 틱 24 에 맞춰 24틱으로 확정했다. 모션 1·20·24틱의 원작 whoosh/grunt 사운드만 난다.
+- **발동 조건**: 전투 중 · 전투 시작 4초(80틱) 유예 후 · 보스 유휴(`getAnimation() == NO_ANIMATION` — 원작 AI 와 같은 가드) · 대상 8블록 이내.
+- **쿨타임**: 기본 12초(240틱) · 보스 체력 50% 이하 8초(160틱).
+- 원작 AI 의 콤보 3타(체력 60% 이하)로 같은 모션이 나와도 같은 r 5.2 원 칸이 그대로 뜬다(모션 기준 훅).
+
 ## QA
 
-- `python3 audit_qa/run_all.py` → **9/9 ALL PASS** (249파일 파스 · 재선언 0 · 블록 스코프 0 · 이벤트/ID/채널 · 로드 스모크 135+161파일).
-- `knight_boss_work/qa/verify.py` → **ALL PASS (251 checks)** — 정적 + QuickJS(명령 트리 `균사체기사`/`기사`/`드래곤`/`식물`/`나가기`, `raks_mobs:spore_lord` ↔ `mowziesmobs:ferrous_wroughtnaut` 라우팅, 아레나 틱 분할·블록 구성·FallingBlock 0, 3단계 스펙, 인원수 스케일, 승리 보상·복귀, 이탈 정리, experience_orb 차단).
+- `steel_cataclysm_apply_work/qa/run_qa.py` → **ALL PASS** — ExactTileUnitTest 93건(Java 실제 컴파일 클래스) · Java↔Python 독립 원작 공식 교차 검증 15케이스(셀 집합 완전 일치) · QuickJS 강철 기사 SPIN + 기존 191건 회귀 · ASM 믹신 검증 · jar 엔트리 누락 0.
+- `python3 audit_qa/run_all.py` → **9/9 ALL PASS** (251파일 파스 · 재선언 0 · 블록 스코프 0 · 이벤트/ID/채널 · 로드 스모크 136+162파일).
+- `knight_boss_work/qa/verify.py` QuickJS 파트 → **191 assert 실패 0** (명령 트리·아레나·스펙·보상·복귀 회귀).
 
 ## 남은 확인 (실서버)
 
 - 인게임에서 `mowziesmobs:ferrous_wroughtnaut` 소환·속성 덮어쓰기(`active:1b, alwaysActive:1b`)와 원작 등 뒤 약점 판정, 원작 Mowzie 보스바 숨김(클라 스크립트 배포 후) 실전 확인은 아직 없다.
+- `WroughtnautFxHookMixin` 이 실제 클라에서 적용되는지(클라 animationTick 과 서버 판정 틱의 1틱 차이·핑 지연 포함), C안 팔레트가 어두운 심층암 바닥 위에서 읽히는지 인게임 확인 필요.
+- 커스텀 360° 패턴이 실전에서 원작 AI 공격과 자연스럽게 섞이는지(쿨 12초·8초 체감) 확인 필요.

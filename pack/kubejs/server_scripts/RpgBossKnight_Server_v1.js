@@ -1095,6 +1095,77 @@
     }
     try { boss.setTarget(best) } catch (e1) {}
   }
+  // ── 커스텀 패턴: 차징 후 360° 회전 베기 (원본 ATTACK_THRICE 모션 재사용 · 2026-12-30) ──────────
+  //   · 원작 AnimationFWNAttackAI 의 ATTACK_THRICE 판정 = tick 24 · r 5.2 (range+0.2) · 각도 검사 없음 = 360°.
+  //     모션의 0~23틱이 회전 전 예비(차징 1.2초) — 그 구간을 클라 WroughtnautFxHook 이 정확한 5.2 원 칸으로 점등하고
+  //     24틱 착탄에 맞춰 섬광이 들어온다. (계획서의 30틱은 원작 모션 실측 판정 틱 24 에 맞춰 24틱으로 확정)
+  //   · 발동 조건: 전투 중 · 전투 시작 4초 유예 후 · 보스 유휴(getAnimation == NO_ANIMATION) · 대상 8블록 이내.
+  //   · 쿨타임: 기본 12초(240틱) · 보스 체력 50% 이하 8초(160틱).
+  //   · 합성음 0 — 원작 AnimationFWNAttackAI 가 ATTACK_THRICE(1·20·24틱)에서 재생하는 whoosh/grunt 사운드만 난다.
+  var SPIN = {
+    chargeTicks: 24,          // 판정 직전 예비 = ATTACK_THRICE 24틱 (1.2초)
+    range: 8.0,               // 대상과의 거리(블록) — 이 안일 때만 발동
+    cooldownTicks: 240,       // 12초
+    rageCooldownTicks: 160,   // 체력 50% 이하 8초
+    rageHpRatio: 0.5,
+    graceTicks: 80            // 전투 시작 4초 유예
+  }
+  var WROUGHTNAUT_CLS = null
+  var ANIM_HANDLER_CLS = null
+  function wroughtnautClass() {
+    if (WROUGHTNAUT_CLS) return WROUGHTNAUT_CLS
+    try { WROUGHTNAUT_CLS = Java.loadClass('com.bobmowzie.mowziesmobs.server.entity.wroughtnaut.EntityWroughtnaut') } catch (e0) { WROUGHTNAUT_CLS = null }
+    return WROUGHTNAUT_CLS
+  }
+  function animHandlerInst() {
+    if (ANIM_HANDLER_CLS) return ANIM_HANDLER_CLS
+    try {
+      var c = Java.loadClass('com.ilexiconn.llibrary.server.animation.AnimationHandler')
+      if (c) ANIM_HANDLER_CLS = c.INSTANCE || null
+    } catch (e1) { ANIM_HANDLER_CLS = null }
+    return ANIM_HANDLER_CLS
+  }
+  // 보스가 유휴 상태인가 — 원작은 getAnimation() == NO_ANIMATION 일 때만 다음 공격을 시작한다.
+  function isKnightIdle(boss) {
+    try {
+      var a = boss.getAnimation()
+      if (!a) return true
+      var dur = Number(a.getDuration())
+      return !(dur > 0)
+    } catch (e0) { return false }
+  }
+  function spinCooldownFor(boss) {
+    var ratio = 1
+    try { ratio = Number(boss.getHealth()) / Number(boss.getMaxHealth()) } catch (e0) { ratio = 1 }
+    if (!isFinite(ratio)) ratio = 1
+    return (ratio <= SPIN.rageHpRatio) ? SPIN.rageCooldownTicks : SPIN.cooldownTicks
+  }
+  // 차징 후 360° 회전 베기 발동 — 원본 ATTACK_THRICE 애니메이션을 AnimationHandler 로 보낸다.
+  function fireChargedSpin(server) {
+    if (!FIGHT) return false
+    var f = FIGHT
+    var boss = f.boss
+    if (!boss) return false
+    if (TICK - f.startTick < SPIN.graceTicks) return false
+    if (TICK < f.spinReady) return false
+    if (!isKnightIdle(boss)) return false
+    var tgt = null
+    try { tgt = boss.getTarget() } catch (e0) { tgt = null }
+    if (!tgt || !alive(tgt) || entityDimId(tgt) !== DIM) return false
+    var d = Math.sqrt(dist2(boss.x, boss.z, tgt.x, tgt.z))
+    if (!(d <= SPIN.range)) return false
+    var W = wroughtnautClass()
+    var AH = animHandlerInst()
+    if (!W || !AH || typeof AH.sendAnimationMessage !== 'function') return false
+    var anim = W.ATTACK_THRICE_ANIMATION
+    if (!anim) return false
+    try {
+      AH.sendAnimationMessage(boss, anim)
+    } catch (e1) { warnOnce('spin_anim', e1); return false }
+    f.spinReady = TICK + spinCooldownFor(boss)
+    f.spinCount = (f.spinCount || 0) + 1
+    return true
+  }
   function startFight(server, boss, diffId) {
     if (!server || !boss) return false
     var dk = normDiff(diffId || DEFAULT_DIFF)
@@ -1120,7 +1191,9 @@
       participantNames: [],
       participants: {},
       lastBarMax: 0,
-      lastBarVal: -1
+      lastBarVal: -1,
+      spinReady: TICK + 80,
+      spinCount: 0
     }
     bossbarStart(server, mx)
     refreshParticipants(server)
@@ -1149,6 +1222,8 @@
       enforceTarget(f.boss)
       bossbarUpdate(server)
     }
+    // 커스텀 패턴 — 차징 후 360° 회전 베기 (재사용 원본 ATTACK_THRICE 모션 · 쿨/체력 구간 SPIN)
+    try { fireChargedSpin(server) } catch (eSp) { warnOnce('spin', eSp) }
   }
   function randInt(min, max) {
     var lo = Math.floor(Number(min) || 0)
@@ -1472,7 +1547,11 @@
     rollRewards: rollRewards,
     statusText: statusText,
     blockIdAt: blockIdAt,
-    isKnight: isKnight
+    isKnight: isKnight,
+    SPIN: SPIN,
+    isKnightIdle: isKnightIdle,
+    spinCooldownFor: spinCooldownFor,
+    fireChargedSpin: fireChargedSpin
   }
   try {
     var bridge = (typeof global !== 'undefined' && global) ? global.RpgBossSpore : null

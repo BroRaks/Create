@@ -1180,6 +1180,18 @@ public final class RaksFxRenderer {
                 drawVbWipeBlast(bs, m, x, y, z, (float) f.r, (float) f.safeDx, (float) f.safeDz, (float) f.safeHalf, t);
                 break;
             }
+            case RaksFx.SHAPE_EXACT_TELE: {
+                drawExactTile(bs, m, f, t, x, y, z, false);
+                break;
+            }
+            case RaksFx.SHAPE_EXACT_IMPACT: {
+                drawExactTile(bs, m, f, t, x, y, z, true);
+                break;
+            }
+            case RaksFx.SHAPE_KNIGHT_FX: {
+                drawKnightFx(bs, m, f, t, x, y, z);
+                break;
+            }
             case RaksFx.IMPACT_CIRCLE: {
                 VertexConsumer vc = bs.getBuffer(type(TEX_SHOCK));
                 float R = (float) (f.r * (0.25F + 0.85F * t));
@@ -1850,6 +1862,181 @@ public final class RaksFxRenderer {
             wpaSqRing(false, vsolid, m, x, y + 0.18F, z, S, S + 0.02F, S + fw, 0F, 0F, 0F, 0F, WPA_EMER_HI, (int) (240F * b));
             wpaSqRing(false, vsolid, m, x, y + 0.17F, z, S, S + 0.02F, S + fw * 3.0F, 0F, 0F, 0F, 0F, WPA_EMER, (int) (72F * b));
         }
+    }
+
+    // ════════════════════════════════════════════════════════════════
+    //  2026-12-30 1:1 정확한 피격 칸 타일 (SHAPE_EXACT_TELE 26 · SHAPE_EXACT_IMPACT 27 · SHAPE_KNIGHT_FX 28)
+    //    · 블록 1셀 = 1블록. ExactTileGrid.collect 가 고른 '실제 판정 칸' 목록만 그린다 — 바깥 장식 테두리 0.
+    //    · 셀 채움(1블록 정확) + 지역 경계에 맞닿은 변에만 얇은 경계선(0.05블록) + 옅은 1×1 셀 격자.
+    //    · 색은 페이로드의 보스 테마 color/color2 (Cataclysm 8종) 또는 강철 기사 C안 팔레트.
+    // ════════════════════════════════════════════════════════════════
+    private static final int KC_PLATINUM = 0xFFF3D0;
+    private static final int KC_GOLD_HI = 0xFFF8E8;
+    private static final int KC_GOLD = 0xFFE07A;
+    private static final int KC_AMBER = 0xFFB14A;
+    private static final int KC_EMBER = 0xFF7A2E;
+    private static final int KC_WEAK_A = 0x4DFFB4;
+    private static final int KC_WEAK_B = 0x7DF3FF;
+    private static final int KC_WEAK_HI = 0xCFFBFF;
+    private static final float EXACT_GRID_W = 0.022F;
+    private static final float EXACT_EDGE_W = 0.05F;
+
+    /** Fx 에서 ExactTileGrid 영역 코드. SHAPE_EXACT_* 는 kind 가 그대로 영역 코드, 강철 기사는 variant→영역. */
+    private static int exactRegionOf(RaksFx.Fx f) {
+        if (f.shape == RaksFx.SHAPE_KNIGHT_FX) return WroughtnautPatterns.regionOf(f.kind);
+        return f.kind;
+    }
+
+    private static long[] exactCellsOf(RaksFx.Fx f, int region) {
+        long[] c = f.exactCells;
+        if (c != null) return c;
+        c = ExactTileGrid.collect(region, f.x, f.z, f.r, f.inner, f.w, f.halfRad, f.dirRad);
+        f.exactCells = c;
+        return c;
+    }
+
+    /**
+     * 정확한 피격 칸 목록을 그린다 — fill(1블록 셀) · 격자(서·북 변 0.022) · 경계(이웃 셀이 없는 변 0.05).
+     *  x,y,z = 카메라 상대 기준점 · worldX/worldZ = 셀 목록을 계산한 월드 기준점 (오프셋 = x − worldX).
+     */
+    private static void drawExactCells(MultiBufferSource.BufferSource bs, Matrix4f m, float x, float y, float z,
+                                       float worldX, float worldZ, long[] cells,
+                                       int fillCol, int fillA, int edgeCol, int edgeA, int gridCol, int gridA) {
+        if (cells == null || cells.length == 0) return;
+        VertexConsumer vs = bs.getBuffer(type(TEX_VB_SOLID));
+        float ox = x - worldX, oz = z - worldZ;
+        int n = cells.length;
+        if (fillA > 2) {
+            float fy = y + 0.10F;
+            for (int i = 0; i < n; i++) {
+                int ix = ExactTileGrid.cellX(cells[i]), iz = ExactTileGrid.cellZ(cells[i]);
+                float x0 = ix + ox, z0 = iz + oz;
+                wpaFill(vs, m, 0F, fy, 0F, x0, z0, x0 + 1F, z0 + 1F, fillCol, fillA);
+            }
+        }
+        if (gridA > 2) {
+            float gy = y + 0.115F;
+            for (int i = 0; i < n; i++) {
+                int ix = ExactTileGrid.cellX(cells[i]), iz = ExactTileGrid.cellZ(cells[i]);
+                float x0 = ix + ox, z0 = iz + oz;
+                wpaFill(vs, m, 0F, gy, 0F, x0, z0, x0 + EXACT_GRID_W, z0 + 1F, gridCol, gridA);
+                wpaFill(vs, m, 0F, gy, 0F, x0 + EXACT_GRID_W, z0, x0 + 1F, z0 + EXACT_GRID_W, gridCol, gridA);
+            }
+        }
+        if (edgeA > 2) {
+            float by = y + 0.13F;
+            for (int i = 0; i < n; i++) {
+                int ix = ExactTileGrid.cellX(cells[i]), iz = ExactTileGrid.cellZ(cells[i]);
+                float x0 = ix + ox, z0 = iz + oz;
+                if (!ExactTileGrid.contains(cells, ix - 1, iz))
+                    wpaFill(vs, m, 0F, by, 0F, x0, z0, x0 + EXACT_EDGE_W, z0 + 1F, edgeCol, edgeA);
+                if (!ExactTileGrid.contains(cells, ix + 1, iz))
+                    wpaFill(vs, m, 0F, by, 0F, x0 + 1F - EXACT_EDGE_W, z0, x0 + 1F, z0 + 1F, edgeCol, edgeA);
+                if (!ExactTileGrid.contains(cells, ix, iz - 1))
+                    wpaFill(vs, m, 0F, by, 0F, x0, z0, x0 + 1F, z0 + EXACT_EDGE_W, edgeCol, edgeA);
+                if (!ExactTileGrid.contains(cells, ix, iz + 1))
+                    wpaFill(vs, m, 0F, by, 0F, x0, z0 + 1F - EXACT_EDGE_W, x0 + 1F, z0 + 1F, edgeCol, edgeA);
+            }
+        }
+    }
+
+    /** 범용 1:1 정확한 피격 칸 (Cataclysm 8종) — 예고(26) / 착탄 섬광(27). 색은 페이로드의 보스 테마 틴트. */
+    private static void drawExactTile(MultiBufferSource.BufferSource bs, Matrix4f m, RaksFx.Fx f, float t,
+                                      float x, float y, float z, boolean impact) {
+        int region = exactRegionOf(f);
+        if (region < 0) return;
+        long[] cells = exactCellsOf(f, region);
+        if (cells == null || cells.length == 0) return;
+        float tc = clamp01(t);
+        int base = f.color, acc = f.color2;
+        if (!impact) {
+            float pulse = (tc > 0.78F) ? (0.80F + 0.20F * (float) Math.sin(tc * 56F)) : 1F;
+            float k = sstep(0.50F, 1.0F, tc);
+            int fillCol = mixCol(mixCol(base, acc, 0.30F + 0.30F * tc), 0xFFFFFF, 0.30F * k);
+            int fillA = (int) ((0.24F + 0.34F * tc) * 255F * pulse);
+            int edgeCol = mixCol(acc, 0xFFFFFF, 0.35F + 0.35F * k);
+            int edgeA = (int) ((0.72F + 0.28F * tc) * 255F * pulse);
+            int gridCol = mixCol(base, 0xFFFFFF, 0.58F);
+            int gridA = (int) (72F * (0.65F + 0.35F * tc) * pulse);
+            drawExactCells(bs, m, x, y, z, (float) f.x, (float) f.z, cells, fillCol, fillA, edgeCol, edgeA, gridCol, gridA);
+        } else {
+            float fade = (float) Math.pow(1F - tc, 1.5F);
+            int fillCol = mixCol(mixCol(base, acc, 0.45F), 0xFFFFFF, 0.45F + 0.30F * (1F - tc));
+            int fillA = (int) (0.80F * 255F * fade);
+            int edgeCol = mixCol(acc, 0xFFFFFF, 0.65F);
+            int edgeA = (int) (245F * fade);
+            int gridCol = 0xFFFFFF;
+            int gridA = (int) (110F * fade);
+            drawExactCells(bs, m, x, y, z, (float) f.x, (float) f.z, cells, fillCol, fillA, edgeCol, edgeA, gridCol, gridA);
+        }
+    }
+
+    /** 강철 기사 C안 램프 — 백금→황금→앰버→잔불 (예고→임박). */
+    private static int knightChargeRamp(float p) {
+        float u = clamp01(p);
+        if (u < 0.35F) return mixCol(KC_GOLD_HI, KC_GOLD, u / 0.35F);
+        if (u < 0.70F) return mixCol(KC_GOLD, KC_AMBER, (u - 0.35F) / 0.35F);
+        return mixCol(KC_AMBER, KC_EMBER, (u - 0.70F) / 0.30F);
+    }
+
+    /** 강철 기사 1:1 정확한 피격 칸 장판 — variant 별 C안 팔레트·진행도(aux). 훅이 끊기면 TTL 따라 자연 페이드. */
+    private static void drawKnightFx(MultiBufferSource.BufferSource bs, Matrix4f m, RaksFx.Fx f, float t,
+                                     float x, float y, float z) {
+        int region = exactRegionOf(f);
+        if (region < 0) return;
+        long[] cells = exactCellsOf(f, region);
+        if (cells == null || cells.length == 0) return;
+        float keep = 1F - 0.65F * clamp01(t);
+        float p = clamp01((float) f.aux);
+        int v = f.kind;
+        int fillCol, fillA, edgeCol, edgeA, gridCol, gridA;
+        if (v == WroughtnautPatterns.V_SLAM_TELE || v == WroughtnautPatterns.V_SPIN_TELE) {
+            float pulse = (p > 0.80F) ? (0.80F + 0.20F * (float) Math.sin(p * 40F)) : 1F;
+            fillCol = knightChargeRamp(p);
+            fillA = (int) ((0.24F + 0.36F * p) * 255F * pulse * keep);
+            edgeCol = mixCol(KC_PLATINUM, 0xFFFFFF, 0.25F + 0.45F * p);
+            edgeA = (int) ((0.78F + 0.22F * p) * 255F * pulse * keep);
+            gridCol = mixCol(KC_PLATINUM, KC_GOLD, 0.35F);
+            gridA = (int) (64F * (0.60F + 0.40F * p) * pulse * keep);
+        } else if (v == WroughtnautPatterns.V_SLAM_IMPACT || v == WroughtnautPatterns.V_SPIN_IMPACT) {
+            float fade = (float) Math.pow(1F - p, 1.4F) * keep;
+            fillCol = mixCol(KC_GOLD_HI, 0xFFFFFF, 0.65F * (1F - p));
+            fillA = (int) (0.86F * 255F * fade);
+            edgeCol = 0xFFFFFF;
+            edgeA = (int) (250F * fade);
+            gridCol = 0xFFFFFF;
+            gridA = (int) (120F * fade);
+        } else if (v == WroughtnautPatterns.V_WEAK) {
+            float win = 1F;
+            if (p < 0.06F) win = p / 0.06F;
+            else if (p > 0.94F) win = Math.max(0F, (1F - p) / 0.06F);
+            float pulse = 0.82F + 0.18F * (float) Math.sin(p * Math.PI * 2F * 8F);
+            fillCol = mixCol(KC_WEAK_A, KC_WEAK_B, 0.38F);
+            fillA = (int) ((0.26F + 0.10F * pulse) * 255F * win * keep);
+            edgeCol = mixCol(KC_WEAK_B, KC_WEAK_HI, 0.50F);
+            edgeA = (int) ((0.85F + 0.15F * pulse) * 255F * win * keep);
+            gridCol = KC_WEAK_HI;
+            gridA = (int) (84F * pulse * win * keep);
+        } else if (v == WroughtnautPatterns.V_STOMP_RING) {
+            float fade = (float) Math.pow(1F - p, 1.3F) * keep;
+            fillCol = mixCol(KC_AMBER, KC_GOLD_HI, 0.55F * (1F - p));
+            fillA = (int) (0.80F * 255F * fade);
+            edgeCol = 0xFFF6DC;
+            edgeA = (int) (248F * fade);
+            gridCol = 0xFFFFFF;
+            gridA = (int) (100F * fade);
+        } else if (v == WroughtnautPatterns.V_STOMP_TELE) {
+            float pulse = (p > 0.80F) ? (0.82F + 0.18F * (float) Math.sin(p * 30F)) : 1F;
+            fillCol = knightChargeRamp(p);
+            fillA = (int) ((0.20F + 0.28F * p) * 255F * pulse * keep);
+            edgeCol = mixCol(KC_PLATINUM, 0xFFFFFF, 0.30F + 0.35F * p);
+            edgeA = (int) ((0.68F + 0.26F * p) * 255F * pulse * keep);
+            gridCol = mixCol(KC_PLATINUM, KC_GOLD, 0.35F);
+            gridA = (int) (58F * (0.60F + 0.40F * p) * pulse * keep);
+        } else {
+            return;
+        }
+        drawExactCells(bs, m, x, y, z, (float) f.x, (float) f.z, cells, fillCol, fillA, edgeCol, edgeA, gridCol, gridA);
     }
 
     /**

@@ -145,9 +145,14 @@ Cataclysm 3.33 의 `CommonConfig`(ModConfig.Type.COMMON → `config/cataclysm-co
 - **고대유물** (state): `4` 앞발 tick 31 부채꼴 r7.6(half 35°) · `6` 모래 폭풍 tick 55 r18 · `7`/`17` 포효 링 r16/r15 · `8`/`9`/`13`/`14` 발구르기 tick 28 링 r14 · `10` 돌진 tick 66 직선 len44 w6 · `15` 꼬리 내려찍기 tick 26 r10.6 · `16` 꼬리 휘두르기 tick 25 부채꼴 r9(half 60°)
 - **레비아탄** (anim): `0` PHASE2 tick 90 링 r24 (phase) · `2` BREAK_DIMENSION tick 62 링 r22 · `4` TAIL_WHIPS tick 24·62 링 r13 · `5` ABYSS_BLAST_PORTAL tick 56 링 r20 · `7` ABYSS_BLAST tick 84 링 r26 · `8` RUSH tick 54 직선 len40 w6 · `9`~`12` 촉수 강타 tick 2 r9.4 · `15` TENTACLE_HOLD tick 32 r7.4 · `16` HOLD_BLAST tick 20 링 r18 · `17` ABYSS_BLAST_FIRE tick 84·129·174 직선 len54 w5.5 · `18` MINE tick 28 플레이어 위치 r3.6
 
-### 클라 훅 (`RpgBossCataclysm_Client_v1.js`) — 다음 단계 1:1 타일 렌더러
-- 수신한 `tele`/`impact` 를 `RaksFx` 공개 메서드로 매핑한다: `circle→teleCircle/impactCircle` · `ring→teleRing/impactRing` · `cone→teleCone/impactCone` · `line→teleLine` · `square→teleSquare/impactSquare` · `beam→beamStrike`.
-- 현재 `raks_mobs` 의 `RaksFx` 에는 이 이름들이 일부만(또는 cataclysm 전용 타일이) 없으므로, 없으면 조용히 `fxLog` 에 `rendered:false` 로 남기고 `pendingCount` 를 올린다(합성음·바닥 파티클 없음). 다음 단계에서 `RaksFx` 에 1:1 타일 메서드를 추가하면 클라 스크립트 수정 없이 그려진다.
+### 클라 훅 (`RpgBossCataclysm_Client_v1.js`) — RaksFx 범용 1:1 정확한 피격 칸 타일 렌더러 (2026-12-30 연결 완료)
+
+- 수신한 `tele`/`impact` 를 `raks_mobs` 의 **범용 1:1 정확한 피격 칸 타일** `RaksFx.exactTele` / `RaksFx.exactImpact`(`SHAPE_EXACT_TELE 26` · `SHAPE_EXACT_IMPACT 27`)로 보낸다.
+- `shape` → 영역 코드(`ExactTileGrid`): `circle 0`(r) · `ring 1`(inner~r) · `cone 2`(r · halfDeg · dirRad) · `line 3`(len=r · w 반폭 · dirRad) · `square 4`(r) · (`beam` 은 8종 패턴표에 없어 오면 기존 `beamStrike/impactCircle` 폴백).
+- **정확한 칸 규칙**: 블록 1셀 = 1블록. 각 셀 중심 `(ix+0.5, iz+0.5)` 이 서버 패킷의 판정식(dist ≤ r · inner ≤ dist ≤ r · |angleDiff| ≤ halfDeg · 0 ≤ proj ≤ len & |perp| ≤ w)에 드는 칸만 칠한다 — 바깥 장식 테두리·안 맞는 칸 0.
+- **그리기**: 셀 채움(1블록 정확) + 옅은 1×1 셀 격자 + 지역 경계에 맞닿은 변에만 얇은 경계선(0.05블록). 예고 = 충전 램프(색→보조색→백열 · 임박 맥박), 착탄 = 같은 칸 흰빛 섬광 → 페이드(`ev.dur` ms).
+- **보스별 테마 틴트**(패킷 `color`/`color2` = `def.palette`): 말레딕투스 서리 시안 `0x6FD3FF/0xB8ECFF` · 이그니스 용암 주황 `0xFF5A1F/0xFFC24A` · 스킬라 뇌전 하늘 `0x8FE8FF/0xFFF27A` · 엔더가디언 공허 보라 `0xB46BFF/0xFF5CE1` · 하빈저 네온 레드 `0xFFD24A/0xFF4A3A` · 몬스트로시티 지옥 화염 `0xFF7A1F/0xFFE07A` · 고대유물 황금 사암 `0xF2C85B/0xFFF0A8` · 레비아탄 심연 청록 `0x3AE0FF/0x8C6BFF`.
+- 일반 근접 베기 모션은 서버가 발송하지 않으므로 장판 0 (패턴표 자체가 장판·광역기만).
 - `global.RpgBossSpore.cataclysmCli` (`onPacketData` · `applyFx` · `fxLog` · `pendingCount` · `bannerInfo` · `shakeInfo` · `HIDDEN_NAMES` · `hideCataclysmBossBar`) 를 QA·후속 렌더러가 읽는다.
 - 원작 보스바 숨김 이름: 한글 8종 + `Maledictus` · `Ignis` · `Scylla` · `Ender Guardian` · `The Harbinger` · `Harbinger` · `Netherite Monstrosity` · `Ancient Remnant` · `Ancient Ancient Remnant` · `The Leviathan` · `Leviathan` (정확 일치만 취소 — `…  Lv.20` 통합 보스바는 통과).
 
@@ -160,6 +165,6 @@ Cataclysm 3.33 의 `CommonConfig`(ModConfig.Type.COMMON → `config/cataclysm-co
 
 - 인게임에서 8종 소환·원작 AI/패턴 동작(특히 소환 직후 활성 상태 — 하빈저 `Is_Act` · 몬스트로시티 `is_Awaken` · 스킬라 `Act` · 고대유물 `has_necklace`) 확인은 아직 없다.
 - `config/cataclysm-common.toml` 부분 파일을 NeoForge 가 시작 시 나머지 키로 자동 보정하며 `ignore_mobgriefing=false`·상한값을 유지하는지, 아레나에서 원작 블록 파괴가 실제로 막히는지 실서버 확인 필요.
-- `rrpg_boss_cataclysm_fx` 패킷을 실제로 그리는 `RaksFx` 1:1 타일 렌더러는 다음 단계(현재는 수신·로그·훅만).
+- `rrpg_boss_cataclysm_fx` 패킷을 실제로 그리는 `RaksFx` 1:1 타일 렌더러는 연결 완료(2026-12-30 · `exactTele/exactImpact` · `SHAPE_EXACT_TELE 26` · `SHAPE_EXACT_IMPACT 27`). 인게임에서 8종 장판이 어두운 아레나 바닥 위에서 읽히는지·피격 타이밍과 1틱 이내로 맞는지는 실서버 확인 필요.
 - 레비아탄 아레나 수조에서 보스가 물 밖으로 나가지 않고 `ImmuneOutofWater` 가 해제되는지, 수중 호흡 버프가 실전에서 유지되는지 확인 필요.
 - 원작 Cataclysm 보스바 이름이 클라 숨김 목록과 정확히 일치하는지(한글/영문 언어 설정) 확인 필요.

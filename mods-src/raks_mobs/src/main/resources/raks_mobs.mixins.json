@@ -24,7 +24,8 @@
     "VoidBlossomIndicatorMixin",
     "VoidBlossomClientSpikeHandlerMixin",
     "VoidBlossomSporeBallMixin",
-    "VoidBlossomPetalBladeRendererMixin"
+    "VoidBlossomPetalBladeRendererMixin",
+    "WroughtnautFxHookMixin"
   ],
   "injectors": {
     "defaultRequire": 0

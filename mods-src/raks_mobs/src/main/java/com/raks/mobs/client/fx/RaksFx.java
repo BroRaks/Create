@@ -68,6 +68,16 @@ public final class RaksFx {
     public static final int SHAPE_VB_WIPE = 23;     // 아레나 전체(66×66·r=32 클립) 사각 격자 예고 — 중심→바깥 사각 확장 6,000ms
     public static final int SHAPE_VB_SAFE = 24;     // 에메랄드 성소 6×6 사각 — 바닥 룬 + 4모서리 크리스탈 오벨리스크 + 사각 보호벽
     public static final int IMPACT_VB_WIPE = 25;    // 공허의 개화 폭발 — 성소 바깥 4분할 쿼드 마스킹(스텐실 없음) · 900ms
+    // ── 2026-12-30 1:1 정확한 피격 칸 타일 (강철 기사 C안 · Cataclysm 8종 공용 범용 렌더러) ──
+    //   블록 1셀 = 1블록 · 실제 판정 공식에 '셀 중심'이 들어가는 칸만 칠한다(ExactTileGrid).
+    //   장식 바깥 테두리 0 — 지역 경계에 맞닿은 셀 변에만 얇은 경계선 + 옅은 1×1 셀 격자.
+    //   kind = 영역 코드(ExactTileGrid.REGION_*): 0 원 · 1 링 · 2 부채꼴 · 3 직선 · 4 사각 · 5 등 뒤 약점 · 6 발구르기 고리 · 7 발구르기 위험대
+    //   r=반지름/길이 · inner=안쪽 반지름/고리 거리 · w=직선 반폭/고리 상자 반폭 · halfRad=부채꼴 반각(rad) · dirRad=방향 · color/color2=보스 테마 틴트
+    public static final int SHAPE_EXACT_TELE = 26;     // 1:1 정확한 피격 칸 예고 (충전 게이지 → 임박)
+    public static final int SHAPE_EXACT_IMPACT = 27;   // 1:1 정확한 피격 칸 착탄 섬광 (같은 칸 · 페이드)
+    //   강철 기사 전용(C안 백금 황금 기사단) — WroughtnautFxHook 이 매 클라 틱 키잉("wn:<key>")으로 민다.
+    //   kind = WroughtnautPatterns.V_* (0 내려찍기 예고 · 1 내려찍기 착탄 · 2 등 뒤 약점 · 3 발구르기 고리 · 4 360°차징 · 5 360°착탄 · 6 발구르기 예고)
+    public static final int SHAPE_KNIGHT_FX = 28;
     public static final int SLAM_SPORE = 0;         // 균사체 포자 군주 — 독빛 청록/진홍 보라 대검 궤적
     public static final int SLAM_DRAGON = 1;        // 삼두 흑요석 드래곤 — 딥 퍼플/청백 양 날개 궤적
 
@@ -128,6 +138,8 @@ public final class RaksFx {
         // 「공허의 개화」 폭발(IMPACT_VB_WIPE) 전용 — 아레나 중심 기준 성소(6×6) 오프셋(블록)과 반폭(3.0).
         //   스텐실 없이 성소 사각형 '바깥'만 남는 사각 쿼드 조각으로 그리기 위한 마스킹 값.
         public double safeDx = 0.0, safeDz = 0.0, safeHalf = 0.0;
+        /** 1:1 정확한 피격 칸 셀 목록(ExactTileGrid.collect 결과 · 렌더러가 1회 계산해 캐시 · packed long 정렬). */
+        public volatile long[] exactCells = null;
 
         Fx(int shape, String dim, double x, double y, double z, double r, double inner, double w,
            double halfRad, double dirRad, long startNanos, long durNanos, int color) {
@@ -534,6 +546,73 @@ public final class RaksFx {
     /** 공허의 개화 연출(예고·성소·폭발)을 즉시 제거 — 전투가 일찍 끝났을 때 클라 wipe_end 가 호출. */
     public static void clearVbWipe() {
         EFFECTS.removeIf(f -> f.shape == SHAPE_VB_WIPE || f.shape == SHAPE_VB_SAFE || f.shape == IMPACT_VB_WIPE);
+    }
+
+    // ── 2026-12-30 1:1 정확한 피격 칸 타일 (범용 · Cataclysm 8종 / 강철 기사) ─────────────
+    private static void addExact(int shape, double region, double x, double y, double z, double r, double inner, double w,
+                                 double halfDeg, double dirRad, double durMs, double delayMs, double color, double color2) {
+        long now = System.nanoTime();
+        long delay = (long) (clampD(delayMs, 0.0, 10000.0, 0.0) * 1_000_000.0);
+        long dur = (long) (clampD(durMs, 80.0, 15000.0, 900.0) * 1_000_000.0);
+        double hr = Math.toRadians(clampD(halfDeg, 0.0, 180.0, 0.0));
+        int rg = (int) Math.floor(clampD(region, 0.0, 7.0, 0.0));
+        Fx f = new Fx(shape, currentDim, x, y, z, r, inner, w, hr, dirRad, now + delay, dur,
+                ((int) Math.floor(color)) & 0xFFFFFF, 0, 0, 0, 1, 0,
+                ((int) Math.floor(color2)) & 0xFFFFFF, rg, 0.0);
+        EFFECTS.add(f);
+        trimEffects();
+    }
+
+    /**
+     * 범용 1:1 정확한 피격 칸 예고 장판 (Cataclysm 8종 rrpg_boss_cataclysm_fx → RpgBossCataclysm_Client_v1.js).
+     *  @param region 영역 코드 — 0 원(r) · 1 링(inner~r) · 2 부채꼴(r·halfDeg·dirRad) · 3 직선(len=r·w 반폭·dirRad) · 4 사각(r)
+     *  @param color 주 색(보스 팔레트 주색) · @param color2 경계·강조 색(보스 팔레트 보조색)
+     */
+    public static void exactTele(double region, double x, double y, double z, double r, double inner, double w,
+                                 double halfDeg, double dirRad, double durMs, double delayMs, double color, double color2) {
+        addExact(SHAPE_EXACT_TELE, region, x, y, z, r, inner, w, halfDeg, dirRad, durMs, delayMs, color, color2);
+    }
+
+    /** 범용 1:1 정확한 피격 칸 착탄 섬광 (예고와 같은 영역 · 같은 칸 · durMs 동안 페이드). */
+    public static void exactImpact(double region, double x, double y, double z, double r, double inner, double w,
+                                   double halfDeg, double dirRad, double durMs, double delayMs, double color, double color2) {
+        addExact(SHAPE_EXACT_IMPACT, region, x, y, z, r, inner, w, halfDeg, dirRad, durMs, delayMs, color, color2);
+    }
+
+    /**
+     * 강철 기사 1:1 정확한 피격 칸 장판 (C안 백금 황금 기사단) — WroughtnautFxHook 이 클라 틱마다 같은 key 로 갱신한다.
+     *  · 같은 key 의 이전 장판은 지워지고 이번 틱 상태로 교체 · durMs(기본 240ms) 안에 갱신이 끊기면 자동 소멸.
+     *  @param variant WroughtnautPatterns.V_* (0 내려찍기 예고 · 1 착탄 · 2 등 뒤 약점 · 3 발구르기 고리 · 4 360° 차징 · 5 360° 착탄 · 6 발구르기 예고)
+     *  @param dirRad 보스 바라보는 방향(라디안) · r/inner/w 치수 · aux 진행도 0..1
+     */
+    public static void knightFx(String key, double variant, double x, double y, double z, double dirRad,
+                                double r, double inner, double w, double aux, double durMs) {
+        String k = key == null ? "" : key;
+        if (!k.isEmpty()) {
+            Fx ex = KEYED.remove(k);
+            if (ex != null) EFFECTS.remove(ex);
+        }
+        long now = System.nanoTime();
+        long dur = (long) (clampD(durMs, 60.0, 2000.0, 240.0) * 1_000_000.0);
+        int v = (int) Math.floor(clampD(variant, 0.0, WroughtnautPatterns.VARIANT_COUNT - 1, 0.0));
+        double halfRad = WroughtnautPatterns.halfRadOf(v);
+        Fx f = new Fx(SHAPE_KNIGHT_FX, currentDim, x, y, z, r, inner, w, halfRad, dirRad, now, dur, 0xFFC24A,
+                0, 0, 0, 1, 0, 0xFFF1C8, v, clampD(aux, 0.0, 1.0, 0.0));
+        f.key = k;
+        EFFECTS.add(f);
+        if (!k.isEmpty()) KEYED.put(k, f);
+        trimEffects();
+    }
+
+    /** 강철 기사 장판 키잉("wn:") 전부 제거 — 전투 종료·차원 이탈 정리용. */
+    public static void clearKnightFx() {
+        EFFECTS.removeIf(f -> f.shape == SHAPE_KNIGHT_FX && (f.key == null || f.key.startsWith("wn:")));
+        KEYED.entrySet().removeIf(e -> e.getKey() != null && e.getKey().startsWith("wn:"));
+    }
+
+    /** 이 영역(ExactTileGrid.REGION_*)의 정확한 피격 칸 목록 — 렌더러/테스트 공용. */
+    public static long[] exactCells(int region, double ox, double oz, double r, double inner, double w, double halfDeg, double dirRad) {
+        return ExactTileGrid.collect(region, ox, oz, r, inner, w, Math.toRadians(Math.max(0.0, Math.min(180.0, halfDeg))), dirRad);
     }
 
     /** 키잉 효과 즉시 제거 (중도 취소·정리용). */

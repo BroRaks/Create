@@ -9,12 +9,13 @@
 //        · act 'impact' — 폭발 장판  { 같은 필드 + durMs(표시 시간) }
 //        · act 'shake'  — 화면 흔들림 { power, ms }
 //        · act 'phase' | 'enter' | 'victory' | 'wipe' | 'timeout' | 'leave' — 배너/연출 상태
-//   ③ 다음 단계 RaksFx 1:1 타일 렌더러가 꽂히면 바로 그려지도록, 수신한 장판을 RaksFx 공개 메서드로 넘기는 훅을 둔다.
-//      (지금 raks_mobs 의 RaksFx 에는 cataclysm 전용 타일이 없으므로 없으면 조용히 로그만 남긴다 — 합성음·파티클 없음)
-//        · tele   circle→RaksFx.teleCircle(x,y,z,r,dur,delay,color) · ring→teleRing(inner,r) · cone→teleCone(r,halfDeg,dirRad)
-//                 line→teleLine(x,y,z,len,w,dirRad,dur,delay,color) · square→teleSquare(r,...) · beam→beamStrike(...)
-//        · impact circle→impactCircle · ring→impactRing(inner,r) · cone→impactCone(r,halfDeg,dirRad) · square→impactSquare
-//      RaksFx 에 없던 함수는 fxLog 에 'pending' 으로 남아 다음 타일 렌더러가 이 로그/훅을 그대로 이어받는다.
+//   ③ 서버가 보낸 장판을 raks_mobs RaksFx 범용「1:1 정확한 피격 칸 타일」렌더러로 그린다 (2026-12-30 연결 완료).
+//      · RaksFx.exactTele / exactImpact (SHAPE_EXACT_TELE 26 · SHAPE_EXACT_IMPACT 27) — 셀 중심이 실제 판정 안에 드는 블록 칸만,
+//        바깥 장식 테두리 없이 칠한다. shape → 영역 코드: circle 0 · ring 1 · cone 2 · line 3 · square 4.
+//      · 색은 페이로드의 color/color2 (보스 테마 틴트 — 말레딕투스 서리 시안 · 이그니스 용암 주황 · 스킬라 하늘 · 엔더가디언 보라 ·
+//        하빈저 레드 · 몬스트로시티 화염 · 고대유물 황금 사암 · 레비아탄 심연 청록).
+//      · shape 'beam' 은 8종 패턴표에 없어 오면 기존 beamStrike/impactCircle 로 폴백.
+//      · 호출 실패는 fxLog 에 rendered:false 로 남기고 pendingCount 를 올린다 (합성음·바닥 파티클 없음).
 //
 //   Rhino 규칙: var 만 · 화살표/템플릿 금지 · 블록 안 var 금지 · 8자리 색은 |0 · global 새 키 없음(global.RpgBossSpore.cataclysmCli 속성만).
 (function () {
@@ -99,48 +100,30 @@
     fxLog.push(o)
     if (fxLog.length > FX_LOG_MAX) fxLog.shift()
   }
-  // RaksFx 장판 호출 — 없던 함수는 false 를 돌려 pending 으로 남긴다
+  // 1:1 정확한 피격 칸 영역 코드 — RaksFx.exactTele / exactImpact (SHAPE_EXACT_TELE 26 · SHAPE_EXACT_IMPACT 27)
+  var REGION = { circle: 0, ring: 1, cone: 2, line: 3, square: 4 }
+
+  // RaksFx 1:1 정확한 피격 칸 호출 — 셀 중심이 실제 판정 안에 드는 블록 칸만 그린다 (바깥 장식 테두리 0)
   function callRaksFx(kind, d, shape, x, y, z, r, inner, w, len, halfDeg, dirRad, durMs, delayMs, color, color2, mode) {
     if (!RaksFx) return false
     try {
-      if (kind === 'impact') {
-        if (shape === 'square') {
-          if (typeof RaksFx.impactSquare === 'function') { RaksFx.impactSquare(x, y, z, r, durMs, delayMs, color, color2); return true }
-          return false
-        }
-        if (shape === 'cone') {
-          if (typeof RaksFx.impactCone === 'function') { RaksFx.impactCone(x, y, z, r, halfDeg, dirRad, durMs, delayMs, color); return true }
-          return false
-        }
-        if (shape === 'ring') {
-          if (typeof RaksFx.impactRing === 'function') { RaksFx.impactRing(x, y, z, inner, r, durMs, delayMs, color); return true }
-          return false
-        }
-        if (typeof RaksFx.impactCircle === 'function') { RaksFx.impactCircle(x, y, z, r, durMs, delayMs, color); return true }
-        return false
-      }
-      // tele
-      if (shape === 'square') {
-        if (typeof RaksFx.teleSquare === 'function') { RaksFx.teleSquare(x, y, z, r, durMs, delayMs, color, color2, mode); return true }
-        return false
-      }
-      if (shape === 'ring') {
-        if (typeof RaksFx.teleRing === 'function') { RaksFx.teleRing(x, y, z, inner, r, durMs, delayMs, color); return true }
-        return false
-      }
-      if (shape === 'cone') {
-        if (typeof RaksFx.teleCone === 'function') { RaksFx.teleCone(x, y, z, r, halfDeg, dirRad, durMs, delayMs, color); return true }
-        return false
-      }
-      if (shape === 'line') {
-        if (typeof RaksFx.teleLine === 'function') { RaksFx.teleLine(x, y, z, len, w, dirRad, durMs, delayMs, color); return true }
-        return false
-      }
       if (shape === 'beam') {
+        if (kind === 'impact') {
+          if (typeof RaksFx.impactCircle === 'function') { RaksFx.impactCircle(x, y, z, r, durMs, delayMs, color); return true }
+          return false
+        }
         if (typeof RaksFx.beamStrike === 'function') { RaksFx.beamStrike(x, y, z, r, inner, durMs, delayMs, color, color2); return true }
         return false
       }
-      if (typeof RaksFx.teleCircle === 'function') { RaksFx.teleCircle(x, y, z, r, durMs, delayMs, color); return true }
+      var region = REGION[shape]
+      if (region === undefined) region = 0
+      var rr = (shape === 'line') ? len : r
+      var ww = (shape === 'line') ? w : 0
+      if (kind === 'impact') {
+        if (typeof RaksFx.exactImpact === 'function') { RaksFx.exactImpact(region, x, y, z, rr, inner, ww, halfDeg, dirRad, durMs, delayMs, color, color2); return true }
+        return false
+      }
+      if (typeof RaksFx.exactTele === 'function') { RaksFx.exactTele(region, x, y, z, rr, inner, ww, halfDeg, dirRad, durMs, delayMs, color, color2); return true }
       return false
     } catch (eFx) { warnOnce('raksfx', eFx); return false }
   }
