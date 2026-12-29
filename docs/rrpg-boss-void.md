@@ -1,16 +1,18 @@
 # 🌸 RRPG Lv.20 초반 보스 「공허의 꽃 (Void Blossom)」 — RRPG 보스 차원 연결
 
 `Bosses of Mass Destruction (BOMD) 1.3.3` 의 식물 보스 `bosses_of_mass_destruction:void_blossom` 을
-RRPG 보스 차원(`kubejs:rrpg_boss`)의 **Lv.20 초반 보스**로 연결한다. (2026-12-29 S2-C「코어 플라즈마 버스트」 사각 장판 · P2/T2 포탈 · 커스텀 연속 포격 삭제 반영 · 1.5.70)
+RRPG 보스 차원(`kubejs:rrpg_boss`)의 **Lv.20 초반 보스**로 연결한다. (2026-12-29 S2-C「코어 플라즈마 버스트」 사각 장판 · P2/T2 포탈 · 커스텀 연속 포격 삭제 · **BOMD 실제 가시 좌표 1:1 믹신 치환 + 원본 `+` 십자 숨김 + 빛기둥 제거** 반영 · 1.5.70)
 
 ## 구성 파일
 
 | 파일 | 역할 |
 |---|---|
 | `startup_scripts/RpgBossVoid_Shared_v1.js` | `global.RpgBossVoid` — 보스·아레나·난이도·원본 공격 수치/좌표/도우미 (S2-C 사각 장판 반폭 포함) |
-| `server_scripts/RpgBossVoid_Server_v1.js` | 아레나·입구 제단 자동 건설, 입장/퇴장 포탈, 보스 소환·속성, 회복 차단(유지), 원본 공격 동기화, 보상, OP 입장 연동(`enterFromCommand`) |
-| `client_scripts/RpgBossVoid_Client_v1.js` | `rpg:boss_void` 수신 → RaksFx `vb_*` 렌더, 배너·비네트(α≤0.20)·화면 흔들림(≤±1.6°), BOMD 초록 보스바 숨김, 포탈 동기화(P2 보스 포탈 · T2 마을↔1섬 관문 포탈) |
-| `mods-src/raks_mobs/.../fx/RaksFx.java` · `RaksFxRenderer.java` | 공허의 꽃 `SHAPE_VB_CIRCLE 16`(사각 장판) · `BEAM 17` · `LINE 18` · `IMPACT 19` + `rampRisk` · 포탈 스킨 `style('p2'/'t2')` |
+| `server_scripts/RpgBossVoid_Server_v1.js` | 아레나·입구 제단 자동 건설, 입장/퇴장 포탈, 보스 소환·속성, 회복 차단(유지), 원본 공격 hitbox 상태 기록(연출 없음), 보상, OP 입장 연동(`enterFromCommand`) |
+| `client_scripts/RpgBossVoid_Client_v1.js` | `rpg:boss_void` 수신 → RaksFx `vb_*` 렌더(2페이즈·승리 연출), 배너·비네트(α≤0.20)·화면 흔들림(≤±1.6°), BOMD 초록 보스바 숨김, 포탈 동기화(P2 보스 포탈 · T2 마을↔1섬 관문 포탈) |
+| `mods-src/raks_mobs/.../fx/RaksFx.java` · `RaksFxRenderer.java` | 공허의 꽃 `SHAPE_VB_CIRCLE 16`(사각 장판) · `BEAM 17` · `LINE 18` · `IMPACT 19` + `rampRisk` · 포탈 스킨 `style('p2'/'t2')` · `MAX_EFFECTS = 4096`(1:1 타일 동시 ~1,250장 수용) |
+| `mods-src/raks_mobs/.../fx/VoidBlossomFxHook.java` | 공허의 꽃 실제 좌표 1:1 치환 훅 — 인디케이터 3종 id → S2-C 사각 타일(반폭 0.5 · 1,000/1,500ms) · `addSpike` → 착탄 충격파(1.1 · 520ms) · 빛기둥 0 |
+| `mods-src/raks_mobs/.../mixin/VoidBlossomIndicatorMixin.java` · `VoidBlossomClientSpikeHandlerMixin.java` | (`client`) `ClientPacketListener.handleParticleEvent` HEAD → 원본 `+` 인디케이터 패킷 취소 · BOMD `VoidBlossomClientSpikeHandler.addSpike` HEAD → 실제 가시 좌표 충격파 |
 | `mods-src/raks_mobs/.../compat/BomdVoidBridge.java` | BOMD 1.3.3 리플렉션 브리지 — `hitboxId()`(0 Idle/1 Spike/2 Petal/3~5 SpikeWave/6 Spore), `projectileImpacted()`, `isVoidBlossom()` |
 | `server_scripts/RRPG_MobSpawner_Server_v1.js` | `KEEP_BOSS_TAGS`·허용 태그에 `rrpg_boss_void` 추가 |
 
@@ -56,20 +58,25 @@ RRPG 보스 차원(`kubejs:rrpg_boss`)의 **Lv.20 초반 보스**로 연결한�
 - 처치 시 RpgLevel 경험치 2,640 자동 지급(rrpg_boss→rrpg 정규화). BOMD 원본 드롭·`soul_star`·경험치 구슬은 여전히 차단(아레나 내 `experience_orb` spawned 취소 추가).
 - 시간 제한 6분 · 전원 이탈/전멸 시 보스 재정비 · 종료 후 60초 쿨다운 · 승리 시 4초 뒤 입장했던 자리로 복귀(80틱).
 
-## 원본 BOMD 공격 패턴 → 텔레그래프/수직 빛기둥 동기화
+## 원본 BOMD 공격 패턴 → 실제 좌표 1:1 S2-C 사각 장판·충격파 (raks_mobs 믹신 · 2026-12-29)
 
-`BomdVoidBridge.hitboxId()`(동기화 데이터 0~6)를 폴링해 원본 공격이 실제로 발동하는 그 순간 같은 위치·같은 타이밍으로 RaksFx 3D 예고를 보낸다. 피해는 BOMD 원본 로직이 그대로 처리.
+서버 스크립트는 예측 위치 연출을 보내지 않는다. `raks_mobs` 가 BOMD 1.3.3 이 실제로 브로드캐스트하는 **바닥 `+` 십자 인디케이터 패킷**과 **실제 가시 생성 좌표(`SpikeS2CPacket`)** 를 클라이언트에서 가로채, 그 좌표 그대로 원본 `+` 십자 파티클을 숨기고 S2-C「코어 플라즈마 버스트」 사각 장판·착탄 충격파를 1:1 로 띄운다. **빛기둥(`SHAPE_VB_BEAM`)은 그리지 않는다.** 피해는 BOMD 원본 로직이 그대로 처리한다.
 
-| 원본 공격 (hitbox) | 원본 타이밍 | 렌더(RaksFx — S2-C「코어 플라즈마 버스트」 사각 장판) |
+| BOMD 1.3.3 원본 (디컴파일 확인) | 인디케이터 파티클 패킷(`ClientboundLevelParticlesPacket`) · 좌표 | 후킹 → S2-C 렌더 |
 |---|---|---|
-| 가시 솟구침 Spike (1) | +10/+40/+70 틱 위치 확정 → +20틱(1.0초) 착탄 ×3 | 정사각 반폭 2.5(5×5 `vb_circle` 1,000ms) → 착탄 순간 수직 빔(`vb_beam` 폭 1.55·높이 30·540ms) + 사각 충격파(`vb_impact` 3.1) |
-| 가시 파도 SpikeWave (3→4→5) | 반경 7/14/21 · 30/29/28틱 예고 | 정사각 반폭 7.5/14.5/21.5 (15×15·29×29·43×43 `vb_circle` 1.4초) → 30틱 뒤 링 16방향 수직 빔(폭 0.85·높이 24) + 사각 충격파(8.1/15.1/22.1) |
-| 포자탄 Spore (6) | +45틱 발사 `spore_ball` → 착탄 시 30틱(1.5초) 뒤 폭발 | 발사 전 조준 정사각 반폭 2.5(5×5, 1.2초) · 착탄(`projectileImpacted`) 순간 15×15(반폭 7.5, 1.5초) + 링 16빔 + 사각 충격파(8.1) |
-| 꽃잎 칼날 Petal (2) | HP 50% 미만 전용 · +18/+42/+65 틱 3회 · 속도 0.9틱 | 직선 밴드 `vb_line`(반폭 1.5 · 반길이 8 = 16×3) 도달 시간 `dist/0.9` → 밴드 위 빔 5개(중심 ±4.5 ±7) |
+| `SpikeAction.placeSpikes` → `Spikes.placeRift(BlockPos up)` · `SpikeAction.indicatorDelay = 20` · riftTime 20틱 | `bosses_of_mass_destruction:void_blossom_spike_indicator` · `(up.x+0.5, up.y+0.1, up.z+0.5)` · 블록 반경 2.0 원(`buildBlockCircle(2.0)` 13칸) × placement 3회 | 패킷 취소(원본 `+` 숨김) → `vbCircle(x, floor(y), z, 0.5, 1000ms)` · 착탄은 `SpikeS2CPacket` → `VoidBlossomClientSpikeHandler.addSpike(groundPos)` 에서 `vbImpact(groundPos.x+0.5, groundPos.y+1, groundPos.z+0.5, 1.1, 520ms)` |
+| `SpikeWaveAction.placeRifts` → 같은 `Spikes.placeRift` · `SpikeWaveAction.indicatorDelay = 30` · riftTime 30틱 | `bosses_of_mass_destruction:void_blossom_spike_wave_indicator` · 반경 7/14/21 링 블록 전부(149/464/760칸) · 같은 좌표식 | 패킷 취소 → `vbCircle(…, 0.5, 1500ms)` · 착탄(같은 시점 `SpikeS2CPacket` → `addSpike`) → `vbImpact(…, 1.1, 520ms)` |
+| `SporeBallProjectile.doExplosion` → `RiftBurst.placeRift(BlockPos up)` · `SporeBallProjectile.explosionDelay = 30` · riftTime 30틱 | `bosses_of_mass_destruction:spore_indicator` · 반경 7 원(`buildBlockCircle(7.0)` 149칸) | 패킷 취소 → `vbCircle(…, 0.5, 1500ms)` + `vbImpact(…, 1.1, 520ms, delay 1500ms)` |
+| 꽃잎 칼날 `BladeAction` · `PetalBladeProjectile` | 바닥 인디케이터 없음(투사체 비행) | S2-C 예고 없음 — 서버 예측 `vb_line`·빔도 삭제 |
 
+- **원본 `+` 숨김**: `VoidBlossomIndicatorMixin` 이 바닐라 `ClientPacketListener.handleParticleEvent(ClientboundLevelParticlesPacket)` HEAD 에서 인디케이터 3종 id 를 확인 → `VoidBlossomFxHook.onIndicatorPacket()` 이 S2-C 를 띄우고 `ci.cancel()` 로 원본 파티클 패킷을 취소한다(다른 파티클은 그대로 통과). 세 파티클 타입은 공허의 꽃 전용이다.
+- **실제 가시 좌표 1:1**: 인디케이터 패킷 좌표는 `up` 블록(피해 AABB = 그 1×1 블록 · `new AABB(up).inflate(0,4,0)`)의 중심 +0.1 이다. 반폭 `0.5` 사각 타일 = 정확히 그 블록 1×1, 높이는 `f.y = floor(y) = up.y` → RaksFx 바닥 쿼드가 `up.y+0.10` 에 그려져 원본 `+` 파티클과 같은 높이(바닥 윗면 +0.1)에 깔린다. `SpikeS2CPacket` 의 `BlockPos` 는 `up.below()`(바닥 블록)이므로 충격파 높이는 `groundPos.y+1 = up.y`.
+- **`VoidBlossomClientSpikeHandlerMixin`** 이 BOMD 클라이언트 `VoidBlossomClientSpikeHandler.addSpike(BlockPos)` HEAD 를 후킹해 실제 가시가 솟는 순간·좌표에 착탄 사각 충격파를 띄운다(가시·파동). 포자 폭발은 `SpikeS2CPacket` 이 없어 riftTime 1,500ms 지연으로 맞춘다.
+- **`RaksFx.MAX_EFFECTS` 192 → 4096**: 파도 링 한 번에 760장(동시 ~1,250장)이 겹쳐도 잘리지 않게 상한 확장(`addVb`·`trimEffects` 공용 상수).
+- **빛기둥 전면 제거**: 서버 `fxVbBeam`·`fxVbLine`·`scheduleSpikeStrikes`·`schedulePetalStrikes`·`onWaveHitbox`·`trackSporeBall`·`tickProjectiles`·`snapZone` 삭제. `syncOriginalAttack()` 은 hitbox 상태 기록만 남긴다. 2페이즈·승리 연출의 `fxVbCircle`/`fxVbImpact` 만 유지하며, 아레나 바닥 윗면이 `AY+1`(65.0)이므로 그 높이(`FX_FLOOR_Y = AY + 1`)로 보낸다(기존 `AY` 는 바닥 블록 속에 묻혔다).
 - **S2-C 사각 장판 텍스처 4종**(`assets/raks_mobs/textures/fx/`): `vb_telegraph_zone.png`(512²) · `vb_telegraph_ring.png`(512²) · `vb_impact_wave.png`(512²) · `vb_telegraph_line.png`(512×96) + 합성용 `vb_plate.png`(64², v3 make_plate) — 전부 흰 RGB + 알파 마스크(CC0 1.0 · `/workspace/void_vfx_s2v3_work/textures_square_v3/S2C_coreplasma/`) .
-- **v3 합성 공식**: 존 = 어두운 판(`vb_plate`, 0x07040C·195) → `ring`(S, VB_GOLD·252) → `zone`(fr = 0.90S·(1−(1−t)²), 위험도 색 0.68+0.28t) → 선단 `ring`(흰 55% 혼합·225) → 중심 표식(`vb_plate`, 0.07S). 충격파 = `impact_square_wave`(VB_VIOLET, a×0.95) → `ring` 0.97배(0xFFF0C8, a×1.15) → 코어 `vb_plate`(0xFFF3C4, a×0.85) · 어두운 판 없음. 직선 = `line` 골드 전체 → 연금 0.88/0.965 → 차오르는 게이지(plate+line) — `telegraph_line` 은 u=길이·v=폭 매핑. 중심은 블록 격자에 스냅(서버 `snapZone` + RaksFx `vbCircle`). 기존 원형 `telegraph_*` 4장과 `ringBand` 는 다른 보스용으로 그대로 보존.
-- 색: 게이지는 가운데→바깥으로 차오르며 흰노랑(`0xFFF9D8`)→노랑(`0xFFD84A`)→주황(`0xFF8C1E`)→빨강(`0xFF2626`), 테두리는 황금 크리스탈 프레임(`0xFFE9A0`/`0xFFF8D2`). 빔은 보라 광휘(`0xB36BFF`)→연보라(`0xE4C6FF`)→황금(`0xFFD45A`)→백열 코어(`0xFFF3C4`/`0xFFFFFF`) 4겹.
+- **v3 합성 공식**: 존 = 어두운 판(`vb_plate`, 0x07040C·195) → `ring`(S, VB_GOLD·252) → `zone`(fr = 0.90S·(1−(1−t)²), 위험도 색 0.68+0.28t) → 선단 `ring`(흰 55% 혼합·225) → 중심 표식(`vb_plate`, 0.07S). 충격파 = `impact_square_wave`(VB_VIOLET, a×0.95) → `ring` 0.97배(0xFFF0C8, a×1.15) → 코어 `vb_plate`(0xFFF3C4, a×0.85) · 어두운 판 없음. 직선 = `line` 골드 전체 → 연금 0.88/0.965 → 차오르는 게이지(plate+line) — `telegraph_line` 은 u=길이·v=폭 매핑. 중심은 블록 격자에 스냅(RaksFx `vbCircle`: `round(x−0.5)+0.5` — 블록 중심 입력은 그대로 유지). 기존 원형 `telegraph_*` 4장과 `ringBand` 는 다른 보스용으로 그대로 보존.
+- 색: 게이지는 가운데→바깥으로 차오르며 흰노랑(`0xFFF9D8`)→노랑(`0xFFD84A`)→주황(`0xFF8C1E`)→빨강(`0xFF2626`), 테두리는 황금 크리스탈 프레임(`0xFFE9A0`/`0xFFF8D2`). (빔 렌더러는 다른 곳에서 쓰지 않도록 호출 0.)
 
 ## 회복 패턴 차단(유지) · 커스텀 연속 포격 삭제 (2026-12-29)
 
@@ -88,3 +95,4 @@ RRPG 보스 차원(`kubejs:rrpg_boss`)의 **Lv.20 초반 보스**로 연결한�
 
 - `python3 audit_qa/run_all.py` → **9/9 ALL PASS**
 - 2026-12-29 S2-C·P2·T2·연속 포격 삭제 검증: `void_s2c_p2_t2_apply_work/qa/` 하네스(Java `FxHarness` 사각 quad UV·노멀·정점 수 / QuickJS 서버·클라 시나리오 / jar 클래스·리소스 보존 비교).
+- 2026-12-29 실제 좌표 1:1 · 원본 `+` 숨김 · 빛기둥 제거 검증: `vb_actual_1to1_work/qa/` 하네스(`HookHarness` — 인디케이터 3종 id·좌표·높이·지속/지연·`addSpike` 1:1·빛기둥 0·`MAX_EFFECTS` 4096 / `verify.py` — jar 보존·`@Mixin` 바이트코드·서버 JS 예측 연출 0 + QuickJS).

@@ -171,6 +171,8 @@ public final class RaksFx {
     }
 
     private static volatile String currentDim = "";
+    /** 동시 활성 이펙트 상한 — 2026-12-29 공허의 꽃 실제 가시 좌표 1:1 타일(파도 링 한 번에 760장 · 동시 ~1,250장)을 수용하려고 192 → 4096. */
+    public static final int MAX_EFFECTS = 4096;
     private static final List<Fx> EFFECTS = new CopyOnWriteArrayList<>();
     private static final Map<String, Portal> PORTALS = new ConcurrentHashMap<>();
     private static final Map<String, Fx> KEYED = new ConcurrentHashMap<>();
@@ -231,7 +233,7 @@ public final class RaksFx {
         Fx f = new Fx(shape, currentDim, x, y, z, r, inner, w, halfRad, dirRad,
                 now + delay, dur, ((int) Math.floor(color)) & 0xFFFFFF);
         EFFECTS.add(f);
-        while (EFFECTS.size() > 192) {
+        while (EFFECTS.size() > MAX_EFFECTS) {
             try { EFFECTS.remove(0); } catch (Throwable ignored) { break; }
         }
     }
@@ -442,7 +444,7 @@ public final class RaksFx {
     }
 
     private static void trimEffects() {
-        while (EFFECTS.size() > 192) {
+        while (EFFECTS.size() > MAX_EFFECTS) {
             try { Fx old = EFFECTS.remove(0); if (old != null && !old.key.isEmpty()) KEYED.remove(old.key, old); } catch (Throwable ignored) { break; }
         }
     }

@@ -16,8 +16,8 @@
 //        · OP 입장 명령은 /rrpg보스 입장 식물 [쉬움|보통|어려움] (RpgBossSpore_Server_v1.js 명령 트리 → S.srv.enterFromCommand)
 //   ③ 보스 — bosses_of_mass_destruction:void_blossom · 태그 rrpg_boss · rrpg_boss_void · Lv.20
 //        · 원본 BOMD 공격 패턴 유지: 가시 솟구침 · 가시 파도(7/14/21 링) · 포자탄(착탄 → 반경 7 포자 지대) · 꽃잎 칼날 3회
-//        · 그 위에 RaksFx S2-C「코어 플라즈마 버스트」 사각 바닥 장판(황금 크리스탈 프레임 + 노랑→주황→빨강 게이지 · 2026-12-29)과
-//          굵은 수직 빛기둥을 타이밍 1:1 로 겹침 — 커스텀 연속 포격 패턴은 삭제하고 원본 패턴 전용
+//        · RaksFx S2-C「코어 플라즈마 버스트」 사각 바닥 장판(황금 크리스탈 프레임 + 노랑→주황→빨강 게이지 · 2026-12-29) + 착탄 사각 충격파를
+//          raks_mobs 믹신(VoidBlossomFxHook)이 BOMD 원본 바닥 + 십자 인디케이터·실제 가시 생성 좌표 1:1 로 겹침(원본 + 파티클 숨김 · 빛기둥 없음)
 //   ④ 회복 패턴 차단 유지 — BOMD 원본의 꽃봉오리(void_blossom 블록) 회복 + 전투 외 CappedHeal 회복을
 //        LivingHealEvent 취소 + 블록 즉시 제거로 차단한다. (2026-12-29 대체 연속 포격은 전면 삭제)
 //   ⑤ 퇴장 포탈 — 보스 처치 전 잠금(밟으면 안내) · 처치 직후 개방 → 입장했던 자리로 복귀 (기존 보스 차원 규칙 동일)
@@ -57,7 +57,6 @@
   var PAD_LOCK = {}
   var RETURN_QUEUE = []
   var TASKS = []
-  var PROJECTILES = []
   var EXIT_VIS_LOCKED = null
   var PAD_READY = false
   var ARENA_STAT = { built: 0, blocks: 0, fills: 0, vines: 0, spores: 0, spikes: 0, mossPatches: 0, ceilPatches: 0 }
@@ -433,22 +432,16 @@
     fxArena(server, payload, 6)
   }
   // 텔레그래프 페이로드 도우미 (클라 RpgBossVoid_Client_v1.js 가 shape 로 분기)
+  //   2026-12-29 — 원본 BOMD 가시·가시 파동·포자 폭발의 실제 좌표 1:1 S2-C 사각 장판·충격파는
+  //   raks_mobs 믹신(VoidBlossomFxHook)이 BOMD 인디케이터 패킷의 정확한 좌표에서 직접 그린다(원본 + 십자 파티클 숨김 · 빛기둥 없음).
+  //   → 서버 스크립트의 예측 장판·빛기둥(fxVbBeam)·직선 밴드(fxVbLine)는 전면 제거. 남은 것은 페이즈/승리 연출의 바닥 장판·충격파뿐.
+  //   ※ FX_FLOOR_Y = AY + 1 : 아레나 바닥 블록은 y=AY(64)이라 윗면은 AY+1(65.0) — RaksFx 바닥 쿼드는 y+0.10 에 그려지므로 윗면 높이를 넘겨야 바닥 위에 보인다.
+  var FX_FLOOR_Y = AY + 1
   function fxVbCircle(server, x, z, radius, durMs, delayMs) {
-    teleCastArena(server, { act: 'tele', shape: 'vb_circle', x: x, y: AY, z: z, r: radius, durMs: durMs, delayMs: delayMs || 0 })
-  }
-  function fxVbBeam(server, x, z, halfW, height, delayMs, durMs) {
-    teleCastArena(server, { act: 'tele', shape: 'vb_beam', x: x, y: AY, z: z, r: halfW, inner: height || 30, durMs: durMs || 540, delayMs: delayMs || 0 })
+    teleCastArena(server, { act: 'tele', shape: 'vb_circle', x: x, y: FX_FLOOR_Y, z: z, r: radius, durMs: durMs, delayMs: delayMs || 0 })
   }
   function fxVbImpact(server, x, z, radius, delayMs, durMs) {
-    teleCastArena(server, { act: 'impact', shape: 'vb_impact', x: x, y: AY, z: z, r: radius, durMs: durMs || 520, delayMs: delayMs || 0 })
-  }
-  function fxVbLine(server, x, z, halfWidth, halfLen, dirRad, durMs, delayMs) {
-    teleCastArena(server, { act: 'tele', shape: 'vb_line', x: x, y: AY, z: z, r: halfWidth, inner: halfLen, dirRad: dirRad || 0, durMs: durMs, delayMs: delayMs || 0 })
-  }
-  // S2-C 사각 장판 블록 격자 스냅 — 장판·빔·충격파가 같은 중심을 쓰도록 서버에서 먼저 맞춘다 (RaksFx.vbCircle 도 같은 식으로 한 번 더 맞춰도 동일)
-  function snapZone(x, z, half) {
-    var hs = Math.max(0.25, Number(half) || 1)
-    return { x: Math.round(Number(x) - hs) + hs, z: Math.round(Number(z) - hs) + hs }
+    teleCastArena(server, { act: 'impact', shape: 'vb_impact', x: x, y: FX_FLOOR_Y, z: z, r: radius, durMs: durMs || 520, delayMs: delayMs || 0 })
   }
   function sendShake(server, power, ms) {
     fxArena(server, { act: 'shake', power: power, ms: ms }, 6)
@@ -1881,114 +1874,16 @@
   }
 
   // ══════════════════════════════════════════════════════════════
-  //  원본 BOMD 공격 → 눈에 띄는 텔레그래프 + 수직 빛기둥 동기화
+  //  원본 BOMD 공격 상태(hitbox) 동기화 — 시각 연출은 raks_mobs 믹신이 실제 좌표 1:1 로 담당
   // ══════════════════════════════════════════════════════════════
+  //  원본 BOMD 공격(가시 솟구침 · 가시 파도 7/14/21 · 포자탄 폭발 · 꽃잎 칼날)의 S2-C「코어 플라즈마」 사각 장판·착탄 충격파는
+  //  raks_mobs 믹신(VoidBlossomFxHook · VoidBlossomIndicatorMixin · VoidBlossomClientSpikeHandlerMixin)이
+  //  BOMD 가 실제로 브로드캐스트하는 바닥 + 십자 인디케이터 · 실제 가시 생성 좌표에서 1:1 로 그린다(원본 + 파티클 숨김 · 빛기둥 없음).
+  //  → 서버 스크립트는 예측 위치 연출을 전혀 보내지 않고, hitbox 상태 기록(상태 표시용)만 남긴다.
   function readHitbox(boss) {
     if (!boss) return -1
     if (!RaksBridge) return -1
     try { return Number(RaksBridge.hitboxId(boss)) } catch (e) { return -1 }
-  }
-  function clampArenaPos(x, z, margin) {
-    var dx = Number(x) - AX, dz = Number(z) - AZ
-    var len = Math.sqrt(dx * dx + dz * dz)
-    var maxR = Math.max(1, A.r - margin)
-    if (len > maxR) {
-      dx = dx / len * maxR
-      dz = dz / len * maxR
-    }
-    return { x: AX + dx, z: AZ + dz }
-  }
-  function currentTargetPos(boss, leadTicks) {
-    var tgt = null
-    try { tgt = boss.getTarget() } catch (e0) {}
-    if (!tgt) { var srv = serverOfEnt(boss); var al = arenaPlayers(srv, 1); if (al.length > 0) tgt = al[0] }
-    if (!tgt) return null
-    var v = velOf(tgt)
-    var lead = Number(leadTicks) || 0
-    var raw = clampArenaPos(Number(tgt.x) + v.x * lead, Number(tgt.z) + v.z * lead, 3.2)
-    return { x: raw.x, z: raw.z, p: tgt }
-  }
-  // 가시 솟구침: hitbox 1 감지(+20틱) → +10/+40/+70 틱 위치 확정 → +20 틱(1초) 뒤 착탄
-  function scheduleSpikeStrikes(server, boss) {
-    var marks = []
-    for (var i = 0; i < O.spikeCount; i++) {
-      var placeDelay = O.spikeFirstPlace + i * O.spikeGap
-      addTask(TICK + placeDelay, function () {
-        var srv = serverOfEnt(boss) || server
-        if (!FIGHT || !boss || !alive(boss)) return
-        var pos = currentTargetPos(boss, 8)
-        if (!pos) return
-        var cx = pos.x, cz = pos.z
-        var sn = snapZone(cx, cz, O.spikeHalf)
-        cx = sn.x; cz = sn.z
-        var fuseMs = O.spikeDelayTicks * 50
-        fxVbCircle(srv, cx, cz, O.spikeHalf, fuseMs, 0)
-        fxVbBeam(srv, cx, cz, 1.55, 30, fuseMs, 540)
-        fxVbImpact(srv, cx, cz, O.spikeHalf + 0.6, fuseMs, 500)
-        marks.push({ kind: 'spike', x: Math.round(cx * 100) / 100, z: Math.round(cz * 100) / 100, at: TICK + O.spikeDelayTicks })
-        if (FIGHT) { FIGHT.marks.push(marks[marks.length - 1]); if (FIGHT.marks.length > 80) FIGHT.marks.shift() }
-      })
-    }
-  }
-  // 꽃잎 칼날: hitbox 2 감지 → +18/+42/+65 틱 직선 밴드 (꽃잎 11발 · 보스→대상 거리로 도달 시간 계산)
-  function schedulePetalStrikes(server, boss) {
-    var delays = O.petalDelays
-    for (var i = 0; i < delays.length; i++) {
-      addTask(TICK + delays[i], function () {
-        var srv = serverOfEnt(boss) || server
-        if (!FIGHT || !boss || !alive(boss)) return
-        var pos = currentTargetPos(boss, 0)
-        if (!pos) return
-        var tx = pos.x, tz = pos.z
-        var dx = tx - Number(boss.x), dz = tz - Number(boss.z)
-        var dist = Math.sqrt(dx * dx + dz * dz)
-        var axis = Math.atan2(dz, dx)
-        var bandDir = axis + Math.PI / 2
-        // 꽃잎 칼날 투사체 속도 0.9블록/틱 → 중심 도달까지 dist/0.9 틱
-        var travelTicks = Math.max(6, Math.min(26, Math.ceil(dist / O.petalSpeed)))
-        var durMs = travelTicks * 50 + 80
-        fxVbLine(srv, tx, tz, O.petalHalfWidth, O.petalHalfLen, bandDir, durMs, 0)
-        // 도달 순간 — 밴드를 따라 수직 빔 5개 (중앙 + ±4 + ±7)
-        var offs = [0, -4.5, 4.5, -7.0, 7.0]
-        var c = Math.cos(bandDir), s = Math.sin(bandDir)
-        for (var k = 0; k < offs.length; k++) {
-          var bx = tx + c * offs[k], bz = tz + s * offs[k]
-          if (dist2(bx, bz, AX, AZ) > (A.r - 0.5) * (A.r - 0.5)) continue
-          fxVbBeam(srv, bx, bz, 0.95, 24, durMs, 430)
-        }
-        fxVbImpact(srv, tx, tz, 2.2, durMs, 380)
-        if (FIGHT) {
-          FIGHT.marks.push({ kind: 'petal', x: Math.round(tx * 100) / 100, z: Math.round(tz * 100) / 100, dir: Math.round(bandDir * 1000) / 1000, at: TICK + travelTicks })
-          if (FIGHT.marks.length > 80) FIGHT.marks.shift()
-        }
-      })
-    }
-  }
-  // 가시 파도: hitbox 3/4/5 → 반경 7/14/21 원형 예고 + 30틱 뒤 링 빔
-  function onWaveHitbox(server, boss, hitboxId) {
-    var wcfg = null
-    for (var i = 0; i < O.wave.length; i++) { if (O.wave[i].id === hitboxId) { wcfg = O.wave[i]; break } }
-    if (!wcfg) return
-    var bx = Number(boss.x), bz = Number(boss.z)
-    var snw = snapZone(bx, bz, wcfg.half)
-    bx = snw.x; bz = snw.z
-    var durMs = wcfg.delayTicks * 50
-    fxVbCircle(server, bx, bz, wcfg.half, durMs, 0)
-    // 링을 따라 수직 빔 + 원형 충격파
-    var n = 16
-    var ang, px, pz
-    for (i = 0; i < n; i++) {
-      ang = PI2 * i / n
-      px = bx + Math.cos(ang) * wcfg.radius
-      pz = bz + Math.sin(ang) * wcfg.radius
-      if (dist2(px, pz, AX, AZ) > (A.r - 0.3) * (A.r - 0.3)) continue
-      fxVbBeam(server, px, pz, 0.85, 24, durMs, 460)
-    }
-    fxVbImpact(server, bx, bz, wcfg.half + 0.6, durMs, 520)
-    if (FIGHT) {
-      FIGHT.marks.push({ kind: 'wave', radius: wcfg.radius, at: TICK + wcfg.delayTicks })
-      if (FIGHT.marks.length > 80) FIGHT.marks.shift()
-    }
   }
   function syncOriginalAttack(server, boss) {
     var id = readHitbox(boss)
@@ -1996,70 +1891,13 @@
     if (id === FIGHT.lastHitbox) return
     var prev = FIGHT.lastHitbox
     FIGHT.lastHitbox = id
-    if (id === 1) {
-      FIGHT.origSeq++
-      scheduleSpikeStrikes(server, boss)
-    } else if (id === 2) {
-      schedulePetalStrikes(server, boss)
-    } else if (id === 3 || id === 4 || id === 5) {
-      onWaveHitbox(server, boss, id)
-    } else if (id === 6) {
-      // 포자탄 조준 표식 — 대상 발밑에 작은 원형 예고 (투사체 발사 t0+45 ≈ 1.25초 뒤)
-      var pos = currentTargetPos(boss, 0)
-      if (pos) {
-        var sna = snapZone(pos.x, pos.z, O.sporeAimHalf)
-        fxVbCircle(server, sna.x, sna.z, O.sporeAimHalf, 1200, 0)
-      }
-    }
+    if (id === 1) FIGHT.origSeq++
     if (prev < 0 && id !== 0) {
       // 첫 감지 기록 (QA·상태용)
       if (FIGHT) { FIGHT.lastAttackAt = TICK; FIGHT.lastAttackState = id }
     } else if (FIGHT) {
       FIGHT.lastAttackAt = TICK
       FIGHT.lastAttackState = id
-    }
-  }
-  // 포자탄 착탄 추적 — impacted 전환 순간 반경 7 포자 지대 예고(1.5초) + 링 빔
-  function trackSporeBall(ent) {
-    if (!ent) return
-    for (var i = 0; i < PROJECTILES.length; i++) { if (PROJECTILES[i].ent === ent) return }
-    PROJECTILES.push({ ent: ent, handled: false, key: entityKey(ent) })
-  }
-  function tickProjectiles() {
-    if (!PROJECTILES.length) return
-    for (var i = PROJECTILES.length - 1; i >= 0; i--) {
-      var pr = PROJECTILES[i]
-      var e = pr.ent
-      var gone = false
-      try {
-        if (!e || (typeof e.isRemoved === 'function' && e.isRemoved()) || !alive(e)) gone = true
-      } catch (e0) { gone = true }
-      if (gone) { PROJECTILES.splice(i, 1); continue }
-      if (pr.handled) continue
-      var imp = false
-      try { if (RaksBridge && typeof RaksBridge.projectileImpacted === 'function') imp = !!RaksBridge.projectileImpacted(e) } catch (e1) { imp = false }
-      if (!imp) continue
-      pr.handled = true
-      var srv = serverOfEnt(e) || (FIGHT ? FIGHT.server : null)
-      if (!srv) continue
-      var fx = Math.floor(Number(e.x)) + 0.5
-      var fz = Math.floor(Number(e.z)) + 0.5
-      var fuseMs = O.sporeFuseTicks * 50
-      var sns = snapZone(fx, fz, O.sporeHalf)
-      fxVbCircle(srv, sns.x, sns.z, O.sporeHalf, fuseMs, 0)
-      var n = 16
-      for (var k = 0; k < n; k++) {
-        var ang = PI2 * k / n
-        var px = fx + Math.cos(ang) * 7.0
-        var pz = fz + Math.sin(ang) * 7.0
-        if (dist2(px, pz, AX, AZ) > (A.r - 0.3) * (A.r - 0.3)) continue
-        fxVbBeam(srv, px, pz, 0.9, 24, fuseMs, 460)
-      }
-      fxVbImpact(srv, sns.x, sns.z, O.sporeHalf + 0.6, fuseMs, 520)
-      if (FIGHT) {
-        FIGHT.marks.push({ kind: 'spore', x: Math.round(fx * 100) / 100, z: Math.round(fz * 100) / 100, at: TICK + O.sporeFuseTicks })
-        if (FIGHT.marks.length > 80) FIGHT.marks.shift()
-      }
     }
   }
 
@@ -2071,9 +1909,8 @@
     FIGHT.phase = 2
     fxArena(server, { act: 'phase', phase: 2, title: B.name, sub: '2페이즈', color: S.COLORS.phase2 }, 6)
     sendShake(server, 0.85, 460)
-    // 보스 주변 폭발 연출 (황금/보라)
+    // 보스 주변 폭발 연출 (황금/보라) — 빛기둥 없음
     fxVbCircle(server, AX, AZ, 6.5, 700, 0)
-    fxVbBeam(server, AX, AZ, 2.2, 34, 0, 700)
     fxVbImpact(server, AX, AZ, 7.5, 0, 700)
     playSoundAt(server, 'minecraft:entity.wither.spawn', 0.8, 1.55, AX, AY + 4, AZ)
     safe('phase2_log', function () { console.info(TAG + ' 2페이즈 진입 — 원본 패턴 강화 구간') })
@@ -2456,7 +2293,6 @@
     var level = server ? server.getLevel(DIM) : null
     if (level) {
       removeHealBlocksAround(level, AX, AZ, 20)
-      PROJECTILES.length = 0
       // 남은 포자탄·꽃잎 칼날 정리
       var all = []
       try { collectInto(level.getAllEntities(), all) } catch (e0) { all = [] }
@@ -2511,8 +2347,7 @@
     if (isFirst && winners.length > 0) {
       try { server.persistentData.putString(B.firstKillKey, '1') } catch (e2) {}
     }
-    // 승리 연출 — 굵은 황금/보라 빛기둥 + 충격파
-    fxVbBeam(server, bx, bz, 3.0, 40, 0, 900)
+    // 승리 연출 — 황금/보라 사각 장판 + 충격파 (빛기둥 없음)
     fxVbCircle(server, bx, bz, 8.0, 800, 0)
     fxVbImpact(server, bx, bz, 9.0, 0, 900)
     fxVbImpact(server, bx, bz, 6.0, 180, 800)
@@ -2561,7 +2396,6 @@
   function cleanupAll(server) {
     if (FIGHT) endFight(server, 'timeout_keep')
     TASKS.length = 0
-    PROJECTILES.length = 0
     RETURN_QUEUE.length = 0
     PAD_DWELL = {}
     PAD_LOCK = {}
@@ -2604,7 +2438,6 @@
     if (!FIGHT) return
     if (TICK % 2 === 0) scanHealBlocks(server, boss)
     syncOriginalAttack(server, boss)
-    tickProjectiles()
   }
   function tickPad(server) {
     if (!server) return
@@ -2691,7 +2524,6 @@
         var server = event.server
         FIGHT = null
         TASKS.length = 0
-        PROJECTILES.length = 0
         RETURN_QUEUE.length = 0
         ENTRY_POS = {}
         PAD_DWELL = {}
@@ -2798,10 +2630,6 @@
         if (levelDimId(lv) !== DIM) return
         if (isPlayerLike(ent)) return
         var tid = entityTypeIdOf(ent)
-        if (tid === 'bosses_of_mass_destruction:spore_ball') {
-          if (dist2(ent.x, ent.z, AX, AZ) <= (A.r + 8) * (A.r + 8)) trackSporeBall(ent)
-          return
-        }
         // 아레나 안 경험치 구슬 — BOMD VoidBlossomDropExpDeathTick(1,000 exp) 포함 전면 차단 (우리 경험치는 RpgLevel 이 직접 지급)
         if (tid === 'minecraft:experience_orb' && dist2(ent.x, ent.z, AX, AZ) <= (A.r + 6) * (A.r + 6)) {
           block = true
@@ -2926,11 +2754,6 @@
     checkMilestones: checkMilestones,
     enterPhase2: enterPhase2,
     scanHealColumns: scanHealColumns,
-    onWaveHitbox: onWaveHitbox,
-    scheduleSpikeStrikes: scheduleSpikeStrikes,
-    schedulePetalStrikes: schedulePetalStrikes,
-    trackSporeBall: trackSporeBall,
-    tickProjectiles: tickProjectiles,
     syncOriginalAttack: syncOriginalAttack,
     rollRewards: rollRewards,
     statusText: statusText,
@@ -2940,7 +2763,6 @@
       return b
     },
     tasks: function () { return TASKS },
-    projectiles: function () { return PROJECTILES },
     returns: function () { return RETURN_QUEUE },
     entryPos: function () { return ENTRY_POS },
     padDwell: function () { return PAD_DWELL },
@@ -2958,5 +2780,5 @@
   // P.padTicks 은 제거 — enterTicks 는 S.PAD.enterTicks 를 직접 읽는다.
   try { S.srv = API } catch (eApi) { warnOnce('api', eApi) }
 
-  console.info(TAG + ' 로드 완료 — bosses_of_mass_destruction:void_blossom(Lv.' + B.level + ') · ' + DIM + ' 아레나(' + AX + ',' + AY + ',' + AZ + ' · r' + A.r + ') · 입구 제단 ' + PAD_DIM + ' → Lv.' + B.level + ' 보스전 · 회복 패턴 차단 유지 · 원본 공격 S2-C 사각 장판/빛기둥 동기화 · 연속 포격 삭제')
+  console.info(TAG + ' 로드 완료 — bosses_of_mass_destruction:void_blossom(Lv.' + B.level + ') · ' + DIM + ' 아레나(' + AX + ',' + AY + ',' + AZ + ' · r' + A.r + ') · 입구 제단 ' + PAD_DIM + ' → Lv.' + B.level + ' 보스전 · 회복 패턴 차단 유지 · 원본 공격 S2-C 사각 장판/충격파는 raks_mobs 믹신이 실제 좌표 1:1 로 그림(빛기둥 없음)')
 })()

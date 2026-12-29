@@ -19,7 +19,9 @@
     "EpicFishPoseMixin",
     "EpicPlayerVanillaRenderMixin",
     "FishingHookRendererMixin",
-    "ItemEntityRendererMixin"
+    "ItemEntityRendererMixin",
+    "VoidBlossomIndicatorMixin",
+    "VoidBlossomClientSpikeHandlerMixin"
   ],
   "injectors": {
     "defaultRequire": 0
