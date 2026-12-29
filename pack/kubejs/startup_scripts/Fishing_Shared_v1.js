@@ -96,7 +96,7 @@ global.FishingCore = (function () {
     rainBiteMult: 0.88,         // 비/천둥: 입질 대기 12% 단축
     rainGradeMult: { common: 1.0, uncommon: 1.06, rare: 1.45, legendary: 1.40, mythic: 1.35 },
     moveLimitCast: 24,          // 캐스팅 위치에서 이만큼 멀어지면 취소(블록) — 서버 MOVE_LIMIT 도 이 값을 쓴다
-    lineSaveProgress: 0.15,     // 줄 끊김 방지 1회 — 진행도 0 직전 라운드당 1회 0.15 로 구제(플루오로카본줄·티타늄 코팅줄)
+    lineSaveProgress: 0.10,     // 줄 끊김 방지 1회 — 진행도 0 직전 라운드당 1회 0.10 로 구제(플루오로카본줄·티타늄 코팅줄)
     maxRodLevel: 10,            // 낚싯대 강화 최고 단계(Lv.10 ★각성)
     firstBonus: { common: 300, uncommon: 800, rare: 3000, legendary: 15000, mythic: 50000 },
     completeMoney: 100000,      // 53종 전종 완성 보너스

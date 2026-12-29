@@ -1820,7 +1820,7 @@
       if (s.state.progress < s.lowest) s.lowest = s.state.progress
       // 완벽 포획 — 시작 0.25초 유예 이후에 포획 범위(inBox)를 한 틱이라도 벗어나면 everLeftBox = true (복귀해도 완벽 아님)
       if (!s.state.inside && s.state.t >= PERFECT_GRACE_SEC) s.everLeftBox = true
-      // 줄 끊김 방지 1회 — 진행도가 0에 닿는 순간, 라운드당 1회 0.15로 구제 (발동하면 포획 범위를 벗어난 것 → 완벽 아님)
+      // 줄 끊김 방지 1회 — 진행도가 0에 닿는 순간, 라운드당 1회 0.10로 구제 (발동하면 포획 범위를 벗어난 것 → 완벽 아님)
       if (s.state.progress <= F.TENSION.loseAt && Number(s.lineSaveLeft || 0) > 0) {
         s.lineSaveLeft = Number(s.lineSaveLeft) - 1
         s.lineSaveUsed = true
