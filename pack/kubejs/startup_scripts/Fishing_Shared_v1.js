@@ -212,9 +212,9 @@ global.FishingCore = (function () {
     {
       base: 'bait_dragon', id: 'kubejs:bait_dragon', name: '용왕의 떡밥', tier: 5, price: 7000, stack: 16, color: '§d§l',
       desc: '용왕의 비늘을 갈아 넣은 최고급 떡밥. 신화 어종 확률이 크게 오른다.',
-      summary: '입질 -22% · 포획 범위 +35% · 감쇠 -20% · 희귀 2.0× · 전설 2.8× · 신화 10×',
-      shopLines: ['입질 -22% · 포획 범위 +35% · 감쇠 -20%', '전설 2.8× · 신화 10×'],
-      effects: { biteMult: 0.78, boxMult: 1.35, chargeMult: 1.15, decayMult: 0.80, gradeMult: { common: 0.06, uncommon: 0.55, rare: 2.00, legendary: 2.80, mythic: 10.00 }, sizeBias: 0.22 }
+      summary: '입질 -22% · 포획 범위 +35% · 감쇠 -20% · 희귀 2.0× · 전설 3.0× · 신화 10×',
+      shopLines: ['입질 -22% · 포획 범위 +35% · 감쇠 -20%', '전설 3.0× · 신화 10×'],
+      effects: { biteMult: 0.78, boxMult: 1.35, chargeMult: 1.15, decayMult: 0.80, gradeMult: { common: 0.06, uncommon: 0.55, rare: 2.00, legendary: 3.00, mythic: 10.00 }, sizeBias: 0.22 }
     }
   ]
   var BAIT_BY_BASE = {}
@@ -876,26 +876,26 @@ global.FishingCore = (function () {
   //   기존 사인 3중 합 대신, 라운드 시드(patSeed)로 결정론적 '이동 스케줄'(구간 목록)을 만든다.
   //   · 서버·클라가 같은 round(patSeed·patLevel·cursorV·timeLimit·wallHalf)로 같은 스케줄을 계산 → 오차 0.
   //   · 모든 이동은 등가속 램프 사다리꼴 속도 프로파일이라 순간 속도의 최대값 = 구간 최고 속도(v) 이고,
-  //     v 는 방향별 하드 캡을 넘지 않는다 — 오른쪽(v>0) ≤ 0.95 × cursorV · 왼쪽(v<0) ≤ 0.92 × cursorV.
-  //     (2026-12-29 형락님 "내려가는 최대속도는 92퍼로" — 100% 초과 금지, 꾹 누른 커서로 100% 따라잡기 가능.)
+  //     v 는 방향별 하드 캡을 넘지 않는다 — 오른쪽(v>0) ≤ 0.90 × cursorV · 왼쪽(v<0) ≤ 0.88 × cursorV.
+  //     (2026-12-29 형락님 "내림 88퍼 올림 90퍼" — 100% 초과 금지, 꾹 누른 커서로 100% 따라잡기 가능.)
   //   · t=0 은 왼쪽 벽에 딱 붙은 박스 중심(u=wallHalf)에서 시작 — clampZone 에 가려 멈춰 보이는 구간 없이
   //     0초부터 바로 오른쪽으로 출발한다(2026-12-29 형락님 "그래 바로 출발" — startHold 0 · startRamp 0.05).
   //   · 벽 정체 금지: 출발 이후 모든 목표 위치를 실제 포획 범위 반폭 wallHalf 안쪽 여백 [wallHalf+pad, 1−wallHalf−pad]
   //     안에서만 움직인다 → 게임 도중 clampZone 이 끝벽에 붙는 일 자체가 없다(벽 정체 0초).
   //   · 등급(patLevel 0 일반 → 4 신화)이 오를수록 램프·정지가 짧아지고 어려운 패턴 가중치가 커진다.
   var PATTERN_VERSION = 3
-  var PATTERN_CAP_UP = 0.95     // 오른쪽(증가) 방향 순간 속도 상한 × cursorV
-  var PATTERN_CAP_DOWN = 0.92   // 왼쪽(하강) 방향 순간 속도 상한 × cursorV (2026-12-29 형락님 "내려가는 최대속도는 92퍼로")
+  var PATTERN_CAP_UP = 0.90     // 오른쪽(증가·올림) 방향 순간 속도 상한 × cursorV (2026-12-29 형락님 "올림 90퍼")
+  var PATTERN_CAP_DOWN = 0.88   // 왼쪽(하강·내림) 방향 순간 속도 상한 × cursorV (2026-12-29 형락님 "내림 88퍼")
   var PATTERN_WALL_PAD = 0.03
   var PATTERN_NAMES = ['glide', 'dash', 'fakeout', 'jitter', 'stopGo', 'stair', 'breath', 'wave', 'wallTap', 'dashStopReturn', 'feintDash', 'shuttle']
   //   패턴 12종(기본 유영 glide 포함 · 특수 패턴 11종):
   //     glide          기본 유영 — 느긋하게 반대편으로
-  //     dash           전력 질주 — 먼 쪽 끝까지 0.90~0.95 cursorV 로 쫙
+  //     dash           전력 질주 — 먼 쪽 끝까지 상한(올림 0.90 · 내림 0.88 cursorV)까지 쫙
   //     fakeout        페이크 반전 — 한쪽으로 달리다 뚝 멈추고 반대로
   //     jitter         잔파도 떨림 — 짧고 빠른 왕복 흔들기
   //     stopGo         급정지 후 재가속 — 숨 고르기 뒤 갑자기 팍
   //     stair          계단식 톡톡 이동 — 짧은 버스트 + 정지를 계단처럼 3~5번
-  //     breath         느린 숨 고르기 후 기습 — 천천히 밀리다 0.93~0.95 로 급습
+  //     breath         느린 숨 고르기 후 기습 — 천천히 밀리다 상한(올림 0.90 · 내림 0.88 cursorV)으로 급습
   //     wave           진폭 커지는 지그재그 파동 — 좌우 진폭이 점점 커진다
   //     wallTap        끝벽 2연속 페이크 — 오른쪽 끝에 톡 → 살짝 뒤로 → 다시 끝에 톡
   //     dashStopReturn ① 우측 질주 → 급정지 → 왼쪽 복귀
@@ -985,7 +985,7 @@ global.FishingCore = (function () {
     var du = tg - u0
     var D = Math.abs(du)
     if (D < 0.0008) return
-    //   방향별 하드 캡 — 오른쪽(du>0) 0.95 × cursorV · 왼쪽(du<0) 0.92 × cursorV
+    //   방향별 하드 캡 — 오른쪽(du>0) 0.90 × cursorV · 왼쪽(du<0) 0.88 × cursorV
     var capV = b.cv * (du < 0 ? PATTERN_CAP_DOWN : PATTERN_CAP_UP)
     var vWant = frac * b.cv
     if (vWant > capV) vWant = capV
@@ -1156,7 +1156,7 @@ global.FishingCore = (function () {
     if (fracSlow > 0.18) fracSlow = 0.18
     patPushMove(b, b.u + dirSlow * dSlow, fracSlow, 0.16, 0.14)
     patPushHold(b, patSeedRange(b.st, 0.08, 0.20) * tune.holdScale)
-    //   기습 — 0.93~0.95 로 먼 쪽 끝까지 팍
+    //   기습 — 상한(올림 0.90 · 내림 0.88 cursorV)까지 먼 쪽 끝까지 팍
     var dir = b.u <= mid ? 1 : -1
     var target = dir > 0 ? patAtRange(b, 0.86, 1.00) : patAtRange(b, 0.00, 0.14)
     if (Math.abs(target - b.u) < 0.40 * patW(b)) {
