@@ -16,6 +16,9 @@ public static class PatchPlanner
         var plan = new PatchPlan();
         var newMap = manifest.BuildFileMap();
         var preserve = manifest.Preserve ?? new List<string>();
+        // 3단 레이어 색인 (구버전 manifest 면 비어 있음 → LayerId 는 빈 문자열)
+        var layerIndex = manifest.BuildLayerIndex();
+        string LayerOf(string rel) => layerIndex.ByPath.TryGetValue(rel, out var layer) ? layer.Id : string.Empty;
 
         foreach (var entry in manifest.Files)
         {
@@ -40,7 +43,8 @@ public static class PatchPlanner
                         Action = PlanAction.Add,
                         Sha256 = entry.Sha256,
                         Size = entry.Size,
-                        Reason = "처음 설치 기본값 (없을 때만 설치)"
+                        Reason = "처음 설치 기본값 (없을 때만 설치)",
+                        LayerId = LayerOf(rel)
                     });
                     continue;
                 }
@@ -52,7 +56,8 @@ public static class PatchPlanner
                     Sha256 = entry.Sha256,
                     Size = entry.Size,
                     Reason = "유저 설정 보존",
-                    Preserved = true
+                    Preserved = true,
+                    LayerId = LayerOf(rel)
                 });
                 continue;
             }
@@ -65,7 +70,8 @@ public static class PatchPlanner
                     Action = PlanAction.Add,
                     Sha256 = entry.Sha256,
                     Size = entry.Size,
-                    Reason = "새 파일"
+                    Reason = "새 파일",
+                    LayerId = LayerOf(rel)
                 });
                 continue;
             }
@@ -79,7 +85,8 @@ public static class PatchPlanner
                     Action = PlanAction.Skip,
                     Sha256 = entry.Sha256,
                     Size = entry.Size,
-                    Reason = "이미 같음"
+                    Reason = "이미 같음",
+                    LayerId = LayerOf(rel)
                 });
                 continue;
             }
@@ -96,7 +103,8 @@ public static class PatchPlanner
                 Sha256 = entry.Sha256,
                 Size = entry.Size,
                 Reason = userModified ? "유저가 수정한 파일" : "새 버전으로 변경",
-                UserModified = userModified
+                UserModified = userModified,
+                LayerId = LayerOf(rel)
             });
 
             if (userModified) plan.UserModified.Add(rel);

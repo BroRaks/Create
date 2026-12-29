@@ -8,7 +8,7 @@
 [내 PC]  pack/ 폴더에 모드팩 넣고  git tag 1.1  push
    │
    ▼  GitHub Actions 가 자동으로 (2~4분)
-Release:  pack.zip  +  manifest.json  +  PackPatcher.exe
+Release:  pack.zip  +  mods-pack.zip  +  custom-mods-pack.zip  +  patch-pack.zip  +  manifest.json  +  PackPatcher.exe
    │
    ▼  친구 PC 에서 PackPatcher.exe 실행 → [게임 시작]
 게임 파일 설치(첫 1회, 약 1GB) → 패치 → 게임 실행 (세이브·설정은 그대로)
@@ -32,7 +32,7 @@ Release:  pack.zip  +  manifest.json  +  PackPatcher.exe
 |---|---|
 | `launcher/` | Windows 런처 앱 (C# .NET 8, WinForms, 한국어 UI) — 게임 설치·패치·실행 |
 | `launcher/PatcherConfig.cs` | **형락님이 고칠 곳 — GitHub 아이디/저장소 이름, 서버 주소** |
-| `pack-builder/build_pack.py` | 모드팩 폴더 → `pack.zip` + `manifest.json` 만드는 도구 (파이썬, 추가 설치 없음) |
+| `pack-builder/build_pack.py` | 모드팩 폴더 → `pack.zip` + 3단 레이어(`mods-pack.zip` · `custom-mods-pack.zip` · `patch-pack.zip`) + `manifest.json` 만드는 도구 (파이썬, 추가 설치 없음) |
 | `.github/workflows/release.yml` | 태그를 밀면 릴리즈까지 자동으로 만드는 GitHub Actions 설정 |
 | `pack/` | **여기에 모드팩 파일을 넣습니다** (지금은 비어 있음) |
 
@@ -111,7 +111,7 @@ git push origin main --follow-tags
 ```
 
 태그가 올라가면 GitHub **Actions** 탭에서 자동으로 빌드가 시작됩니다.
-끝나면 저장소의 **Releases** 에 `pack.zip`, `manifest.json`, `PackPatcher.exe` 가 올라와 있습니다.
+끝나면 저장소의 **Releases** 에 `pack.zip`, `mods-pack.zip`, `custom-mods-pack.zip`, `patch-pack.zip`, `manifest.json`, `PackPatcher.exe` 가 올라와 있습니다.
 이미 같은 이름의 릴리즈가 있으면 그 릴리즈에 파일만 갱신합니다.
 
 > 먼저 확인하고 싶으면 로컬에서 미리 돌려 보세요:
@@ -270,7 +270,7 @@ dotnet publish launcher\PackPatcher.csproj -c Release -r win-x64 --self-containe
   -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -o publish
 ```
 
-결과: `dist\pack.zip`, `dist\manifest.json`, `publish\PackPatcher.exe`
+결과: `dist\pack.zip`, `dist\mods-pack.zip`, `dist\custom-mods-pack.zip`, `dist\patch-pack.zip`, `dist\manifest.json`, `publish\PackPatcher.exe`
 
 ---
 
@@ -283,6 +283,11 @@ dotnet publish launcher\PackPatcher.csproj -c Release -r win-x64 --self-containe
   "minecraft": "1.21.1",
   "loader": { "type": "neoforge", "version": "21.1.268" },
   "archive": { "name": "pack.zip", "size": 921, "sha256": "…" },
+  "layers": [
+    { "id": "mods", "name": "mods-pack.zip", "size": 600000000, "sha256": "…", "fileCount": 154, "files": ["mods/a.jar", "…"] },
+    { "id": "custom-mods", "name": "custom-mods-pack.zip", "size": 5700000, "sha256": "…", "fileCount": 2, "files": ["mods/raks_mobs-1.0.0.jar", "mods/raks-xaero-hide-1.2.0.jar"] },
+    { "id": "patch", "name": "patch-pack.zip", "size": 42000000, "sha256": "…", "fileCount": 2378, "files": ["kubejs/…", "config/…", "…"] }
+  ],
   "files": [ { "path": "mods/a.jar", "sha256": "…", "size": 12 } ],
   "preserve": ["options.txt", "saves/**", "config/*-client.toml", "…"],
   "deleteRoots": ["mods", "config", "kubejs", "resourcepacks", "shaderpacks"]
@@ -294,3 +299,20 @@ dotnet publish launcher\PackPatcher.csproj -c Release -r win-x64 --self-containe
 
 이 파일 하나로 패처가 "무엇을 받고, 무엇을 그대로 두고, 무엇을 지울지"를 판단합니다.
 `pack.zip` 은 같은 내용이면 항상 바이트가 같게(정렬 + 고정 타임스탬프) 만들어집니다.
+
+### 3단 레이어 (런처 2.1.0+)
+
+`layers` 는 클라이언트 파일을 세 덩어리로 나눈 것입니다. 새 런처는 로컬 파일 해시와 비교해 **바뀐 파일이
+있는 레이어만** 내려받습니다 (바뀐 게 없으면 아무 레이어도 받지 않음).
+
+| 레이어 id | 자산 | 들어가는 것 |
+|---|---|---|
+| `mods` | `mods-pack.zip` | `pack/mods/` 의 외부 모드 (파일 이름이 `raks_`/`raks-` 로 시작하는 자체 제작 모드 제외) |
+| `custom-mods` | `custom-mods-pack.zip` | 자체 제작 모드 — `mods/raks_*.jar` · `mods/raks-*.jar` (현재 `raks_mobs`, `raks-xaero-hide`) |
+| `patch` | `patch-pack.zip` | 나머지 전부 (`kubejs/`, `config/`, `defaultconfigs/`, `resourcepacks/`, `shaderpacks/`, `options.txt` …) |
+
+- `pack.zip`(전체 파일)과 `manifest.json` 의 `archive`·`files` 는 **구버전 런처와 서버 콘솔
+  (`Create-Server` 의 `sync_pack`) 호환을 위해 그대로** 계속 만듭니다.
+- `server-pack.zip`·`server-manifest.json` 은 예전과 똑같습니다(`kubejs/server_scripts/` 전용).
+- 레이어 자산이 없는 릴리즈이거나 `layers` 가 없는 구버전 manifest면 새 런처도 예전처럼 `pack.zip` 을
+  통째로 받아 패치합니다.

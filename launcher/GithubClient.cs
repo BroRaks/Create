@@ -17,6 +17,23 @@ public sealed class ReleaseInfo
     public string LauncherUrl { get; init; } = "";
     public long LauncherSize { get; init; }
     public List<string> AssetNames { get; init; } = new();
+
+    /// <summary>릴리즈 자산 이름 → { url, size } (대소문자 무시). 레이어 zip 은 manifest.layers[].name 으로 찾는다.</summary>
+    public Dictionary<string, ReleaseAsset> Assets { get; init; } = new(StringComparer.OrdinalIgnoreCase);
+
+    public ReleaseAsset? FindAsset(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return null;
+        return Assets.TryGetValue(name.Trim(), out var asset) ? asset : null;
+    }
+}
+
+/// <summary>릴리즈에 올라온 자산 하나.</summary>
+public sealed class ReleaseAsset
+{
+    public string Name { get; init; } = "";
+    public string Url { get; init; } = "";
+    public long Size { get; init; }
 }
 
 /// <summary>GitHub Releases 최신 릴리즈를 조회하고 asset 을 내려받는다.</summary>
@@ -109,6 +126,7 @@ public static class GithubClient
             string launcherUrl = "";
             long launcherSize = 0;
             var names = new List<string>();
+            var assetsByName = new Dictionary<string, ReleaseAsset>(StringComparer.OrdinalIgnoreCase);
 
             if (root.TryGetProperty("assets", out var assets) && assets.ValueKind == JsonValueKind.Array)
             {
@@ -120,6 +138,7 @@ public static class GithubClient
                     if (assetName.Length == 0) continue;
 
                     names.Add(assetName);
+                    assetsByName[assetName] = new ReleaseAsset { Name = assetName, Url = downloadUrl, Size = size };
 
                     if (string.Equals(assetName, PatcherConfig.ManifestAssetName, StringComparison.OrdinalIgnoreCase))
                     {
@@ -146,10 +165,8 @@ public static class GithubClient
                     (names.Count == 0 ? "릴리즈에 올라온 파일이 하나도 없어요." : "올라온 파일: " + string.Join(", ", names)) +
                     "\nGitHub Actions(release.yml)가 정상적으로 돌았는지 확인해 주세요.");
 
-            if (packUrl.Length == 0)
-                throw new InvalidOperationException(
-                    $"최신 릴리즈({tag})에 {PatcherConfig.PackZipAssetName} 파일이 없어요.\n" +
-                    "올라온 파일: " + string.Join(", ", names));
+            // pack.zip 은 예전 런처·서버 콘솔 호환용 폴백 자산이라, 없어도 3단 레이어(patch-pack.zip 등)로
+            // 패치할 수 있다. 실제로 어떤 자산이 필요한지는 PatchRunner 가 manifest.layers 를 보고 정한다.
 
             return new ReleaseInfo
             {
@@ -163,7 +180,8 @@ public static class GithubClient
                 PackSize = packSize,
                 LauncherUrl = launcherUrl,
                 LauncherSize = launcherSize,
-                AssetNames = names
+                AssetNames = names,
+                Assets = assetsByName
             };
         }
     }
@@ -187,8 +205,9 @@ public static class GithubClient
         if (string.IsNullOrWhiteSpace(manifest.Version))
             throw new InvalidDataException("manifest.json 에 version 이 없어요.");
 
-        // 실제로 읽히는지 미리 검사 (중복 경로/빈 경로)
+        // 실제로 읽히는지 미리 검사 (중복 경로/빈 경로, layers 가 있으면 레이어 색인도)
         manifest.BuildFileMap();
+        manifest.BuildLayerIndex();
         return manifest;
     }
 

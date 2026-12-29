@@ -19,6 +19,10 @@ public sealed class PatchItem
 
     /// <summary>preserve 패턴 때문에 건너뛴 항목 (유저 파일이므로 설치 기록에 남기지 않는다).</summary>
     public bool Preserved { get; init; }
+
+    /// <summary>이 파일이 속한 manifest 레이어 id (예: "mods" · "custom-mods" · "patch").
+    /// 구버전 manifest(레이어 없음)거나 삭제 항목이면 빈 문자열.</summary>
+    public string LayerId { get; init; } = "";
 }
 
 /// <summary>이번 패치에서 할 일 목록.</summary>
@@ -35,6 +39,18 @@ public sealed class PatchPlan
     public long DeleteBytes { get; private set; }
 
     public bool HasWork => AddCount + UpdateCount + DeleteCount > 0;
+
+    /// <summary>이 레이어에서 실제로 내려받아 적용할 파일(추가·변경)이 하나라도 있는가.</summary>
+    public bool NeedsLayer(string layerId)
+    {
+        if (string.IsNullOrEmpty(layerId)) return false;
+        foreach (var item in Items)
+        {
+            if (item.Action != PlanAction.Add && item.Action != PlanAction.Update) continue;
+            if (string.Equals(item.LayerId, layerId, StringComparison.OrdinalIgnoreCase)) return true;
+        }
+        return false;
+    }
 
     public void Compute()
     {

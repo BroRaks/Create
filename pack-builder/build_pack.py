@@ -3,10 +3,19 @@
 """
 build_pack.py — 모드팩 인스턴스 폴더를 GitHub Releases 에 올릴 파일들로 만듭니다.
 
-    dist/pack.zip            클라이언트 모드팩 파일들 (정렬·고정 타임스탬프 → 같은 내용이면 같은 zip)
-    dist/manifest.json       버전, 게임·로더 정보, 파일별 sha256/크기, 보존(preserve) 패턴, 삭제 루트
+    dist/pack.zip            클라이언트 모드팩 파일 전부 (정렬·고정 타임스탬프 → 같은 내용이면 같은 zip)
+                             — 구버전 런처와 Create-Server sync_pack 호환용으로 계속 만든다
+    dist/mods-pack.zip       [레이어 mods] 외부 모드 (pack/mods 중 자체 제작 모드 제외)
+    dist/custom-mods-pack.zip [레이어 custom-mods] 자체 제작 모드 (mods/raks_*.jar, mods/raks-*.jar)
+    dist/patch-pack.zip      [레이어 patch] 나머지 전부 (kubejs·config·resourcepacks·shaderpacks 등)
+    dist/manifest.json       버전, 게임·로더 정보, 파일별 sha256/크기, 레이어(layers), 보존(preserve) 패턴, 삭제 루트
     dist/server-pack.zip     서버 전용 파일(kubejs/server_scripts)만 — 런처는 받지 않는다
     dist/server-manifest.json  서버 전용 파일 목록/해시 (Create-Server 동기화 확인용)
+
+3단 레이어 분리 (2026-12-29): 새 런처는 manifest.json 의 layers 중 로컬과 다른 파일이
+있는 레이어만 내려받는다 (예: KubeJS 스크립트만 바뀌면 patch-pack.zip 만).
+manifest.json 의 files·archive(pack.zip)는 그대로 유지하므로 구버전 런처와 서버 콘솔은
+아무것도 바뀌지 않는다.
 
 서버 전용 분리 (2026-12-22 사용자 지시 "kubejs 서버용 폴더는 서버말고
 런처는 다운안받게해줘"): kubejs/server_scripts/** 는 pack.zip/manifest 에서
@@ -54,6 +63,25 @@ SERVER_ZIP_NAME = "server-pack.zip"
 SERVER_MANIFEST_NAME = "server-manifest.json"
 # 서버 전용 경로 접두사 — 클라이언트 pack.zip/manifest 에서 제외한다
 SERVER_ONLY_PREFIX = "kubejs/server_scripts/"
+
+# ── 클라이언트 3단 레이어 ──────────────────────────────────────────────
+# new 런처(PackPatcher 2.1.0+)는 이 레이어 단위로만 내려받는다.
+#   mods        : mods/ 아래 외부 모드 전부 (조각 jar 로 합쳐진 Cataclysm 포함)
+#   custom-mods : mods/ 안의 자체 제작 모드 — 파일 이름이 raks_ / raks- 로 시작
+#                 (현재 mods/raks_mobs-1.0.0.jar ← mods-src/raks_mobs,
+#                        mods/raks-xaero-hide-1.2.0.jar ← pack-builder/raks-xaero-hide)
+#   patch       : 나머지 전부 (kubejs/, config/, defaultconfigs/, resourcepacks/, shaderpacks/, options.txt …)
+MODS_ZIP_NAME = "mods-pack.zip"
+CUSTOM_MODS_ZIP_NAME = "custom-mods-pack.zip"
+PATCH_ZIP_NAME = "patch-pack.zip"
+LAYER_ZIP_NAMES = {
+    "mods": MODS_ZIP_NAME,
+    "custom-mods": CUSTOM_MODS_ZIP_NAME,
+    "patch": PATCH_ZIP_NAME,
+}
+LAYER_ORDER = ("mods", "custom-mods", "patch")
+# 자체 제작 모드 jar(파일 이름) 접두사. 새 자체 모드는 이름을 raks_ 또는 raks- 로 시작하면 된다.
+CUSTOM_MOD_PREFIX_RE = re.compile(r"^raks[_-]", re.IGNORECASE)
 
 # 런처 자가 업데이트용: 런처 소스의 AppVersion 을 manifest.json 의 launcherVersion 에 그대로 적는다.
 # (release.yml 은 태그마다 PackPatcher.exe 도 다시 빌드하지만, 모드팩만 새로 올린 경우에는
@@ -264,6 +292,24 @@ def collect_files(
 
     included.sort()
     return included, skipped
+
+
+def classify_layer(rel: str) -> str:
+    """클라이언트 파일 하나를 3단 레이어 id 로 분류한다."""
+    if rel.startswith("mods/"):
+        base = rel[len("mods/"):]
+        if "/" not in base and CUSTOM_MOD_PREFIX_RE.match(base):
+            return "custom-mods"
+        return "mods"
+    return "patch"
+
+
+def group_layers(files: list[str]) -> dict[str, list[str]]:
+    """파일 목록을 레이어 id → 경로 목록으로 나눈다 (모든 파일은 정확히 한 레이어에 속한다)."""
+    layers: dict[str, list[str]] = {layer_id: [] for layer_id in LAYER_ORDER}
+    for rel in files:
+        layers[classify_layer(rel)].append(rel)
+    return layers
 
 
 def sha256_file(path: Path) -> str:
@@ -646,14 +692,29 @@ def main(argv: list[str]) -> int:
             print(f"    … 외 {len(kept_out) - 5}개")
         print("    → 이 파일들도 배포하려면 --preserve-only 로 보존 목록을 직접 정하거나, pack 에서 빼세요.")
 
+    # 3단 레이어 분류 — 모든 클라이언트 파일은 정확히 한 레이어에 속한다
+    layers = group_layers(files)
+
+    def file_size(rel: str) -> int:
+        return virtual[rel]["size"] if rel in virtual else (source / rel).stat().st_size
+
     if args.dry_run:
         total = 0
         print("\n[미리보기] 포함될 파일:")
         for rel in files:
-            size = virtual[rel]["size"] if rel in virtual else (source / rel).stat().st_size
+            size = file_size(rel)
             total += size
             print(f"   {rel}  ({human_size(size)})")
         print(f"\n   총 {len(files)}개 · {human_size(total)}")
+        print("\n[미리보기] 3단 레이어:")
+        for layer_id in LAYER_ORDER:
+            rels = layers[layer_id]
+            ltotal = sum(file_size(r) for r in rels)
+            print(f"   {layer_id:<12} {LAYER_ZIP_NAMES[layer_id]:<22} {len(rels)}개 · {human_size(ltotal)}")
+            for rel in rels[:5]:
+                print(f"      {rel}")
+            if len(rels) > 5:
+                print(f"      … 외 {len(rels) - 5}개")
         if server_files:
             print(f"\n[미리보기] 서버 전용 ({SERVER_ZIP_NAME}): {len(server_files)}개")
             for rel in server_files:
@@ -695,6 +756,34 @@ def main(argv: list[str]) -> int:
             return 4
         print("· zip 검증 통과 (파일별 sha256/크기 일치)")
 
+    # ── 3단 레이어 zip (mods / custom-mods / patch) ────────────────
+    # 새 런처는 이 레이어들 중 바뀐 파일이 있는 것만 내려받는다.
+    # pack.zip(전체)은 구버전 런처·서버 콘솔 호환용으로 위에서 그대로 만든다.
+    layer_meta: list[dict] = []
+    for layer_id in LAYER_ORDER:
+        rels = layers[layer_id]
+        layer_zip_name = LAYER_ZIP_NAMES[layer_id]
+        layer_zip_path = out_dir / layer_zip_name
+        write_reproducible_zip(source, rels, layer_zip_path, virtual)
+        layer_zip_size = layer_zip_path.stat().st_size
+        layer_zip_hash = sha256_file(layer_zip_path)
+        if not args.no_verify:
+            problems = verify_zip(layer_zip_path, {r: expected[r] for r in rels})
+            if problems:
+                print(f"[오류] 만든 {layer_zip_name} 이 manifest 와 맞지 않습니다:", file=sys.stderr)
+                for problem in problems[:20]:
+                    print("   - " + problem, file=sys.stderr)
+                return 4
+            print(f"· {layer_zip_name} 검증 통과 ({len(rels)}개 파일)")
+        layer_meta.append({
+            "id": layer_id,
+            "name": layer_zip_name,
+            "size": layer_zip_size,
+            "sha256": layer_zip_hash,
+            "fileCount": len(rels),
+            "files": rels,
+        })
+
     # ── preserve / deleteRoots ─────────────────────────────────────
     delete_roots = list(DEFAULT_DELETE_ROOTS) + split_csv(args.delete_roots)
     top_dirs = sorted({rel.split("/")[0] for rel in files if "/" in rel})
@@ -713,6 +802,7 @@ def main(argv: list[str]) -> int:
         "loader": {"type": game_info["loader_type"], "version": game_info["loader_version"]},
         "builder": {"name": "pack-builder", "version": BUILDER_VERSION},
         "archive": {"name": ZIP_NAME, "size": zip_size, "sha256": zip_hash},
+        "layers": layer_meta,
         "files": entries,
         "preserve": preserve,
         "deleteRoots": delete_roots,
@@ -762,6 +852,8 @@ def main(argv: list[str]) -> int:
              else f" / {game_info['loader_type']} {game_info['loader_version']}"))
     print(f"  file        : {len(entries)}개 · 원본 {human_size(total_size)}")
     print(f"  pack.zip    : {human_size(zip_size)}  ({zip_path})")
+    for layer in layer_meta:
+        print(f"  {layer['name']:<22}: {layer['fileCount']}개 · {human_size(layer['size'])}  ({out_dir / layer['name']})")
     print(f"  manifest    : {manifest_path}")
     print(f"  server-pack : {len(server_entries)}개 · {human_size(server_zip_size)}  ({server_zip_path})")
     print(f"  zip sha256  : {zip_hash}")

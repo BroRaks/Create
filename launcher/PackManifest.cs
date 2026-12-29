@@ -43,6 +43,12 @@ public sealed class PackManifest
     [JsonPropertyName("archive")]
     public PackArchive? Archive { get; set; }
 
+    /// <summary>3단 레이어 (mods / custom-mods / patch).
+    /// pack-builder 2.x 가 만든 manifest 에만 있고, 없으면(구버전 manifest)는
+    /// 예전처럼 pack.zip 을 통째로 내려받는다.</summary>
+    [JsonPropertyName("layers")]
+    public List<PackLayer> Layers { get; set; } = new();
+
     [JsonIgnore]
     public int Count => Files.Count;
 
@@ -71,6 +77,70 @@ public sealed class PackManifest
         }
         return map;
     }
+
+    /// <summary>
+    /// 레이어 색인을 만들어 돌려준다. layers 가 없으면 빈 색인(HasLayers = false).
+    /// 레이어 안의 파일은 manifest.files 에 반드시 있어야 하고, 한 파일은 한 레이어에만 속한다.
+    /// </summary>
+    public PackLayerIndex BuildLayerIndex()
+    {
+        var index = new PackLayerIndex();
+        if (Layers == null || Layers.Count == 0) return index;
+
+        var fileMap = BuildFileMap();
+        foreach (var layer in Layers)
+        {
+            var id = (layer.Id ?? "").Trim();
+            if (id.Length == 0)
+                throw new InvalidDataException("manifest.json layers 에 id 가 비어 있습니다.");
+            if (!index.ById.TryAdd(id, layer))
+                throw new InvalidDataException($"manifest.json layers 에 같은 id 가 두 번 나옵니다: {id}");
+            if (string.IsNullOrWhiteSpace(layer.Name))
+                throw new InvalidDataException($"manifest.json layers({id}) 에 name 이 없습니다.");
+
+            layer.Files ??= new List<string>();
+            foreach (var raw in layer.Files)
+            {
+                var rel = PathUtil.NormalizeRelative(raw);
+                if (rel.Length == 0) continue;
+                if (!fileMap.ContainsKey(rel))
+                    throw new InvalidDataException($"manifest.json layers({id}) 에 files 에 없는 경로가 있습니다: {rel}");
+                if (!index.ByPath.TryAdd(rel, layer))
+                    throw new InvalidDataException($"manifest.json 에 같은 경로가 두 레이어에 나옵니다: {rel}");
+            }
+        }
+        return index;
+    }
+}
+
+/// <summary>레이어 색인 — 파일 경로로 레이어를 찾고(ByPath), id 로 레이어를 찾는다(ById).</summary>
+public sealed class PackLayerIndex
+{
+    public Dictionary<string, PackLayer> ByPath { get; } = new(StringComparer.OrdinalIgnoreCase);
+    public Dictionary<string, PackLayer> ById { get; } = new(StringComparer.OrdinalIgnoreCase);
+    public bool HasLayers => ById.Count > 0;
+}
+
+/// <summary>manifest.json 의 layers[] 한 항목 — 예: {"id":"patch","name":"patch-pack.zip","size":…,"sha256":"…","files":[…]}</summary>
+public sealed class PackLayer
+{
+    [JsonPropertyName("id")]
+    public string Id { get; set; } = "";
+
+    [JsonPropertyName("name")]
+    public string Name { get; set; } = "";
+
+    [JsonPropertyName("size")]
+    public long Size { get; set; }
+
+    [JsonPropertyName("sha256")]
+    public string Sha256 { get; set; } = "";
+
+    [JsonPropertyName("fileCount")]
+    public int FileCount { get; set; }
+
+    [JsonPropertyName("files")]
+    public List<string> Files { get; set; } = new();
 }
 
 /// <summary>manifest.json 의 loader — {"type": "neoforge", "version": "21.1.80"}.</summary>

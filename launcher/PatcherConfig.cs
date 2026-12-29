@@ -20,7 +20,7 @@ public static class PatcherConfig
     /// <summary>런처 자체 버전 (팩 버전과 별개). 왼쪽 아래에 "팩 vX · 런처 vY"로 구분해 표시하고,
     /// manifest 의 launcherVersion 이 이 값보다 높을 때만 런처가 스스로를 갱신한다.
     /// 런처 코드를 고쳤으면 반드시 이 값을 올려야 기존 사용자에게 새 exe 가 내려간다.</summary>
-    public const string AppVersion = "2.0.0";
+    public const string AppVersion = "2.1.0";
 
 
     /// <summary>패치노트로 읽을 저장소 루트 파일 이름. GitHub 웹에서 이 파일만 고치면
@@ -41,6 +41,10 @@ public static class PatcherConfig
 
     public const string ManifestAssetName = "manifest.json";
     public const string PackZipAssetName = "pack.zip";
+    // 3단 레이어 자산 이름 (pack-builder 가 만들고 manifest.layers[].name 에도 적힌다)
+    public const string ModsPackAssetName = "mods-pack.zip";
+    public const string CustomModsPackAssetName = "custom-mods-pack.zip";
+    public const string PatchPackAssetName = "patch-pack.zip";
     public const string CurrentExeName = "PackPatcher.exe";
 
     /// <summary>설치 기록 파일 이름 (인스턴스 폴더 안).</summary>
@@ -52,7 +56,7 @@ public static class PatcherConfig
     /// <summary>백업을 몇 개 버전까지 남길지.</summary>
     public const int KeepBackupVersions = 2;
 
-    public const string UserAgent = "PackPatcher/1.4.1";
+    public const string UserAgent = "PackPatcher/2.1.0";
 
     public static string RepoUrl => $"https://github.com/{GithubOwner}/{GithubRepo}";
     public static string LatestExeUrl => $"{RepoUrl}/releases/latest/download/{CurrentExeName}";

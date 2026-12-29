@@ -956,6 +956,9 @@ public sealed class MainForm : Form
             _manifest = manifest;
 
             AppendLog($"최신 릴리즈: {release.TagName} · 파일 {manifest.Count}개 · {PatchRunner.FormatBytes(manifest.TotalBytes)}");
+            if ((manifest.Layers?.Count ?? 0) > 0)
+                AppendLog("패치 레이어: " + string.Join(" · ", manifest.Layers.Select(l =>
+                    $"{l.Name} {PatchRunner.FormatBytes(l.Size)} ({l.Files.Count}개)")));
             if (!string.IsNullOrWhiteSpace(manifest.Minecraft))
                 AppendLog($"게임: 마인크래프트 {manifest.Minecraft}" +
                           (manifest.Loader == null || manifest.Loader.NormalizedType == "vanilla"
@@ -1181,6 +1184,8 @@ public sealed class MainForm : Form
             var result = await Task.Run(async () =>
                 await PatchRunner.RunAsync(gameDir, manifest, release, plan, stateBefore, progressReporter, token));
 
+            if (!string.IsNullOrEmpty(result.LayerSummary))
+                AppendLog(result.LayerSummary);
             AppendLog($"패치 완료 → {result.Version} (추가 {result.Added} · 변경 {result.Updated} · 삭제 {result.Deleted} · 그대로 {result.Skipped})");
             AppendLog("백업: " + result.BackupFolder);
             SetProgress(100, true);
