@@ -1,0 +1,84 @@
+# L_Enders Cataclysm 3.33 — RRPG 보스 8종 전용 대형 아레나 공통 설정 (2026-12-30)
+#
+#   · ignore_mobgriefing = false — 원작 기본값(true)은 mobGriefing 게임룰을 무시하고 아레나 블록을 파괴한다.
+#     false 로 두면 EventHooks.canEntityGrief 를 묻고, RpgBossCataclysm_Server_v1.js 의 EntityMobGriefingEvent 훅이
+#     아레나 안의 카타클리즘 보스에 setCanGrief(false) 를 돌려주므로 아레나 블록 파괴가 완전히 막힌다.
+#   · cap_config — 원작은 한 방 피해 20~25·초당 피해 13~20 으로 제한한다(원작 체력 420 기준 밸런스).
+#     우리 8종 보스는 RRPG 난이도(쉬움 8,500 ~ 어려움 35,000 HP)라 상한을 넓혀 정상적으로 딜이 들어가게 한다.
+#     range_cap 100 — 큰 아레나(r=60~72)에서 원거리 공격도 100블록까지 피해가 들어간다(원작 기본 12~38).
+#   · nature_heal_config.nature_heal = 0 — 대상이 없을 때 초당 회복(원작 25)을 끈다(전투 중 이탈 회복 방지).
+#
+#   보스별 섹션 이름은 모드 ConfigSpec 과 정확히 같아야 한다:
+#     maledictus · ignis · scylla · ender_guardian · harbinger · netherite_monstrosity · ancient_remnant · leviathan
+
+[maledictus.cap_config]
+	damage_cap = 1000.0
+	dps_cap = 800.0
+	range_cap = 100.0
+[maledictus.nature_heal_config]
+	nature_heal = 0.0
+[maledictus.ignore_mobgriefing_config]
+	ignore_mobgriefing = false
+
+[ignis.cap_config]
+	damage_cap = 1000.0
+	dps_cap = 800.0
+	range_cap = 100.0
+[ignis.nature_heal_config]
+	nature_heal = 0.0
+[ignis.ignore_mobgriefing_config]
+	ignore_mobgriefing = false
+
+[scylla.cap_config]
+	damage_cap = 1000.0
+	dps_cap = 800.0
+	range_cap = 100.0
+[scylla.nature_heal_config]
+	nature_heal = 0.0
+[scylla.ignore_mobgriefing_config]
+	ignore_mobgriefing = false
+
+[ender_guardian.cap_config]
+	damage_cap = 1000.0
+	dps_cap = 800.0
+	range_cap = 100.0
+[ender_guardian.nature_heal_config]
+	nature_heal = 0.0
+[ender_guardian.ignore_mobgriefing_config]
+	ignore_mobgriefing = false
+
+[harbinger.cap_config]
+	damage_cap = 1000.0
+	dps_cap = 800.0
+	range_cap = 100.0
+[harbinger.nature_heal_config]
+	nature_heal = 0.0
+[harbinger.ignore_mobgriefing_config]
+	ignore_mobgriefing = false
+
+[netherite_monstrosity.cap_config]
+	damage_cap = 1000.0
+	dps_cap = 800.0
+	range_cap = 100.0
+[netherite_monstrosity.nature_heal_config]
+	nature_heal = 0.0
+[netherite_monstrosity.ignore_mobgriefing_config]
+	ignore_mobgriefing = false
+
+[ancient_remnant.cap_config]
+	damage_cap = 1000.0
+	dps_cap = 800.0
+	range_cap = 100.0
+[ancient_remnant.nature_heal_config]
+	nature_heal = 0.0
+[ancient_remnant.ignore_mobgriefing_config]
+	ignore_mobgriefing = false
+
+[leviathan.cap_config]
+	damage_cap = 1000.0
+	dps_cap = 800.0
+	range_cap = 100.0
+[leviathan.nature_heal_config]
+	nature_heal = 0.0
+[leviathan.ignore_mobgriefing_config]
+	ignore_mobgriefing = false

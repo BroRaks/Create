@@ -3419,7 +3419,8 @@
     }
   } catch (eRegEI) { console.error(TAG + ' EntityInteract 등록 실패: ' + eRegEI) }
 
-  // OP 명령어: /RRPG보스 (별칭 /rrpg보스) 소환 · 입장 [보통|어려움|균사체기사 [쉬움|보통|어려움]|기사 [쉬움|보통|어려움]|드래곤 [쉬움|보통|어려움]|식물 [쉬움|보통|어려움]] · 나가기 · 정리 · 상태
+  // OP 명령어: /RRPG보스 (별칭 /rrpg보스) 소환 · 입장 [보통|어려움|균사체기사 [쉬움|보통|어려움]|기사 [쉬움|보통|어려움]|드래곤 [쉬움|보통|어려움]|식물 [쉬움|보통|어려움]|말레딕투스|이그니스|스킬라|엔더가디언|하빈저|네더라이트몬스트로시티(=몬스트로시티)|고대유물|레비아탄 [각각 쉬움|보통|어려움]] · 나가기 · 정리 · 상태
+  //   ★ 2026-12-30 — /rrpg보스 입장 <카타클리즘 보스 8종> (RpgBossCataclysm_Server_v1.js 가 global.RpgBossSpore.cataclysm 으로 연결)
   //   ★ 2026-12-30 — /rrpg보스 입장 균사체기사 (= 균사체 포자 군주 · 기존 아레나 — 구 '기사' 에서 리네임)
   //     · /rrpg보스 입장 기사 (= 강철 기사 mowziesmobs:ferrous_wroughtnaut · 전용 「강철 성채」 아레나 ·
   //       RpgBossKnight_Server_v1.js 가 global.RpgBossSpore.knight 로 연결)
@@ -3464,6 +3465,33 @@
         try { if (S && S.knight && typeof S.knight.enterFromCommand === 'function') return S.knight } catch (eKn) {}
         return null
       }
+      // 카타클리즘 8종 보스 아레나 다리 — RpgBossCataclysm_Server_v1.js 가 로드되며 채우는 S.cataclysm
+      function cataclysmBridge() {
+        try { if (S && S.cataclysm && typeof S.cataclysm.enterFromCommand === 'function') return S.cataclysm } catch (eCt) {}
+        return null
+      }
+      // /rrpg보스 입장 <보스이름> [쉬움|보통|어려움] — 카타클리즘 보스 공용 노드 (기본값 = 쉬움)
+      function catNode(litName, bossKey) {
+        var node = C.literal(litName)
+        function handlerFor(dk) {
+          return function (ctx) {
+            var server = cmdServer(ctx)
+            var p = cmdSource(ctx)
+            if (!server || !p) return 0
+            var cb = cataclysmBridge()
+            if (!cb) {
+              reply(ctx, '§c[RRPG보스] 카타클리즘 보스 스크립트(RpgBossCataclysm_Server_v1.js)를 찾을 수 없습니다 — 파일·서버 로그를 확인하세요.')
+              return 0
+            }
+            return cb.enterFromCommand(ctx, server, p, bossKey, dk)
+          }
+        }
+        node.executes(handlerFor(DEFAULT_DIFF))
+        node.then(C.literal('쉬움').executes(handlerFor('easy')))
+        node.then(C.literal('보통').executes(handlerFor('normal')))
+        node.then(C.literal('어려움').executes(handlerFor('hard')))
+        return node
+      }
       function buildRoot(lit) {
         var root = C.literal(lit)
         // /RRPG보스 (인자 없음) → 「보스 던전」 입장 UI 열기
@@ -3496,6 +3524,11 @@
           var kn = knightBridge()
           if (kn && typeof kn.inArena === 'function' && kn.inArena(p)) {
             return (typeof kn.leaveFromCommand === 'function' && kn.leaveFromCommand(server, p)) ? 1 : 0
+          }
+          // 카타클리즘 8종 보스 아레나 안이면 그 아레나의 입장 전 위치로 복귀
+          var ct = cataclysmBridge()
+          if (ct && typeof ct.inArena === 'function' && ct.inArena(p)) {
+            return (typeof ct.leaveFromCommand === 'function' && ct.leaveFromCommand(server, p)) ? 1 : 0
           }
           if (entityDimId(p) !== DIM || !slotAt(p.x, p.z)) {
             reply(ctx, '§e[RRPG보스] 아레나 안에 있을 때만 나갈 수 있습니다.')
@@ -3712,6 +3745,16 @@
           return vb.enterFromCommand(ctx, server, p, 'hard')
         }))
         enterNode.then(voidNode)
+        // /rrpg보스 입장 <카타클리즘 보스> [쉬움|보통|어려움] — L_Enders Cataclysm 3.33 8종 전용 대형 아레나 (RpgBossCataclysm_Server_v1.js · S.cataclysm)
+        enterNode.then(catNode('말레딕투스', 'maledictus'))
+        enterNode.then(catNode('이그니스', 'ignis'))
+        enterNode.then(catNode('스킬라', 'scylla'))
+        enterNode.then(catNode('엔더가디언', 'ender_guardian'))
+        enterNode.then(catNode('하빈저', 'harbinger'))
+        enterNode.then(catNode('네더라이트몬스트로시티', 'netherite_monstrosity'))
+        enterNode.then(catNode('몬스트로시티', 'netherite_monstrosity'))
+        enterNode.then(catNode('고대유물', 'ancient_remnant'))
+        enterNode.then(catNode('레비아탄', 'leviathan'))
         root.then(enterNode)
         root.then(C.literal('정리').requires(opReq).executes(function (ctx) {
           var server = cmdServer(ctx)
