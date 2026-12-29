@@ -2710,9 +2710,10 @@
 
   // 강화 결과별 대장장이 숙련치 — 성공 +5 · 유지 +2 · 하락 +2 · 파괴 +1
   function blacksmithXpForEnhance(outcome) {
-    if (outcome === 'success') return 5
-    if (outcome === 'destroy') return 1
-    return 2
+    // v4.2 밸런스 (2026-12-29) — 5 / 2 / 1 → 8 / 4 / 2
+    if (outcome === 'success') return 8
+    if (outcome === 'destroy') return 2
+    return 4
   }
 
   function runRepair(player, key, expectId, win) {

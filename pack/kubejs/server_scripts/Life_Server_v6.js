@@ -1,14 +1,21 @@
 // kubejs/server_scripts/Life_Server_v6.js
-// 생활 숙련 서버 로직 — 인게임 행동으로 숙련치를 쌓고, 승급시키고, 저장한다.
+// 생활 숙련 서버 로직 — 인게임 행동으로 숙련치를 쌓고, 단계를 올리고, 저장한다.
 // 필요: kubejs/startup_scripts/Life_Shared_v4.js (표/공용 함수) + kubejs/client_scripts/Life_Client_v19.js (화면)
+//
+// v6.1 — v4.2 승급 심사 제거 + 분야별 획득량 밸런스 (2026-12-29 · 형락님 "광질·낚시 안 오르고 걷기는 엄청 오른다")
+//   · 승급 심사(life:promote · 재료 납품 · /생활관리 재료) 제거 — 필요 숙련치를 채우면 바로 다음 단계
+//   · 10분 기준 체감 획득량을 ~120~180 으로 맞춤: 채광 2배(석탄 4·일반 6·다이아/에메랄드 12·석영 6·고대 잔해 20),
+//     벌목 +4 · 농사 +2 · 축산 처치 +4·번식 +5 · 요리 +4 · 낚시 +8 · 대장장이 강화 8/4/2·각인 +6 · 탐험 16→32블록
+//     (사냥·건축은 그대로 — 이미 비슷한 밴드)
+//   · 누적 숙련치 재계산 1회 마이그레이션(lifeRebalVer) — 승급심사에 막혀 있던 xp 를 단계로 반영(절대 내려가지 않음)
 //
 // v6 — 생활 10종 (형락님 요청 순서)
 //   · 채광 → 벌목 → 농사 → 축산 → 요리 → 낚시 → 건축 → 사냥 → 탐험 → 대장장이
-//   · 벌목: 원목(#minecraft:logs)을 캘 때 +2. Lv.20 해금 '찹트리' — 도끼를 들고 웅크리지 않은 상태로
+//   · 벌목: 원목(#minecraft:logs)을 캘 때 +4 (v4.2 밸런스: 2 → 4). Lv.20 해금 '찹트리' — 도끼를 들고 웅크리지 않은 상태로
 //           원목을 캐면 26방향 BFS 로 연결된 같은 계열 원목을 최대 160개까지 한꺼번에 (도끼 내구도 정상 소모)
 //           웅크리기 = 1칸만. 직접 설치한 원목은 설치 기록으로 걸러 숙련·패시브·찹트리 모두 제외
 //   · 건축: 건축 블록(판자·계단·반블록·울타리·문·유리·벽돌 등)을 설치할 때 +1 (같은 자리 10분 반복 제외)
-//   · 탐험: 20틱마다 이동 거리를 재어 16블록마다 +1. 레벨마다 이동 속도 +0.5% (Attributes.MOVEMENT_SPEED,
+//   · 탐험: 20틱마다 이동 거리를 재어 32블록마다 +1. 레벨마다 이동 속도 +0.5% (Attributes.MOVEMENT_SPEED,
 //           life_exploration_speed · ADD_MULTIPLIED_BASE, Lv.50 +25%) — 채광 속도와 같은 방식으로 재적용
 //   · 대장장이: 강화·각인을 마칠 때마다 조금씩 (Forge·Engrave 가 global.LifeShared.addLifeXp 호출).
 //           레벨마다 수리비 -0.5% 할인 (Lv.50 -25%) — Forge_Server 가 blacksmithInfo 로 읽는다
@@ -26,17 +33,16 @@
 //   · 요리 특전: 음식을 먹을 때(ItemEvents.foodEaten) 10단계마다 허기 +1 · 포화도 +1 (Lv.50 +5)
 //     바닐라 FoodData.eat 을 그대로 써서 허기 상한 20 · 포화도 ≤ 허기 규칙을 지킨다
 //   · 사냥 특전: 10단계마다 최대 체력 +2 (Lv.50 +10) — 채광 채굴 속도와 같은 방식으로
-//     접속·리스폰·차원 이동·승급·/생활관리 설정·초기화 때 모디파이어(life:hunting_health)를 다시 맞춘다
+//     접속·리스폰·차원 이동·단계 상승·/생활관리 설정·초기화 때 모디파이어(life:hunting_health)를 다시 맞춘다
 //     내려갈 때는 현재 체력이 최대 체력을 넘지 않게 잘라 준다 (올라갈 때 체력을 채우지는 않는다)
 //   · 저장 포맷은 그대로 — hunting 줄이 없는 예전 데이터는 shared 가 hunting:1:0 으로 채운다
 //
 // v4 — 장기 성장 구조(10 → 50단계)
 //   · 숙련치 적립은 Shared 의 applyXp 한 곳에서 처리한다 (서버·클라이언트 검사가 같은 함수를 쓴다)
-//   · 10 / 20 / 30 / 40단계는 승급 심사 — 숙련치를 다 채우면 그 자리에서 멈추고(xp = need 고정),
-//     life:promote { skill } 로 들어온 납품 요청을 검사해 재료를 빼고 level+1 · xp=0 으로 올린다.
-//     재료가 모자라면 하나도 빼지 않고 부족한 목록만 알려 준다 (S.planTake 가 먼저 계산한다).
+//   · [v4.2 제거] 10 / 20 / 30 / 40단계 승급 심사(재료 납품 · life:promote 패킷 · /생활관리 재료)를 없앴다.
+//     이제 필요 숙련치를 다 채우면 막힘 없이 바로 다음 단계로 오른다.
 //   · 생활 패시브 — 10/20/30/40/50단계에서 2/4/6/8/10% 확률로 1개 더. 전투·이동·체력 버프는 없다.
-//   · /생활관리 설정 <스킬> <1~50>, /생활관리 재료 <스킬>(심사 재료 지급, 테스트용) 추가
+//   · /생활관리 설정 <스킬> <1~50> 추가
 //
 // v3 — 인게임 사진에서 나온 두 가지
 //   · 보유 금액: 자체 '원' 지갑(global['RaksWallet']) 잔액을 읽는다 (2026-12-23 Numismatics 제거)
@@ -51,10 +57,9 @@
 //
 // 명령
 //   /생활                        생활 숙련 화면 열기
-//   /생활관리 정보               내 숙련치·승급 심사 상태 보기 (OP)
-//   /생활관리 테스트 <스킬> <n>  숙련치 n 만큼 올리기 (OP, 승급 알림까지 그대로)
+//   /생활관리 정보               내 숙련치 보기 (OP)
+//   /생활관리 테스트 <스킬> <n>  숙련치 n 만큼 올리기 (OP)
 //   /생활관리 설정 <스킬> <1~50>  단계를 직접 바꾸기 (OP)
-//   /생활관리 재료 <스킬>         지금 심사 단계의 납품 재료를 받기 (OP, 테스트용)
 //   /생활관리 초기화 [스킬]       전체 또는 한 스킬만 1단계로 (OP)
 //   /위치 · /위치 켜기·끄기·목록   위치 공유 (파티가 아니어도 켠 사람끼리 좌표 공유, 1초마다)
 //   /생활 진단                    잔액·장신구 슬롯 상태 확인
@@ -63,13 +68,13 @@
 //   · 채광 단계 10단위 티어마다 채굴 속도 +5% (Lv.10 +5% · Lv.20 +10% … Lv.50 +25%)
 //   · 성급함 포션 대신 플레이어 속성 minecraft:player.block_break_speed 에 모디파이어(life:mining_speed)를
 //     붙인다 — HUD 아이콘이 뜨지 않고, 클라이언트 예측과 서버 판정이 함께 빨라진다 (1-b 절)
-//   · 접속 · 리스폰 · 차원 이동 · 승급 · /생활관리 설정·초기화 때 다시 맞추고, /생활 진단에 지금 수치를 보여 준다
+//   · 접속 · 리스폰 · 차원 이동 · 단계 상승 · /생활관리 설정·초기화 때 다시 맞추고, /생활 진단에 지금 수치를 보여 준다
 //
 // v4.3 — 감사 지적 수정 (동작·UI·저장 포맷 유지)
 //   · 직접 설치한 광석·호박·수박은 숙련/패시브 제외 (설치 위치를 서버 데이터에 기록, 최대 2만 개)
 //   · 염소 우유 제외, 털깎기·우유는 실제 성공(다음 틱 확인)했을 때만 숙련 지급
 //   · life:* 패킷 채널별 쿨다운, 장신구 교체는 벗기기→장착 순서로 검증해 복사 방지
-//   · 승급 재료 차감 실패 시 롤백, 저장 실패 시 재료 환불, 숙련 읽기 실패 시 덮어쓰지 않음
+//   · 숙련 읽기 실패 시 덮어쓰지 않음
 //   · 우클릭 수확 도구 내구도 소모(실패 시 행운 미적용)·씨앗 차감 검증
 //   · 잔액을 모르면 0원이 아닌 '확인 중', 위치 공유는 닉네임이 아닌 UUID 기준(옛 형식은 재켜기 필요)
 //
@@ -78,15 +83,19 @@
 //   · 다시 심는 씨앗은 방금 나온 드롭에서 1개를 빼서 쓴다 → 아이템이 늘어나지 않는다
 //   · 숙련치·패시브·인정 기준은 블록을 부술 때와 똑같다 (broken 이벤트가 오지 않으므로 여기서 직접 준다)
 //
-// 적립 기준
-//   채광  광물 블록을 캘 때 (석탄 2 · 일반 3 · 다이아/에메랄드 6 · 고대 잔해 10)
-//   농사  다 자란 작물을 거둘 때 +1 (덜 자란 작물은 인정하지 않는다)
+// 적립 기준 (v4.2 밸런스 후)
+//   채광  광물 블록을 캘 때 (석탄 4 · 일반 6 · 다이아/에메랄드 12 · 네더 석영 6 · 고대 잔해 20)
+//   벌목  원목을 캘 때 +4 (찹트리로 캔 원목도 개수만큼)
+//   농사  다 자란 작물을 거둘 때 +2 (덜 자란 작물은 인정하지 않는다)
 //         Lv.10 이상이면 부수는 대신 우클릭해도 같은 숙련치가 들어간다
-//   축산  가축을 잡을 때 +3 · 양털 깎기 +2 · 우유 짜기 +1 · 번식 성공 +4
+//   축산  가축을 잡을 때 +4 · 양털 깎기 +2 · 우유 짜기 +1 · 번식 성공 +5
 //   사냥  적대 몬스터를 잡을 때 +4~+150 (좀비·스켈레톤 +5, 엔더맨·블레이즈 +8, 보스는 그 이상)
-//   낚시  물고기를 건져 올릴 때 +3
-//   요리  제작대에서 음식 아이템을 만들 때 +1
+//   낚시  물고기를 건져 올릴 때 +8 (낚아챔 성공·실패와 무관하게 당긴 순간)
+//   요리  제작대에서 음식 아이템을 만들 때 +4
 //         Lv.10 이상이면 음식을 먹을 때 추가 허기·포화도가 붙는다 (최대 +5)
+//   건축  건축 블록을 설치할 때 +1 (같은 자리 10분 반복 제외)
+//   탐험  32블록 이동마다 +1
+//   대장장이  강화 마침 성공 +8 · 유지/하락 +4 · 파괴 +2 · 각인 마침 +6
 (() => {
   var S = global.LifeShared
   if (!S) {
@@ -97,8 +106,6 @@
   var SKILL_KEY = 'life_skills'
   var OP_LEVEL = 2
   var MAX_LEVEL = S.MAX_LEVEL
-  var GATES = S.GATES
-  var PACKET_PROMOTE = 'life:promote'
 
   // ══════════════════════════════════════════════
   // 공통 도구
@@ -235,8 +242,7 @@
   }
 
   // ══════════════════════════════════════════════
-  // 인벤토리 — 승급 심사 재료 세기/빼기
-  //   계산은 Shared 의 순수 함수(S.planTake)가 하고, 여기서는 자바 인벤토리를 읽고 쓰기만 한다.
+  // 인벤토리 — 아이템 개수 세기 · 스냅샷
   // ══════════════════════════════════════════════
   var EMPTY_STACK = null
   function emptyStack() {
@@ -301,66 +307,6 @@
       out.push({ slot: i, id: stackId(st), count: stackCount(st) })
     }
     return out
-  }
-
-  // planTake 의 take 목록을 실제로 적용한다. 하나라도 어긋나면 아무것도 건드리지 않는다.
-  // 빼는 도중 실패하면 이미 뺀 슬롯까지 원래 스택 사본으로 되돌린다 (반쪽 차감으로 재료가 사라지지 않게).
-  function applyTake(p, take) {
-    var inv = invOf(p)
-    if (!inv) return false
-    if (!take || take.length < 1) return false
-    var i
-    // ① 먼저 전부 확인 + 원래 스택 사본 보관 (롤백용)
-    var backup = []
-    for (i = 0; i < take.length; i++) {
-      var chk = invStack(inv, take[i].slot)
-      if (stackEmpty(chk)) return false
-      if (stackId(chk) !== String(take[i].id)) return false
-      if (stackCount(chk) < Number(take[i].count)) return false
-      var copy = null
-      try { copy = chk.copy() } catch (eCopy) { copy = null }
-      if (!copy) return false   // 되돌릴 수 없으면 시작하지 않는다
-      backup.push({ slot: take[i].slot, stack: copy })
-    }
-    function rollbackTake() {
-      for (var r = 0; r < backup.length; r++) {
-        try { inv.setItem(backup[r].slot, backup[r].stack) } catch (eR) {
-          console.error('[Life] 승급 재료 롤백 실패(슬롯 ' + backup[r].slot + '): ' + eR)
-        }
-      }
-      try { if (typeof inv.setChanged === 'function') inv.setChanged() } catch (eR2) {}
-      try { p.containerMenu.broadcastChanges() } catch (eR3) {}
-    }
-    // ② 빼기 — 슬롯마다 실제로 줄었는지 확인한다
-    var EMPTY = emptyStack()
-    for (i = 0; i < take.length; i++) {
-      var t = take[i]
-      var st = invStack(inv, t.slot)
-      var k = Math.floor(Number(t.count))
-      var beforeCount = stackCount(st)
-      try {
-        if (beforeCount === k) {
-          if (EMPTY) inv.setItem(t.slot, EMPTY)
-          else st.setCount(0)
-        } else {
-          st.shrink(k)
-        }
-      } catch (e) {
-        console.error('[Life] 승급 재료를 빼지 못했습니다(슬롯 ' + t.slot + '): ' + e)
-        rollbackTake()
-        return false
-      }
-      var afterStack = invStack(inv, t.slot)
-      var afterCount = stackEmpty(afterStack) ? 0 : stackCount(afterStack)
-      if (afterCount !== beforeCount - k) {
-        console.error('[Life] 승급 재료 차감 확인 실패(슬롯 ' + t.slot + ') — 되돌립니다.')
-        rollbackTake()
-        return false
-      }
-    }
-    try { if (typeof inv.setChanged === 'function') inv.setChanged() } catch (e2) {}
-    try { p.containerMenu.broadcastChanges() } catch (e3) {}
-    return true
   }
 
   // ══════════════════════════════════════════════
@@ -860,7 +806,7 @@
       console.error('[Life] 숙련치 저장 실패: ' + e)
       return false
     }
-    // 실제로 써졌는지 되읽어 확인한다 (조용히 실패하면 승급 재료만 사라진다)
+    // 실제로 써졌는지 되읽어 확인한다 (조용히 실패하면 숙련치가 사라진다)
     try {
       var back = nbtStr(p.persistentData, SKILL_KEY)
       if (back !== text) {
@@ -875,11 +821,83 @@
   }
 
   // ══════════════════════════════════════════════
-  // 숙련치 적립 + 승급
+  // v4.2 — 누적 숙련치 재계산 마이그레이션 (유저당 1회 · persistentData 'lifeRebalVer')
+  //   저장은 'life_skills' = "스킬:단계:숙련치" 뿐이라 누적(totalXp) 필드가 없다.
+  //   → 누적 숙련치 = 1→현재 단계까지 소모한 필요 숙련치 합 + 현재 xp (S.totalXpFor) 로 재구성하고,
+  //     S.recalcSkill 로 새 단계를 다시 매긴다. 단계는 '오르는 경우만' 반영한다(max 보호 — 절대 내려가지 않음).
+  //   승급 심사에 막혀 need 에서 잘려 있던 xp 도 이때 한 번에 넘어간다.
+  //   ※ loadSkills(parseSkills) 가 정산본을 돌려주므로, 여기서는 저장된 원본(noSettle)과 비교한다.
+  // ══════════════════════════════════════════════
+  var REBAL_KEY = 'lifeRebalVer'
+  var REBAL_VER = 1
+
+  function rebalVerOf(p) {
+    if (!p) return 0
+    try {
+      var d = p.persistentData
+      if (d && typeof d.getInt === 'function') return Math.floor(Number(d.getInt(REBAL_KEY)) || 0)
+    } catch (e1) {}
+    try {
+      var s = nbtStr(p.persistentData, REBAL_KEY)
+      return Math.floor(Number(s) || 0)
+    } catch (e2) {}
+    return 0
+  }
+
+  function setRebalVer(p, v) {
+    if (!p) return false
+    try { p.persistentData.putInt(REBAL_KEY, v); return true } catch (e1) {}
+    try { p.persistentData.putString(REBAL_KEY, String(v)); return true } catch (e2) {}
+    return false
+  }
+
+  function migrateRebalance(p) {
+    if (!p) return null
+    if (rebalVerOf(p) >= REBAL_VER) return null
+    var skills = loadSkills(p)          // 손상 검사 포함 — 깨진 값이면 null (덮지 않는다)
+    if (!skills) return null
+    var rawText = ''
+    try {
+      if (typeof p.persistentData.getString === 'function') rawText = String(p.persistentData.getString(SKILL_KEY) || '')
+      else rawText = nbtStr(p.persistentData, SKILL_KEY)
+    } catch (eRaw) { rawText = '' }
+    var rawSkills = S.parseSkills(rawText, true)
+    var raised = []
+    var changed = false
+    for (var i = 0; i < S.SKILLS.length; i++) {
+      var sk = S.SKILLS[i]
+      var raw = rawSkills[sk.id] || { level: 1, xp: 0 }
+      var oldLv = S.clampLevel(raw.level)
+      var oldXp = Math.max(0, Math.floor(Number(raw.xp) || 0))
+      var res = S.recalcSkill(sk.id, oldLv, oldXp)
+      if (res.level > oldLv || res.xp !== oldXp) {
+        skills[sk.id] = { level: res.level, xp: res.xp }
+        changed = true
+      }
+      if (res.level > oldLv) raised.push({ id: sk.id, name: sk.name, from: oldLv, to: res.level })
+    }
+    if (changed) {
+      if (!saveSkills(p, skills)) return null   // 저장 실패 — 플래그를 세우지 않고 다음 기회에 다시
+      refreshAttrPerks(p, true)
+      if (raised.length > 0) {
+        try {
+          p.tell(Text.gold('[생활] 그동안 쌓인 숙련치를 합쳐 단계를 다시 계산했습니다.'))
+          for (var j = 0; j < raised.length; j++) {
+            p.tell(Text.gray('  ' + raised[j].name + ' ' + raised[j].from + '단계 → ' + raised[j].to + '단계'))
+          }
+        } catch (eN) {}
+      }
+    }
+    setRebalVer(p, REBAL_VER)
+    return { changed: changed, raised: raised }
+  }
+
+  // ══════════════════════════════════════════════
+  // 숙련치 적립 + 단계 상승
   // ══════════════════════════════════════════════
   function addXp(p, skillId, amount) {
     var sk = S.skillById(skillId)
-    var none = { levels: 0, level: 1, xp: 0, pending: false, titles: [], gained: 0 }
+    var none = { levels: 0, level: 1, xp: 0, titles: [], gained: 0 }
     if (!sk || !p) return none
     var amt = Math.floor(Number(amount) || 0)
     if (amt <= 0) return none
@@ -887,18 +905,17 @@
     var skills = loadSkills(p)
     if (!skills) return none   // 읽기 실패 — 초기값으로 덮어쓰지 않는다 (패시브도 주지 않음)
     var before = skills[skillId] || { level: 1, xp: 0 }
-    var wasPending = S.isPending(skillId, before.level, before.xp)
     var wasLevel = S.clampLevel(before.level)
 
-    // 적립·승급·심사 대기 판정은 Shared 한 곳에서 한다
+    // 적립·단계 상승 판정은 Shared 한 곳에서 한다
     var res = S.applyXp(skills, skillId, amt)
     if (!saveSkills(p, skills)) {
       // 저장 못 했으면 오른 것으로 치지 않는다 — 패시브 보너스도 막는다 (saveFailed 표시)
       return { levels: 0, level: wasLevel, xp: Number(before.xp) || 0,
-        pending: wasPending, titles: [], gained: 0, saveFailed: true }
+        titles: [], gained: 0, saveFailed: true }
     }
 
-    // 채광 — 단계가 바뀌었거나 승급 심사 대기로 멈췄으면 채굴 속도 모디파이어를 맞춘다
+    // 채광 — 단계가 바뀌었으면 채굴 속도 모디파이어를 맞춘다
     // (같은 수치면 applyMiningSpeed 가 아무것도 하지 않는다 — 광석을 캘 때마다 붙이지 않는다)
     if (sk.id === 'mining') applyMiningSpeed(p, res.level, false)
     // 사냥 — 10단계를 넘을 때마다 최대 체력 +2
@@ -907,8 +924,7 @@
     if (sk.id === 'exploration') applyExplorationSpeed(p, res.level, false)
 
     if (res.levels > 0) announce(p, sk, res)
-    if (res.pending && !wasPending) pendingNotice(p, sk, res)
-    if (res.level > wasLevel && !res.pending) {
+    if (res.level > wasLevel) {
       // 단계가 오를 때마다 짧은 소리 — 과하지 않게 아주 작은 음량
       playSound(p, 'minecraft:entity.player.levelup', 0.25, 1.4)
     }
@@ -926,24 +942,12 @@
           .append(Text.gray(' (프로필 칭호 목록에서 확인)')))
       } catch (e2) {}
     }
-    if (res.level < MAX_LEVEL && !res.pending) {
+    if (res.level < MAX_LEVEL) {
       try {
         var left = S.needFor(sk.id, res.level) - res.xp
         p.tell(Text.gray('  ' + sk.name + ' 다음 단계까지 숙련치 ' + S.fmt(left > 0 ? left : 0) + ' 남았습니다.'))
       } catch (e3) {}
     }
-  }
-
-  // 승급 심사 단계에 도착했을 때 — "자동으로 오르지 않는다" 를 분명히 알려 준다
-  function pendingNotice(p, sk, res) {
-    var mats = S.promoMats(sk.id, res.level)
-    var names = []
-    for (var i = 0; i < mats.length; i++) names.push(mats[i].name + ' ' + S.fmt(mats[i].count) + '개')
-    try {
-      p.tell(Text.gold('[승급 심사] ').append(Text.of(sk.name + ' ' + res.level + '단계 — 숙련치를 다 채웠습니다.')))
-      p.tell(Text.gray('  납품 재료: ' + names.join(', ') + ' · 생활 수첩의 [승급 심사] 버튼으로 넘겨 주세요.'))
-    } catch (e) {}
-    playSound(p, 'minecraft:block.anvil.land', 0.5, 1.2)
   }
 
   // ══════════════════════════════════════════════
@@ -1520,11 +1524,11 @@
   // 1) 채광 — 광물 블록
   // ══════════════════════════════════════════════
   function miningXp(id) {
-    if (id === 'minecraft:ancient_debris') return 10
-    if (id.indexOf('diamond') >= 0 || id.indexOf('emerald') >= 0) return 6
-    if (id.indexOf('coal') >= 0) return 2
-    if (id.indexOf('nether_quartz') >= 0) return 3
-    return 3
+    if (id === 'minecraft:ancient_debris') return 20
+    if (id.indexOf('diamond') >= 0 || id.indexOf('emerald') >= 0) return 12
+    if (id.indexOf('coal') >= 0) return 4
+    if (id.indexOf('nether_quartz') >= 0) return 6
+    return 6
   }
 
   function isOreBlock(block, id) {
@@ -1611,9 +1615,9 @@
     return ns + ':' + path
   }
 
-  // 원목 한 개 숙련치 (logging.per = 2)
+  // 원목 한 개 숙련치 (logging.per = 4) — v4.2 밸런스: 2 → 4
   function loggingXp(id) {
-    return 2
+    return 4
   }
 
   function loggingBonus(p, blockId, res) {
@@ -1798,7 +1802,7 @@
   //        = getAttribute(holder).removeModifier(id)
   //     addTransientModifier 는 같은 ID 가 이미 있으면 예외를 낸다 → 항상 지우고 다시 붙인다.
   //
-  //   모디파이어는 저장되지 않는(transient) 값이다. 그래서 접속 · 리스폰 · 차원 이동 · 승급 ·
+  //   모디파이어는 저장되지 않는(transient) 값이다. 그래서 접속 · 리스폰 · 차원 이동 · 단계 상승 ·
   //   /생활관리 설정·초기화 때 레벨에 맞춰 다시 붙인다. 값이 그대로면 다시 붙이지 않는다
   //   (매번 붙이면 속성이 dirty 가 되어 동기화 패킷만 늘어난다). 차원 이동은 클라이언트 플레이어가
   //   새로 만들어지므로 force 로 한 번 확실히 다시 붙여 준다.
@@ -1962,7 +1966,7 @@
   // ══════════════════════════════════
   // 사냥 특전 — 10단계마다 최대 체력 +2 (Lv.10 +2 … Lv.50 +10)
   //   채광 채굴 속도와 같은 방식이다: 저장되지 않는(transient) 모디파이어라서
-  //   접속 · 리스폰 · 차원 이동 · 승급 · /생활관리 설정·초기화 때 다시 붙인다.
+  //   접속 · 리스폰 · 차원 이동 · 단계 상승 · /생활관리 설정·초기화 때 다시 붙인다.
   //   ⚠ 연산은 ADD_VALUE(고정 +2)다 — 채굴 속도의 ADD_MULTIPLIED_BASE 와 다르다.
   //     고정값을 배율로 붙이면 20 × 2 = 40 이 되어 버린다.
   //   · 올릴 때 현재 체력을 채우지는 않는다 (치유 효과가 아니다)
@@ -2065,7 +2069,7 @@
   // 탐험 특전 — 레벨마다 이동 속도 +0.5% (Lv.1 +0.5% … Lv.50 +25%)
   //   채광 속도와 같은 방식: Attributes.MOVEMENT_SPEED (1.21.1 Holder<Attribute>) 에
   //   ADD_MULTIPLIED_BASE 모디파이어(life:exploration_speed, 값 = pct/100)를 붙인다.
-  //   저장되지 않는(transient) 값이라 접속 · 리스폰 · 차원 이동 · 승급 · 설정·초기화 때 다시 맞춘다.
+  //   저장되지 않는(transient) 값이라 접속 · 리스폰 · 차원 이동 · 단계 상승 · 설정·초기화 때 다시 맞춘다.
   // ══════════════════════════════════
   var EXPLORE_ATTR = {
     holder: undefined,
@@ -2174,7 +2178,9 @@
   try {
     PlayerEvents.loggedIn(event => safe('mining_speed_login', () => {
       var p = playerFromEvent(event)
-      if (p) refreshAttrPerks(p, true)
+      if (!p) return
+      safe('rebalance_migrate', () => migrateRebalance(p))
+      refreshAttrPerks(p, true)
     }))
     miningLoginHooked = true
   } catch (eLogin) {
@@ -2184,7 +2190,9 @@
     onNative('net.neoforged.neoforge.event.entity.player.PlayerEvent$PlayerLoggedInEvent',
       'mining_speed_login_native', event => {
         var p = playerFromEvent(event)
-        if (p) refreshAttrPerks(p, true)
+        if (!p) return
+        safe('rebalance_migrate', () => migrateRebalance(p))
+        refreshAttrPerks(p, true)
       })
   }
 
@@ -2303,7 +2311,7 @@
     var id = String(event.block.id)
     if (RIPE_BLOCKS[id]) {
       if (consumePlaced(event.block, id)) return   // 직접 설치한 호박/수박 — 숙련/패시브 없음
-      var rp = addXp(p, 'farming', 1)
+      var rp = addXp(p, 'farming', 2)
       farmingBonus(p, id, rp)
       return
     }
@@ -2312,7 +2320,7 @@
     if (!info) info = cropAgeFromProps(event.block, id)
     if (info) {
       if (info.age >= info.max) {
-        var rf = addXp(p, 'farming', 1)
+        var rf = addXp(p, 'farming', 2)
         farmingBonus(p, id, rf)
       }
       return
@@ -2322,14 +2330,14 @@
       warnedCropAge = true
       console.warn('[Life] 작물 나이를 읽지 못해 다 자란 작물 판정 없이 적립합니다.')
     }
-    var rw = addXp(p, 'farming', 1)
+    var rw = addXp(p, 'farming', 2)
     farmingBonus(p, id, rw)
   }))
   var warnedCropAge = false
 
   // ══════════════════════════════════════════════
   // 2-b) 농사 Lv.10 — 다 자란 작물 우클릭 수확 + 자동 재식재
-  //   · 밭 한 칸씩 거둘 때 손이 덜 가게 하는 생활 특전이다 (Lv.10 승급 이후 사용 가능)
+  //   · 밭 한 칸씩 거둘 때 손이 덜 가게 하는 생활 특전이다 (Lv.10 이상 사용 가능)
   //
   //   복사 버그를 만들지 않기 위한 규칙 (이 순서를 바꾸면 안 된다)
   //     ① 드롭은 반드시 실제 루트 테이블(Block.getDrops — 손에 든 도구 포함)에서 가져온다.
@@ -2709,8 +2717,8 @@
     var res = harvestRipeCrop(p, block, id, held)
     if (!res) return null
 
-    // ④ 블록을 부순 것이 아니므로 broken 이벤트가 오지 않는다 — 여기서 숙련치·패시브를 준다
-    var r = addXp(p, 'farming', 1)
+    // ④ 블록을 부순 것이 아니므로 broken 이벤트가 오지 않는다 — 여기서 숙련치·패시브를 준다 (v4.2 밸런스: 1 → 2)
+    var r = addXp(p, 'farming', 2)
     farmingBonus(p, id, r)
 
     if (!cropSound(block, false)) playSound(p, 'minecraft:block.crop.break', 0.8, 0.9)
@@ -2762,7 +2770,7 @@
     var baby = false
     try { baby = Boolean(e.isBaby()) } catch (err) { baby = false }
     if (baby) return
-    var r = addXp(p, 'husbandry', 3)
+    var r = addXp(p, 'husbandry', 4)
     husbandryBonus(p, id, r)
   }))
 
@@ -2973,7 +2981,7 @@
       try { p = event.getCausedByPlayer() } catch (e) {}
       p = asPlayer(p)
       if (!p) return
-      addXp(p, 'husbandry', 4)
+      addXp(p, 'husbandry', 5)
     })
 
   // ══════════════════════════════════════════════
@@ -2984,7 +2992,7 @@
     try { p = event.getEntity() } catch (e) {}
     p = asPlayer(p)
     if (!p) return
-    var r = addXp(p, 'fishing', 3)
+    var r = addXp(p, 'fishing', 8)
     fishingBonus(p, r)
   })
 
@@ -3020,7 +3028,7 @@
       if (!p) return
       var out = evItem(event)
       if (!out || !stackIsFood(out)) return
-      var r = addXp(p, 'cooking', 1)
+      var r = addXp(p, 'cooking', 4)
       var outId = ''
       try { outId = String(out.id) } catch (ec) { outId = '' }
       cookingBonus(p, outId, r)
@@ -3200,12 +3208,12 @@
   }
 
   // ══════════════════════════════════════════════
-  // 7) 탐험 — 이동 거리 (16블록마다 +1)
+  // 7) 탐험 — 이동 거리 (32블록마다 +1 · v4.2 밸런스: 16 → 32, 걷기로 너무 빨리 오르던 것 완화)
   //   · 서버 틱에서 1초마다 온라인 플레이어의 이동 거리를 잰다
   //   · 한 번에 128블록 넘게 이동(텔레포트)했거나 차원이 바뀌면 거리를 초기화한다
   //   · 레벨마다 이동 속도 +0.5% — applyExplorationSpeed 가 Attributes.MOVEMENT_SPEED 를 맞춘다
   // ══════════════════════════════════════════════
-  var EXPLORE_STEP_BLOCKS = 16
+  var EXPLORE_STEP_BLOCKS = 32
   var EXPLORE_MAX_JUMP = 128
   var exploreTrack = {}
 
@@ -3390,6 +3398,7 @@
   // 화면으로 보내기
   // ══════════════════════════════════════════════
   function sendLife(p, msg) {
+    safe('rebalance_migrate', () => migrateRebalance(p))
     var skills = loadSkills(p)
     if (!skills) {
       tell(p, Text.red('[생활] 숙련치를 읽지 못했습니다. 잠시 후 다시 시도해 주세요.'))
@@ -3412,145 +3421,6 @@
     if (!event.player || !packetOk(event.player, 'request_open', 300)) return
     sendLife(event.player, '')
   }))
-
-  // ══════════════════════════════════════════════
-  // 승급 심사 — 재료 납품 (life:promote { skill })
-  //   클라이언트가 버튼을 누르면 들어온다. 믿지 않고 서버에서 다시 검사한다:
-  //     ① 지금 단계가 10/20/30/40 인가
-  //     ② 숙련치가 need 이상인가 (심사 대기 상태인가)
-  //     ③ 인벤토리에 재료가 있는가 (모자라면 하나도 빼지 않는다)
-  //   통과하면 재료를 빼고 level+1 · xp=0. 결과는 life:open 으로 화면에 바로 반영한다.
-  // ══════════════════════════════════════════════
-  function promote(p, skillId) {
-    var sk = S.skillById(skillId)
-    if (!sk) {
-      sendLife(p, '승급 심사: 알 수 없는 생활입니다. (' + String(skillId || '') + ')')
-      return false
-    }
-    var skills = loadSkills(p)
-    if (!skills) {
-      tell(p, Text.red('[승급 심사] 숙련치를 읽지 못해 중단했습니다. 재료는 그대로입니다.'))
-      return false
-    }
-    var cur = skills[sk.id] || { level: 1, xp: 0 }
-    var lv = S.clampLevel(cur.level)
-
-    if (!S.isGate(lv)) {
-      sendLife(p, sk.name + '은(는) 지금 승급 심사 단계가 아닙니다. (' + lv + '단계)')
-      return false
-    }
-    var need = S.needFor(sk.id, lv)
-    if ((Number(cur.xp) || 0) < need) {
-      sendLife(p, sk.name + ' 승급 심사: 숙련치가 부족합니다. (' + S.fmt(cur.xp) + ' / ' + S.fmt(need) + ')')
-      return false
-    }
-
-    var mats = S.promoMats(sk.id, lv)
-    if (mats.length < 1) {
-      sendLife(p, '승급 심사 재료 정보를 찾지 못했습니다. (스크립트 재시작 필요)')
-      return false
-    }
-
-    var snap = invSnap(p)
-    var plan = S.planTake(snap, mats)
-    if (!plan.ok) {
-      var miss = []
-      for (var i = 0; i < plan.missing.length; i++) {
-        var m = plan.missing[i]
-        miss.push(m.name + ' ' + S.fmt(Math.max(0, m.need - m.have)) + '개')
-      }
-      playSound(p, 'minecraft:block.anvil.land', 0.5, 0.8)
-      sendLife(p, '승급 심사 재료가 부족합니다: ' + miss.join(', '))
-      return false
-    }
-
-    // 저장에 실패하면 재료를 그대로 돌려줄 수 있게, 빼기 전에 환불용 사본을 떠 둔다
-    var refund = []
-    var refundInv = invOf(p)
-    for (var ri = 0; ri < plan.take.length; ri++) {
-      var rt = plan.take[ri]
-      var rStack = refundInv ? invStack(refundInv, rt.slot) : null
-      var rCopy = null
-      try {
-        if (rStack) {
-          rCopy = rStack.copy()
-          rCopy.setCount(Math.floor(Number(rt.count)))
-        }
-      } catch (eRefund) { rCopy = null }
-      refund.push({ id: String(rt.id), count: Math.floor(Number(rt.count)), stack: rCopy })
-    }
-
-    if (!applyTake(p, plan.take)) {
-      sendLife(p, '승급 심사: 재료를 정리하지 못했습니다. 잠시 후 다시 시도해 주세요.')
-      return false
-    }
-
-    var to = S.promoTo(lv)
-    skills[sk.id] = { level: to, xp: 0 }
-    if (!saveSkills(p, skills)) {
-      // 재료만 사라지고 단계가 안 오르는 일이 없게 전량 환불한다
-      for (var fi = 0; fi < refund.length; fi++) {
-        if (refund[fi].stack) giveBack(p, refund[fi].stack, true)
-        else giveItem(p, refund[fi].id, refund[fi].count, true)
-      }
-      sendLife(p, '승급 심사: 저장에 실패해 재료를 돌려드렸습니다. 잠시 후 다시 시도해 주세요.')
-      return false
-    }
-    if (sk.id === 'mining') applyMiningSpeed(p, to, false)
-    if (sk.id === 'hunting') applyHuntingHealth(p, to, false)
-    if (sk.id === 'exploration') applyExplorationSpeed(p, to, false)
-
-    try {
-      p.tell(Text.gold('★ 승급 심사 통과! ')
-        .append(Text.of(sk.name + ' ' + to + '단계 ' + S.levelName(to))))
-      var names = []
-      for (var j = 0; j < mats.length; j++) names.push(mats[j].name + ' ' + S.fmt(mats[j].count) + '개')
-      p.tell(Text.gray('  납품: ' + names.join(', ')))
-      var t = S.titleAt(sk.id, to)
-      if (t) p.tell(Text.yellow('  칭호 획득: ').append(Text.of('[' + t + ']')))
-      p.tell(Text.gray('  단계 합 ' + S.stageSum(skills) + ' / ' + (S.SKILLS.length * MAX_LEVEL)))
-    } catch (e) {}
-
-    playSound(p, 'minecraft:ui.toast.challenge_complete', 1.0, 1.0)
-    sendLife(p, '승급 심사 통과! ' + sk.name + ' ' + to + '단계 ' + S.levelName(to) + ' 로 올랐습니다.')
-    return true
-  }
-
-  NetworkEvents.dataReceived(PACKET_PROMOTE, event => safe('promote', () => {
-    var p = event.player
-    if (!p || !packetOk(p, 'promote', 500)) return
-    var id = nbtStr(event.data, 'skill')
-    if (!id) id = nbtStr(event.data, 'skillId')
-    if (!id) return
-    promote(p, id)
-  }))
-
-  // OP 테스트용 — 지금(또는 다음) 심사 단계의 납품 재료를 준다
-  function givePromoMats(p, skillId) {
-    var skills = loadSkills(p)
-    if (!skills) return false
-    var cur = skills[skillId] || { level: 1, xp: 0 }
-    var gate = 0
-    for (var i = 0; i < GATES.length; i++) {
-      if (GATES[i] >= cur.level) { gate = GATES[i]; break }
-    }
-    if (!gate) {
-      tell(p, Text.gray(S.skillById(skillId).name + '은(는) 이미 최고 단계입니다.'))
-      return false
-    }
-    var mats = S.promoMats(skillId, gate)
-    if (mats.length < 1) {
-      tell(p, Text.red('승급 심사 재료표를 찾지 못했습니다.'))
-      return false
-    }
-    var names = []
-    for (var j = 0; j < mats.length; j++) {
-      giveItem(p, mats[j].id, mats[j].count, true)
-      names.push(mats[j].name + ' ' + S.fmt(mats[j].count) + '개')
-    }
-    tell(p, Text.green('[승급 심사] ' + gate + '단계 재료를 지급했습니다: ' + names.join(', ')))
-    return true
-  }
 
   // 인벤토리 위 프로필 바가 "생활 합계 Lv" 를 보여 줄 때 쓰는 가벼운 요청
   NetworkEvents.dataReceived('life:bar', event => safe('bar', () => {
@@ -3781,17 +3651,6 @@
       var line = '  ' + sk.name + ': ' + cur.level + '단계 ' + S.levelName(cur.level) +
         ' · 숙련치 ' + S.fmt(cur.xp) + (need > 0 ? (' / ' + S.fmt(need)) : ' (최고 단계)') +
         ' · 보너스 ' + S.passiveChance(cur.level) + '%'
-      if (S.isPending(sk.id, cur.level, cur.xp)) {
-        var mats = S.promoMats(sk.id, cur.level)
-        var names = []
-        for (var m = 0; m < mats.length; m++) names.push(mats[m].name + ' ' + S.fmt(mats[m].count) + '개')
-        line += ' · 승급 심사 대기(' + names.join(', ') + ')'
-      } else if (S.isGate(cur.level)) {
-        var mats2 = S.promoMats(sk.id, cur.level)
-        var names2 = []
-        for (var n = 0; n < mats2.length; n++) names2.push(mats2[n].name + ' ' + S.fmt(mats2[n].count) + '개')
-        line += ' · 승급 심사 단계(' + names2.join(', ') + ')'
-      }
       lines.push(line)
     }
     return lines
@@ -3813,7 +3672,7 @@
       if (!isOp(p)) { tell(p, Text.red('OP만 사용할 수 있는 명령입니다.')); return 0 }
       var lines = infoLines(p)
       for (var i = 0; i < lines.length; i++) tell(p, Text.of(lines[i]))
-      tell(p, Text.gray('사용법: /생활관리 테스트 <스킬> <숙련치> · 설정 <스킬> <1~50> · 재료 <스킬> · 초기화 [스킬] · 정보'))
+      tell(p, Text.gray('사용법: /생활관리 테스트 <스킬> <숙련치> · 설정 <스킬> <1~50> · 초기화 [스킬] · 정보'))
       tell(p, Text.gray('스킬: ' + skillListText()))
       return 1
     })
@@ -3888,21 +3747,6 @@
             return 1
           })))
 
-      node = node.then(C.literal('재료')
-        .then(C.argument('skill', StringArgumentType.word())
-          .executes(ctx => {
-            var p = ctx.source.player
-            if (!p) return 0
-            if (!isOp(p)) { tell(p, Text.red('OP만 사용할 수 있는 명령입니다.')); return 0 }
-            var id = resolveSkill(StringArgumentType.getString(ctx, 'skill'))
-            if (!id) {
-              tell(p, Text.red('스킬을 찾지 못했습니다. 스킬: ' + skillListText()))
-              return 0
-            }
-            givePromoMats(p, id)
-            sendLife(p, '')
-            return 1
-          })))
     }
 
     event_registerNode(C, node)
@@ -4126,5 +3970,5 @@
     } catch (ePush) { return false }
   }
 
-  console.info('[Life] 생활 숙련 서버 스크립트(v6 · 10종·찹트리·탐험 이속·대장장이 수리 할인) 준비 완료 (스킬 ' + S.SKILLS.length + '종, 최고 ' + MAX_LEVEL + '단계, 심사 ' + GATES.join('/') + ')')
+  console.info('[Life] 생활 숙련 서버 스크립트(v6 · 10종·찹트리·탐험 이속·대장장이 수리 할인) 준비 완료 (스킬 ' + S.SKILLS.length + '종, 최고 ' + MAX_LEVEL + '단계)')
 })()

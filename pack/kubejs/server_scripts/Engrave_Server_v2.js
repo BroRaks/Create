@@ -1411,8 +1411,8 @@
       ledger.settled = true
       try { c.refreshPlayer(player) } catch (eRef) {}
       try { c.syncInv(player) } catch (eSync2) {}
-      // 생활 '대장장이' — 각인을 마치면 숙련 +3 (Forge_Server_v9 의 lifeXp 경로)
-      try { if (typeof c.lifeXp === 'function') c.lifeXp(player, 'blacksmith', 3) } catch (eLifeXp) {}
+      // 생활 '대장장이' — 각인을 마치면 숙련 +6 (Forge_Server_v9 의 lifeXp 경로 · v4.2 밸런스: 3 → 6)
+      try { if (typeof c.lifeXp === 'function') c.lifeXp(player, 'blacksmith', 6) } catch (eLifeXp) {}
       auditLog({ kind: 'engrave_roll', player: auditName(player), uuid: uuidOf(player), counterparty: '각인',
         item: state.itemId, count: 1, amount: 0,
         balanceBefore: auditBalBefore, balanceAfter: auditBalance(player), ref: '',

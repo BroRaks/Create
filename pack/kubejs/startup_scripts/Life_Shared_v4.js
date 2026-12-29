@@ -2,12 +2,21 @@
 // 생활 숙련 — 서버(Life_Server_v6.js)와 클라이언트(Life_Client_v19.js)가 함께 쓰는 표와 공용 함수.
 // 이 파일을 넣거나 고치면 게임을 한 번 "재시작"해야 적용됩니다.
 //
+// v4.2 — 승급 심사 제거 · 분야별 획득량 밸런스 + 누적 숙련치 재계산 (2026-12-29 형락님 "생활 승급심사 지워버려" · "아직도 렙올리는데 넘오래걸려" → "걷는거랑 다른건 엄청잘올라")
+//   · 10 / 20 / 30 / 40단계 승급 심사(재료 납품·대기)를 통째로 없앴다 — 숙련치를 다 채우면
+//     막힘 없이 바로 다음 단계로 오른다. 저장 포맷은 그대로라 예전에 심사 대기로 멈춰 있던
+//     숙련치(xp >= need)도 읽거나 다음 행동 때 남는 만큼 다음 단계로 자연스럽게 넘어간다.
+//   · NEED 곡선은 1.5.70 의 3배 완화 표 그대로 둔다 (전체 추가 완화는 철회 — 걷기 등 이미 잘 오르는 분야는
+//     손대지 않고, 낚시·광질처럼 너무 안 오르는 분야의 행동당 숙련치를 올리고 걷기는 낮춰 체감 속도를 맞췄다).
+//   · 누적 숙련치 재계산(totalXpFor·recalcSkill): 도달 단계까지 소모한 필요 숙련치 합 + 현재 xp 를
+//     누적 숙련치로 보고 새 단계를 다시 매긴다. 기존 단계보다 내려가지 않는다(max 보호).
+//
 // v4 — 생활 10종으로 확장 (형락님 요청 순서)
 //   · 순서: 채광 → 벌목 → 농사 → 축산 → 요리 → 낚시 → 건축 → 사냥 → 탐험 → 대장장이
 //   · 벌목(logging)  : 원목을 캘 때 숙련치. Lv.20 해금 특전 '찹트리' — 도끼로 원목을 캐면
 //                      연결된 같은 계열 원목을 한꺼번에 (웅크리면 1칸만)
 //   · 건축(building) : 건축 블록을 설치할 때 숙련치. 패시브 '건축 자재 +1'
-//   · 탐험(exploration): 16블록 이동할 때마다 숙련치. 레벨마다 이동 속도 +0.5% (최대 +25%)
+//   · 탐험(exploration): 32블록 이동할 때마다 숙련치. 레벨마다 이동 속도 +0.5% (최대 +25%)
 //   · 대장장이(blacksmith): 강화·각인을 마치면 숙련치. 레벨마다 수리비 -0.5% 할인 (최대 -25%)
 //   · 저장 포맷은 v1 그대로 "스킬:단계:숙련치\n..." — 예전 저장값에 없는 새 스킬 줄은
 //     parseSkills 가 level 1 · xp 0 으로 채운다 (기존 플레이어 데이터 100% 호환)
@@ -39,8 +48,7 @@
 //   · 최고 50단계, 6종 합계 최대 300
 //   · 5단계씩 10등급: 왕초보 · 초보 · 견습 · 숙련 · 능숙 · 전문 · 달인 · 명인 · 대가 · 절대장인
 //   · 1~10단계는 기존 곡선 그대로(접근성), 11~50단계는 매 단계 +1.5% 씩 무거워지는 장기 곡선
-//   · 10 / 20 / 30 / 40단계는 "승급 심사" — 숙련치를 다 채우면 그 자리에서 멈추고(xp = need 고정),
-//     재료를 납품해야 다음 등급으로 올라간다. 재료는 전부 바닐라 아이템(모드 비의존).
+//   · [v4.2 제거] 10 / 20 / 30 / 40단계 승급 심사 — 이제 없다. 요구 숙련치를 다 채우면 바로 오른다.
 //   · 판매 보너스 90% → 105% (1단계 90%, 50단계 105%, 단계마다 완만하게)
 //   · 생활 패시브는 아주 소소하게: 10/20/30/40/50단계에서 2/4/6/8/10% 확률로 1개 더
 //     (전투·이동속도·체력 같은 스탯 버프는 없다)
@@ -48,20 +56,20 @@
 //
 // 담긴 것
 //   · 생활 6종(채광·농사·축산·낚시·요리·사냥)의 이름·아이콘·단계별 필요 숙련치·칭호·안내 문구
-//   · 승급 심사 재료표 · 숙련치 계산 · 인벤토리 재료 계산(순수 함수) · 저장 문자열 변환
+//   · 숙련치 계산 · 레벨 정산(순수 함수) · 저장 문자열 변환
 (() => {
   var MAX_LEVEL = 50
   var TIER_STEP = 5            // 등급 하나 = 5단계
-  var GATES = [10, 20, 30, 40] // 승급 심사 단계
   var TIER_COUNT = MAX_LEVEL / TIER_STEP   // 10등급
 
   // 5단계씩 10등급 (0번은 쓰지 않는다)
   var TIER_NAMES = ['', '왕초보', '초보', '견습', '숙련', '능숙', '전문', '달인', '명인', '대가', '절대장인']
 
   // NEED[현재 단계] = 다음 단계까지 필요한 숙련치. 50단계는 더 오르지 않으므로 0.
-  //   2026-12-29 형락님 — "생활 컨텐츠 레벨 올릴려니까 잘 안올라간다" → 3배 완화(시원하게):
+  //   2026-12-29 형락님 — "생활 컨텐츠 레벨 올릴려니까 잘 안올라간다" → 1.5.70 에서 3배 완화(시원하게):
   //   기존 곡선(1~9단계 182..3,240 · 10~49단계 3,400..6,060)을 그대로 1/3 로 줄이고 10 단위로 반올림
   //   (1→2 60 · 5→6 260 · 9→10 1,080 · 10→11 1,130 · 49→50 2,020 · 최소 10).
+  //   v4.2 — 이 표는 그대로 유지한다. 체감 속도는 곡선이 아니라 분야별 행동당 숙련치(획득량) 쪽에서 맞춘다.
   //   50    : 0
   var NEED = [
     0,
@@ -73,78 +81,12 @@
     0
   ]
 
-  // 승급 심사 납품 재료 — 스킬 × 4구간(10/20/30/40). 전부 바닐라 아이템.
-  //   [아이템 id, 개수, 화면에 보일 이름]
-  var PROMO = {
-    mining: {
-      10: [['minecraft:iron_ingot', 32, '철 주괴']],
-      20: [['minecraft:gold_ingot', 32, '금 주괴']],
-      30: [['minecraft:diamond', 8, '다이아몬드']],
-      40: [['minecraft:netherite_ingot', 1, '네더라이트 주괴']]
-    },
-    farming: {
-      10: [['minecraft:wheat', 64, '밀']],
-      20: [['minecraft:pumpkin', 32, '호박']],
-      30: [['minecraft:golden_carrot', 16, '황금 당근']],
-      40: [['minecraft:cake', 8, '케이크']]
-    },
-    husbandry: {
-      10: [['minecraft:leather', 32, '가죽']],
-      20: [['minecraft:white_wool', 64, '흰 양털']],
-      30: [['minecraft:honey_block', 16, '꿀 블록']],
-      40: [['minecraft:rabbit_foot', 4, '토끼 발']]
-    },
-    fishing: {
-      10: [['minecraft:cod', 32, '대구']],
-      20: [['minecraft:salmon', 32, '연어']],
-      30: [['minecraft:tropical_fish', 4, '열대어']],
-      40: [['minecraft:nautilus_shell', 4, '앵무조개 껍데기']]
-    },
-    cooking: {
-      10: [['minecraft:bread', 32, '빵']],
-      20: [['minecraft:cookie', 32, '쿠키']],
-      30: [['minecraft:cake', 8, '케이크']],
-      40: [['minecraft:golden_apple', 4, '황금 사과']]
-    },
-    // 사냥 — 적대 몬스터의 바닐라 전리품만 (좀비·스켈레톤·크리퍼·엔더맨·블레이즈)
-    hunting: {
-      10: [['minecraft:rotten_flesh', 32, '썩은 살점']],
-      20: [['minecraft:bone', 32, '뼈']],
-      30: [['minecraft:gunpowder', 16, '화약']],
-      40: [['minecraft:blaze_rod', 8, '블레이즈 막대']]
-    },
-    logging: {
-      10: [['minecraft:oak_log', 64, '참나무 원목']],
-      20: [['minecraft:oak_planks', 64, '참나무 판자']],
-      30: [['minecraft:charcoal', 32, '숯']],
-      40: [['minecraft:campfire', 8, '모닥불']]
-    },
-    building: {
-      10: [['minecraft:stone_bricks', 64, '석재 벽돌']],
-      20: [['minecraft:glass', 64, '유리']],
-      30: [['minecraft:bricks', 64, '벽돌']],
-      40: [['minecraft:quartz_block', 16, '석영 블록']]
-    },
-    exploration: {
-      10: [['minecraft:compass', 4, '나침반']],
-      20: [['minecraft:spyglass', 4, '망원경']],
-      30: [['minecraft:map', 16, '빈 지도']],
-      40: [['minecraft:ender_pearl', 16, '엔더 진주']]
-    },
-    blacksmith: {
-      10: [['minecraft:iron_ingot', 32, '철 주괴']],
-      20: [['minecraft:iron_block', 8, '철 블록']],
-      30: [['minecraft:diamond', 8, '다이아몬드']],
-      40: [['minecraft:anvil', 2, '모루']]
-    }
-  }
-
   // needPct: 스킬별 난이도(100 = 기준). per: "지금 할 일" 한 번에 오르는 숙련치.
   // passive: 10/20/30/40/50단계에서 터지는 소소한 보너스 이름
   var SKILLS = [
     {
       id: 'mining', name: '채광', icon: 'minecraft:iron_pickaxe',
-      color: 0xFF3F6FA8, needPct: 115, per: 3,
+      color: 0xFF3F6FA8, needPct: 115, per: 6,
       passive: '광석 추가 드롭 +1',
       todo: '돌에 박힌 광물을 캐세요.',
       accept: '인정: 석탄·구리·철·금·레드스톤·청금석·다이아몬드·에메랄드 광석, 네더 석영, 고대 잔해. 돌·흙·나무를 캐는 것은 인정되지 않습니다.',
@@ -155,7 +97,7 @@
     },
     {
       id: 'logging', name: '벌목', icon: 'minecraft:iron_axe',
-      color: 0xFF6B7A3A, needPct: 100, per: 2,
+      color: 0xFF6B7A3A, needPct: 100, per: 4,
       passive: '원목 +1',
       todo: '도끼로 원목을 캐세요.',
       accept: '인정: 원목을 캘 때. Lv.20부터 도끼로 캐면 찹트리(웅크리면 1칸만).',
@@ -166,7 +108,7 @@
     },
     {
       id: 'farming', name: '농사', icon: 'minecraft:carrot',
-      color: 0xFF4E8A3C, needPct: 100, per: 1,
+      color: 0xFF4E8A3C, needPct: 100, per: 2,
       passive: '수확 +1',
       todo: '다 익은 작물을 거두세요.',
       accept: '인정: 밀·당근·감자·비트·네더 사마귀·코코아가 다 자란 상태에서 거둘 때, 수박·호박. 덜 자란 작물은 인정되지 않습니다.',
@@ -177,7 +119,7 @@
     },
     {
       id: 'husbandry', name: '축산', icon: 'minecraft:leather',
-      color: 0xFF8A5A2B, needPct: 105, per: 2,
+      color: 0xFF8A5A2B, needPct: 105, per: 4,
       passive: '부산물 +1',
       todo: '가축을 잡거나 털을 깎으세요.',
       accept: '인정: 소·돼지·양·닭·토끼·염소 등을 잡을 때, 양털 깎기, 우유 짜기, 번식 성공. 새끼는 인정되지 않습니다.',
@@ -188,7 +130,7 @@
     },
     {
       id: 'cooking', name: '요리', icon: 'minecraft:cooked_beef',
-      color: 0xFFB0662A, needPct: 110, per: 1,
+      color: 0xFFB0662A, needPct: 110, per: 4,
       passive: '요리 1개 더',
       todo: '음식을 만들어 보세요.',
       accept: '인정: 제작대에서 음식 아이템을 만들 때.',
@@ -199,7 +141,7 @@
     },
     {
       id: 'fishing', name: '낚시', icon: 'minecraft:fishing_rod',
-      color: 0xFF2E7F92, needPct: 90, per: 3,
+      color: 0xFF2E7F92, needPct: 90, per: 8,
       passive: '추가 숙련 +2',
       todo: '낚싯대로 물고기를 건져 올리세요.',
       accept: '인정: 낚싯대로 물고기를 건져 올릴 때. 쓰레기와 보물도 인정됩니다.',
@@ -235,7 +177,7 @@
       color: 0xFF3F7A6E, needPct: 95, per: 1,
       passive: '추가 숙련 +2',
       todo: '걸어 다니며 세상을 둘러보세요.',
-      accept: '인정: 16블록 이동할 때마다 +1. 레벨마다 이동 속도 +0.5% (최대 +25%).',
+      accept: '인정: 32블록 이동할 때마다 +1. 레벨마다 이동 속도 +0.5% (최대 +25%).',
       titles: [
         [2, '초보 모험가'], [4, '숙련 모험가'], [6, '노련한 모험가'], [8, '명장 모험가'], [10, '절대장인 모험가'],
         [15, '길잡이'], [20, '지도 제작자'], [30, '세상의 발자취'], [40, '차원의 여행자'], [50, '전설의 탐험가']
@@ -243,7 +185,7 @@
     },
     {
       id: 'blacksmith', name: '대장장이', icon: 'minecraft:anvil',
-      color: 0xFF6E5A4A, needPct: 100, per: 2,
+      color: 0xFF6E5A4A, needPct: 100, per: 5,
       passive: '추가 숙련 +2',
       todo: '장비를 강화하거나 각인하세요.',
       accept: '인정: 모루에서 강화하거나 마법부여대에서 각인을 마칠 때. 레벨마다 수리비 -0.5% (최대 -25%).',
@@ -310,47 +252,57 @@
     return Math.max(1, Math.round(base * pct / 100))
   }
 
-  // ── 승급 심사 ────────────────────────────────────────────
+  // ── 최고 단계 ────────────────────────────────────────────
   function isMax(raw) {
     return clampLevel(raw) >= MAX_LEVEL
   }
 
-  function isGate(raw) {
-    var v = clampLevel(raw)
-    for (var i = 0; i < GATES.length; i++) {
-      if (GATES[i] === v) return true
-    }
-    return false
-  }
-
-  // 그 단계의 승급 심사 재료 [{ id, count, name }] — 심사 단계가 아니면 빈 배열
-  function promoMats(id, raw) {
-    var key = String(id === undefined || id === null ? '' : id)
+  // ── 숙련치 정산 (순수 함수) ──────────────────────────────
+  // 레벨의 필요 숙련치를 넘은 만큼 다음 단계로 올려 돌려준다 (최고 50단계).
+  //   v4.2 — 승급 심사·게이트가 없어졌으므로, 예전 곡선이나 심사 대기로
+  //   저장된 xp(>= need)도 읽는 즉시 / 다음 행동 때 자연스럽게 다음 단계로 넘어간다.
+  function settleLevel(id, raw, xp) {
     var lv = clampLevel(raw)
-    var out = []
-    if (!isGate(lv)) return out
-    var row = PROMO[key]
-    if (!row) return out
-    var list = row[lv]
-    if (!list) return out
-    for (var i = 0; i < list.length; i++) {
-      out.push({ id: String(list[i][0]), count: Math.floor(Number(list[i][1]) || 0), name: String(list[i][2]) })
+    var cur = Math.max(0, Math.floor(Number(xp) || 0))
+    while (lv < MAX_LEVEL) {
+      var need = needFor(id, lv)
+      if (need <= 0) break
+      if (cur < need) break
+      cur = cur - need
+      lv = lv + 1
     }
-    return out
+    if (lv >= MAX_LEVEL) { lv = MAX_LEVEL; cur = 0 }
+    return { level: lv, xp: cur }
   }
 
-  // 심사 단계에서 숙련치를 다 채웠는가 (대기 상태)
-  function isPending(id, raw, xp) {
+  // ── 누적 숙련치 재계산 (순수 함수) ─────────────────────
+  // 저장은 "스킬:단계:숙련치" 뿐이라 누적(totalXp) 필드가 없다.
+  //   누적 숙련치 = 1→현재 단계까지 소모한 필요 숙련치 합 + 현재 xp.
+  function totalXpFor(id, raw, xp) {
     var lv = clampLevel(raw)
-    if (!isGate(lv)) return false
-    var need = needFor(id, lv)
-    if (need <= 0) return false
-    return (Number(xp) || 0) >= need
+    var sum = 0
+    for (var l = 1; l < lv; l++) sum += needFor(id, l)
+    return sum + Math.max(0, Math.floor(Number(xp) || 0))
   }
 
-  // 심사를 통과했을 때 오르는 단계
-  function promoTo(raw) {
-    return Math.min(MAX_LEVEL, clampLevel(raw) + 1)
+  // 누적 숙련치로 새 단계·숙련치를 다시 매긴다 (승급 심사·게이트 없음).
+  //   기존 단계보다 낮아지는 일은 없다 — max(기존 단계, 재계산 단계) 보호.
+  function recalcSkill(id, raw, xp) {
+    var lv = clampLevel(raw)
+    var cur = Math.max(0, Math.floor(Number(xp) || 0))
+    var total = totalXpFor(id, lv, cur)
+    var newLv = 1
+    var remain = total
+    while (newLv < MAX_LEVEL) {
+      var need = needFor(id, newLv)
+      if (need <= 0) break
+      if (remain < need) break
+      remain = remain - need
+      newLv = newLv + 1
+    }
+    if (newLv >= MAX_LEVEL) { newLv = MAX_LEVEL; remain = 0 }
+    if (newLv < lv) { newLv = lv; remain = cur }
+    return { level: newLv, xp: remain, fromLevel: lv, fromXp: cur, totalXp: total }
   }
 
   // ── 판매 보너스 · 패시브 ─────────────────────────────────
@@ -401,7 +353,7 @@
   // 소소한 생활 패시브 확률(%) — 10단계 2% 에서 50단계 10%
   function passiveChance(raw) {
     var v = clampLevel(raw)
-    if (v < GATES[0]) return 0
+    if (v < 10) return 0
     var steps = Math.floor(v / 10)      // 10~19 → 1, 20~29 → 2 … 50 → 5
     if (steps > 5) steps = 5
     return steps * 2
@@ -722,7 +674,8 @@
 
   // "mining:3:45\nfarming:1:0" <-> { mining: { level: 3, xp: 45 }, ... }
   // NBT StringTag 로 읽으면 앞뒤에 " 가 붙을 수 있어 한 번 벗겨 낸다.
-  function parseSkills(text) {
+  // noSettle=true 면 정산 없이 저장값 그대로 돌려준다 (1회 마이그레이션이 원본과 비교할 때 쓴다).
+  function parseSkills(text, noSettle) {
     var out = emptySkills()
     var s = String(text === undefined || text === null ? '' : text)
     if (s.length >= 2 && s.charAt(0) === '"' && s.charAt(s.length - 1) === '"') {
@@ -742,6 +695,15 @@
       if (lv >= MAX_LEVEL) xp = 0
       out[id] = { level: lv, xp: xp }
     }
+    // v4.2 — NEED 완화·승급 심사 제거 뒤, 예전에 멈춰 있던 xp(>= need)를 바로 정산한다.
+    if (!noSettle) {
+      for (var k = 0; k < SKILLS.length; k++) {
+        var sid = SKILLS[k].id
+        var st = out[sid]
+        var norm = settleLevel(sid, st.level, st.xp)
+        out[sid] = { level: norm.level, xp: norm.xp }
+      }
+    }
     return out
   }
 
@@ -757,11 +719,11 @@
 
   // ── 숙련치 적립 (서버·검사가 같은 함수를 쓴다) ─────────────
   // skills 를 직접 고친다. 돌려주는 값:
-  //   { levels, level, xp, pending, titles[], gained }
-  //   levels  : 이번에 오른 단계 수 (심사 대기는 오르지 않는다)
-  //   pending : 지금 승급 심사 대기 상태인가
+  //   { levels, level, xp, titles[], gained }
+  //   levels : 이번에 오른 단계 수
+  // v4.2 — 승급 심사·게이트가 없다. 필요 숙련치를 채우면 막힘 없이 바로 다음 단계로 오른다.
   function applyXp(skills, id, amount) {
-    var out = { levels: 0, level: 1, xp: 0, pending: false, titles: [], gained: 0 }
+    var out = { levels: 0, level: 1, xp: 0, titles: [], gained: 0 }
     var sk = skillById(id)
     if (!skills || !sk) return out
 
@@ -770,38 +732,20 @@
     var xp = Math.max(0, Math.floor(Number(cur.xp) || 0))
     var amt = Math.floor(Number(amount) || 0)
 
-    // 이미 심사 대기 중이면 숙련치는 더 쌓이지 않는다
-    if (isPending(sk.id, level, xp)) {
-      var need0 = needFor(sk.id, level)
-      if (need0 > 0) xp = need0
-      out.level = level
-      out.xp = xp
-      out.pending = true
-      skills[sk.id] = { level: level, xp: xp }
-      return out
-    }
-
     if (level >= MAX_LEVEL) {
       out.level = level
       out.xp = 0
-      out.pending = false
       skills[sk.id] = { level: level, xp: 0 }
       return out
     }
 
-    // 2026-12-29 NEED 3배 완화 — 예전 곡선에서 쌓인 숙련치가 새 NEED 보다 클 수 있다.
-    //   amount 가 0 이어도 아래 while 이 넘친 숙련치를 다음 단계로 정산한다(승급 게이트면 pending 에서 멈춤).
+    // 2026-12-29 NEED 완화 — 예전 곡선/심사 대기에서 쌓인 숙련치가 새 NEED 보다 클 수 있다.
+    //   amount 가 0 이어도 아래 while 이 넘친 숙련치를 다음 단계로 정산한다.
     if (amt > 0) { xp = xp + amt; out.gained = amt }
 
     while (level < MAX_LEVEL) {
       var need = needFor(sk.id, level)
       if (need <= 0) break
-      // 승급 심사 단계 — 다음 단계로 넘어가지 않고 need 에서 멈춘다
-      if (isGate(level)) {
-        if (xp > need) xp = need
-        out.pending = (xp >= need)
-        break
-      }
       if (xp < need) break
       xp = xp - need
       level = level + 1
@@ -813,66 +757,11 @@
     if (level >= MAX_LEVEL) {
       level = MAX_LEVEL
       xp = 0
-      out.pending = false
     }
 
     skills[sk.id] = { level: level, xp: xp }
     out.level = level
     out.xp = xp
-    return out
-  }
-
-  // ── 인벤토리 재료 계산 (순수 함수 — 서버·클라이언트·검사 공용) ──
-  // snap: [{ slot, id, count }]  (슬롯 번호는 부르는 쪽이 채운다)
-  function countOf(snap, itemId) {
-    var key = String(itemId)
-    var total = 0
-    if (!snap) return 0
-    for (var i = 0; i < snap.length; i++) {
-      if (String(snap[i].id) === key) total += Math.max(0, Math.floor(Number(snap[i].count) || 0))
-    }
-    return total
-  }
-
-  // 재료별 보유/필요 상태 [{ id, name, need, have, ok }] + allOk
-  function matStatus(snap, mats) {
-    var rows = []
-    var allOk = true
-    for (var i = 0; i < (mats ? mats.length : 0); i++) {
-      var m = mats[i]
-      var have = countOf(snap, m.id)
-      var ok = have >= m.count
-      if (!ok) allOk = false
-      rows.push({ id: String(m.id), name: String(m.name || m.id), need: m.count, have: have, ok: ok })
-    }
-    return { rows: rows, ok: allOk }
-  }
-
-  // 재료를 어느 슬롯에서 몇 개 뺄지 정한다. 부족하면 ok=false (아무것도 빼지 않는다)
-  //   take: [{ slot, id, count }]
-  function planTake(snap, mats) {
-    var out = { ok: false, missing: [], take: [] }
-    var status = matStatus(snap, mats)
-    if (!status.ok) {
-      for (var m = 0; m < status.rows.length; m++) {
-        if (!status.rows[m].ok) out.missing.push(status.rows[m])
-      }
-      return out
-    }
-    for (var i = 0; i < mats.length; i++) {
-      var need = Math.floor(Number(mats[i].count) || 0)
-      var id = String(mats[i].id)
-      if (need <= 0) continue
-      for (var s = 0; s < snap.length && need > 0; s++) {
-        if (String(snap[s].id) !== id) continue
-        var have = Math.max(0, Math.floor(Number(snap[s].count) || 0))
-        if (have <= 0) continue
-        var k = have < need ? have : need
-        out.take.push({ slot: snap[s].slot, id: id, count: k })
-        need = need - k
-      }
-    }
-    out.ok = true
     return out
   }
 
@@ -906,15 +795,12 @@
     TIER_COUNT: TIER_COUNT,
     TIER_NAMES: TIER_NAMES,
     LEVEL_NAMES: TIER_NAMES,
-    GATES: GATES,
     NEED: NEED,
-    PROMO: PROMO,
     SKILLS: SKILLS,
     PACKET_OPEN: 'life:open',
     PACKET_REQUEST: 'life:request_open',
     PACKET_BAR: 'life:bar',
     PACKET_BAR_INFO: 'life:bar_info',
-    PACKET_PROMOTE: 'life:promote',
     skillById: skillById,
     clampLevel: clampLevel,
     tierOf: tierOf,
@@ -923,11 +809,10 @@
     levelName: levelName,
     needRaw: needRaw,
     needFor: needFor,
+    settleLevel: settleLevel,
+    totalXpFor: totalXpFor,
+    recalcSkill: recalcSkill,
     isMax: isMax,
-    isGate: isGate,
-    isPending: isPending,
-    promoMats: promoMats,
-    promoTo: promoTo,
     bonusPct: bonusPct,
     nextBonusPct: nextBonusPct,
     sellBonusPct: sellBonusPct,
@@ -963,9 +848,6 @@
     parseSkills: parseSkills,
     skillsToText: skillsToText,
     applyXp: applyXp,
-    countOf: countOf,
-    matStatus: matStatus,
-    planTake: planTake,
     stageSum: stageSum,
     fmt: fmt,
     // v6 — 서버(Life_Server_v6)가 로드될 때 실제 함수로 채우는 브리지 자리 (여기서는 null)

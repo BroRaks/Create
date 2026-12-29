@@ -2,14 +2,21 @@
 // 생활 수첩 + 인벤토리 확장 창 + 왼쪽 사이드 독 + 장신구(Curios) 칸 + 위치 공유 HUD
 // 필요: kubejs/startup_scripts/Life_Shared_v4.js + kubejs/server_scripts/Life_Server_v6.js
 //
+// v19.1 — 승급 심사 제거 · 분야별 획득량 밸런스 (2026-12-29 형락님 "생활 승급심사 지워버려" · "광질·낚시가 안 오른다")
+//   · 카드 오른쪽의 '심사' 표시 · 등급 노선의 심사 루비 표식 · 오른쪽 상세의 납품 재료 목록과
+//     [승급 심사] 버튼 · 툴팁 · life:promote 패킷 전송을 모두 없앴다.
+//   · 오른쪽 상세의 '승급 순서' 칸은 '숙련 진행' 으로 바꿔 현재 숙련치/필요 숙련치 · 게이지 ·
+//     다음 단계까지 남은 숙련치를 보여 준다. 숙련치를 다 채우면 막힘 없이 바로 오른다.
+//   · NEED 곡선은 그대로, 획득량·탐험 32블록은 Life_Shared/Life_Server 에서 조정 (화면 변경 없음).
+//
 // v19 — 생활 10종 화면 재설계 (형락님 지시 "3개 더 추가하면서 자리가 없어지니까 UI 좀 너가 수정해보고")
 //   · 생활이 10종(채광·벌목·농사·축산·요리·낚시·건축·사냥·탐험·대장장이)이 되면서 왼쪽 면이 좁아진 문제
 //     → 카드를 3×2(72×44)에서 **2열×5행 컴팩트 카드(115×40)**로 바꿔 왼쪽 면 전체에 균형 있게 채운다
-//     · 카드 안: 아이콘 16 + 이름 + 오른쪽 칠/심사/MAX · 아래 줄 Lv.N 등급 · 맨 아래 게이지
+//     · 카드 안: 아이콘 16 + 이름 + 오른쪽 진행%/MAX · 아래 줄 Lv.N 등급 · 맨 아래 게이지
 //     · 선택 카드는 밝은 올리브-골드 테두리 + 왼쪽 강조 막대, 호버 카드는 브론즈 테두리
 //     · 카드 배경은 frame.png 의 9조각 N9.card/N9.cardHi 를 늘려 그려 크기가 달라도 모서리가 맑다
 //   · 왼쪽 면 아래 10등급 원형 다이얼 → **가로 10등급 노선**으로 바꿔 카드 아래에 깔끔하게 넣는다
-//     (노드 10개 · 심사 등급 2·4·6·8·10 루비 표식 · 지금 등급 하이라이트 · 선택 스킬의 등급 진행)
+//     (노드 10개 · 지금 등급 하이라이트 · 선택 스킬의 등급 진행)
 //   · 오른쪽 상세는 위쪽부터 25px 로 당기고, 첫 줄에 선택한 생활 아이콘 + 이름 + Lv.N / 50 등급을 둔다
 //   · 벌목·건축·탐험·대장장이의 해금/기본 특전 줄은 Shared.perkBadge 가 그대로 그려 준다
 //     (찹트리 Lv.20 · 이동 속도 +X% · 수리비 할인 -X%)
@@ -178,10 +185,7 @@
 //     채광은 지금 수치까지 'Lv.10+ 채굴 속도 +10%' 처럼. 칸을 넘지 않게 fitText 로 자른다.
 //
 // v14 — 장기 성장 구조(10 → 50단계) 화면
-//   · 단계 합 X / 300 · Lv.N / 50 표시, 5단계짜리 10등급 링(2·4·6·8등급 끝에 심사 표식)
-//   · 승급 심사 대기(10/20/30/40)이면 오른쪽 상세에 납품 재료 이름·보유/필요 수량(아이콘)과
-//     [승급 심사] 버튼을 보여 준다. 재료가 충분하면 초록, 모자라면 빨강 + 버튼 잠금.
-//     버튼 → life:promote { skill } → 서버가 재검사 뒤 재료를 빼고 level+1 · xp=0
+//   · 단계 합 X / 300 · Lv.N / 50 표시, 5단계짜리 10등급 링
 //   · 지금 적용 중인 소소한 생활 패시브(광석 +1 6% 등)와 다음 단계를 한 줄로 안내
 //   · v13 의 스팀펑크 픽셀 UI·장신구·JEI·탭 호버·돈 표시는 그대로
 //
@@ -205,7 +209,7 @@
 //   · 장신구 칸: 인벤토리 오른쪽에 장신구 전용 패널. Curios API 로 장착된 장신구 슬롯/아이템을
 //     읽어 표시하고, 누르면 Curios 장신구 화면을 연다. 모드가 없어도 빈 칸이 예쁘게 그려진다.
 //   · 생활 수첩: 가죽 표지 + 황동 모서리 + 펼친 양피지. 위 6장 카드 · 왼쪽 10단계 링과 다이얼 ·
-//     오른쪽 팔 때 받는 값 / 지금 할 일 / 승급 순서 / 단계 보상.
+//     오른쪽 팔 때 받는 값 / 지금 할 일 / 숙련 진행 / 단계 보상.
 //     보유 금액(동전 + N원)은 책 바깥 오른쪽 아래에 붙인다.
 //   · 배경: 창 바깥에 불투명 판을 깔지 않는다. 바닐라 인벤토리처럼 게임 화면이 비쳐 보인다.
 //
@@ -2595,72 +2599,6 @@
     return { x: Math.round(cx + r * Math.cos(rad)), y: Math.round(cy - r * Math.sin(rad)) }
   }
 
-  // ══════════════════════════════════════════════
-  // 승급 심사 — 재료 세기(내 가방) + 서버로 요청
-  //   세는 계산은 Shared 의 S.matStatus 가 한다 (서버와 같은 표를 본다).
-  // ══════════════════════════════════════════════
-  var invSnapCache = { at: 0, snap: [] }
-
-  function clientInvSnap() {
-    var now = Date.now()
-    if (now - invSnapCache.at < 400) return invSnapCache.snap
-    invSnapCache.at = now
-    var out = []
-    var pl = null
-    try { pl = mc.player } catch (e0) { pl = null }
-    if (!pl) { invSnapCache.snap = out; return out }
-    var inv = null
-    try { inv = pl.getInventory() } catch (e1) { inv = null }
-    if (!inv) { try { inv = pl.inventory } catch (e2) { inv = null } }
-    if (!inv) { invSnapCache.snap = out; return out }
-    var n = 0
-    try { n = Number(inv.getContainerSize()) } catch (e3) { n = 0 }
-    if (!(n > 0)) { try { n = Number(inv.items.size()) } catch (e4) { n = 0 } }
-    for (var i = 0; i < n; i++) {
-      var st = null
-      try { st = inv.getItem(i) } catch (e5) { st = null }
-      if (!st) continue
-      var empty = true
-      try { empty = (typeof st.isEmpty === 'function') ? st.isEmpty() : false } catch (e6) { empty = true }
-      if (empty) continue
-      var id = ''
-      try { id = String(st.id) } catch (e7) { id = '' }
-      var cnt = 0
-      try { cnt = Number(st.getCount()) } catch (e8) { cnt = 0 }
-      out.push({ slot: i, id: id, count: cnt })
-    }
-    invSnapCache.snap = out
-    return out
-  }
-
-  // 버튼 연타 방지 — 승급 결과(life:open)가 오면 풀린다
-  var promoteAt = 0
-  var promoteSkill = ''
-  var PROMOTE_WAIT_MS = 2500
-
-  function promoteWaiting() {
-    return (Date.now() - promoteAt) < PROMOTE_WAIT_MS
-  }
-
-  function sendPromote(skillId) {
-    var id = String(skillId || '')
-    if (!id) return false
-    if (promoteSkill === id && promoteWaiting()) return false
-    promoteSkill = id
-    promoteAt = Date.now()
-    try {
-      mc.player.sendData('life:promote', { skill: id })
-      return true
-    } catch (e) {
-      chat('[생활] 승급 심사를 서버로 보내지 못했습니다: ' + e)
-      return false
-    }
-  }
-
-  var makePromoteClick = function (id) {
-    return function () { sendPromote(id) }
-  }
-
   function openLifeScreen(data) {
     var skills = S.parseSkills(nbtStr(data, 'levelsText'))
     var statusMsg = nbtStr(data, 'statusMsg')
@@ -2720,16 +2658,15 @@
         var cur = currentOf(sk.id)
         var on = (sk.id === selected)
         var hov = hit(mx, my, x, y, cw, ch)
-        var pend = S.isPending(sk.id, cur.level, cur.xp)
         drawCard(g, font, x, y, cw, ch, on, hov)
         // 아이콘
         drawItemAt(g, sk.icon, x + 7, y + 5)
         // 이름
         drawStr(g, font, sk.name, x + 26, y + 4, on ? TH.inkGold : TH.ink, false)
-        // 퍼센트 (오른쪽 위) — 승급 심사 대기면 '심사'
+        // 퍼센트 (오른쪽 위) — 최고 단계면 'MAX'
         var pct = S.percentOf(sk.id, cur.level, cur.xp)
-        var pctText = pend ? '심사' : (cur.level >= S.MAX_LEVEL ? 'MAX' : (pct + '%'))
-        var pctCol = pend ? TH.ruby : (cur.level >= S.MAX_LEVEL ? TH.emerald : (on ? TH.inkGold : TH.inkSoft))
+        var pctText = cur.level >= S.MAX_LEVEL ? 'MAX' : (pct + '%')
+        var pctCol = cur.level >= S.MAX_LEVEL ? TH.emerald : (on ? TH.inkGold : TH.inkSoft)
         drawRightStr(g, font, pctText, x + cw - 6, y + 4, pctCol, false)
         // 단계 + 등급 이름
         var lvText = 'Lv.' + cur.level + ' ' + S.levelName(cur.level)
@@ -2748,11 +2685,10 @@
       var step = 23
       var NT = S.TIER_COUNT
       var tier = S.tierOf(cur.level)
-      var pend = S.isPending(selected, cur.level, cur.xp)
       // 라벨 줄
       drawStr(g, font, '등급', px + 22, y0 - 11, TH.inkSoft, false)
       drawRightStr(g, font, tier + ' / ' + NT + '등급', px + 256, y0 - 11,
-        pend ? TH.ruby : TH.inkGold, false)
+        TH.inkGold, false)
       // 연결선 — 다음 등급 첫 단계까지 왔으면 진한 선
       for (var i = 0; i < NT - 1; i++) {
         var ax = x0 + i * step + 9
@@ -2761,18 +2697,17 @@
         var passed = cur.level >= S.tierRange(i + 2).from
         drawLine(g, ax, cy, bx, cy, passed ? TH.brassMd : (0x406E6654 | 0), 2)
       }
-      // 노드 1~10 — 2·4·6·8등급 끝이 승급 심사
+      // 노드 1~10
       for (var n = 0; n < NT; n++) {
         var nx = x0 + n * step
         var ny = y0
         var range = S.tierRange(n + 1)
         var done = cur.level > range.to
         var on = (tier === n + 1)
-        var gate = S.isGate(range.to)
         var reg = on ? W.node_on : (done ? W.node_done : W.node_off)
         if (on) {
-          fillCircle(g, nx + 9, ny + 9, 12, pend ? (0x50E89089 | 0) : (0x505D7E4F | 0), 1)
-          fillCircle(g, nx + 9, ny + 9, 11, pend ? (0x30E89089 | 0) : (0x305D7E4F | 0), 1)
+          fillCircle(g, nx + 9, ny + 9, 12, (0x505D7E4F | 0), 1)
+          fillCircle(g, nx + 9, ny + 9, 11, (0x305D7E4F | 0), 1)
         }
         if (!txSprite(g, 'widgets', reg, nx, ny, 18, 18)) {
           fillCircle(g, nx + 9, ny + 9, 8, on ? TH.brass : (done ? TH.emerald : TH.paperEdge), 1)
@@ -2780,11 +2715,6 @@
         }
         drawCenterStr(g, font, String(n + 1), nx + 9, ny + 5,
           on ? TH.inkGold : (done ? TH.ink : TH.creamDim), false)
-        // 심사 등급 표식 (노드 오른 아래 작은 루비)
-        if (gate) {
-          fillRect(g, nx + 14, ny + 15, 4, 4, pend && on ? TH.brassHi : TH.ruby)
-          fillRect(g, nx + 14, ny + 15, 4, 1, TH.rubyHi)
-        }
       }
     }
 
@@ -2798,11 +2728,6 @@
       var maxLevel = S.MAX_LEVEL
       var need = cur.level >= maxLevel ? 0 : S.needFor(selected, cur.level)
       var left = need > 0 ? Math.max(0, need - cur.xp) : 0
-      var pend = S.isPending(selected, cur.level, cur.xp)
-      var mats = pend ? S.promoMats(selected, cur.level) : []
-      var stat = mats.length > 0 ? S.matStatus(clientInvSnap(), mats) : null
-      var readyMat = !!(stat && stat.ok)
-      var canDo = pend && readyMat && !promoteWaiting()
 
       // ① 선택한 생활 — 아이콘 · 이름 · Lv.N / 50 등급
       drawItemAt(g, sk.icon, x, y - 1)
@@ -2818,10 +2743,9 @@
       // ③ 지금 할 일
       drawStr(g, font, '지금 할 일', x, y, TH.ink, false)
       var rightText
-      if (pend) rightText = '심사 대기'
-      else if (cur.level >= maxLevel) rightText = '최고 단계'
+      if (cur.level >= maxLevel) rightText = '최고 단계'
       else rightText = S.fmt(cur.xp) + ' / ' + S.fmt(need)
-      drawRightStr(g, font, rightText, x + w - 2, y, pend ? TH.ruby : TH.inkSoft, false)
+      drawRightStr(g, font, rightText, x + w - 2, y, TH.inkSoft, false)
       y += 11
 
       var boxH = 26
@@ -2829,16 +2753,12 @@
         fillRect(g, x, y, w, boxH, TH.paperHi)
         boxBorder(g, x, y, w, boxH, TH.paperEdge)
       }
-      fillRect(g, x + 4, y + 3, 2, boxH - 6, pend ? TH.ruby : TH.brassMd)
+      fillRect(g, x + 4, y + 3, 2, boxH - 6, TH.brassMd)
       var todo
       if (cur.level >= maxLevel) {
         todo = '50단계 절대장인입니다. 더 오를 단계가 없습니다.'
-      } else if (pend) {
-        todo = '재료를 납품하면 ' + S.promoTo(cur.level) + '단계로 승급합니다. [승급 심사]를 누르세요.'
-      } else if (S.isGate(cur.level)) {
-        todo = sk.todo + ' 숙련치를 다 채우면 승급 심사가 열립니다.'
       } else if (left <= 0) {
-        todo = sk.todo + ' 다음 행동에서 바로 승급합니다.'
+        todo = sk.todo + ' 다음 행동에서 바로 다음 단계로 오릅니다.'
       } else {
         todo = sk.todo + ' 한 번에 +' + sk.per + ' · ' + Math.ceil(left / sk.per) + '번 남았습니다.'
       }
@@ -2870,80 +2790,18 @@
       drawDivider(g, x, y, w - 4)
       y += 7
 
-      // ⑤ 승급 심사 (대기 중) 또는 승급 순서
-      var buttonHover = false
-      var bx = 0
-      var by = 0
-      var bw = 0
-      var bh = 0
-      if (pend) {
-        drawStr(g, font, '승급 심사', x, y, TH.ink, false)
-        drawRightStr(g, font, cur.level + ' → ' + S.promoTo(cur.level) + '단계',
-          x + w - 2, y, TH.inkGold, false)
-        y += 11
-
-        var rows = mats.length
-        var rowH2 = 13
-        var panelH = 6 + rows * rowH2 + 2 + 15 + 3
-        if (!txNineScale(g, 'frame', N9.card, x, y, w, panelH)) {
-          fillRect(g, x, y, w, panelH, TH.paperHi)
-          boxBorder(g, x, y, w, panelH, readyMat ? TH.emerald : TH.paperEdge)
-        }
-        if (readyMat) boxBorder(g, x, y, w, panelH, TH.emerald)
-        if (rows < 1) {
-          drawStr(g, font, '재료 정보를 찾지 못했습니다', x + 8, y + 7, TH.ruby, false)
-        }
-        // 재료 목록 — 부족하면 빨강, 충분하면 초록
-        for (var m = 0; m < rows; m++) {
-          var mr = stat.rows[m]
-          var ry = y + 6 + m * rowH2
-          drawItemAt(g, mr.id, x + 6, ry - 2)
-          var mc = mr.ok ? TH.emeraldDk : TH.ruby
-          drawStr(g, font, fitText(font, mr.name, 92), x + 24, ry, TH.ink, false)
-          drawRightStr(g, font, S.fmt(mr.have) + ' / ' + S.fmt(mr.need), x + w - 8, ry, mc, false)
-        }
-
-        // [승급 심사] 버튼
-        bw = 108
-        bh = 15
-        bx = x + Math.round((w - bw) / 2)
-        by = y + panelH - bh - 3
-        buttonHover = hit(mx, my, bx, by, bw, bh)
-        var label = promoteWaiting() ? '심사 중..' : '[승급 심사]'
-        drawButton(g, font, bx, by, bw, bh, label, canDo ? 'gold' : 'bronze', buttonHover, canDo)
-        if (!readyMat) {
-          drawStr(g, font, '재료 부족', x + 8, by + 4, TH.ruby, false)
-        } else if (!canDo) {
-          drawStr(g, font, '확인 중..', x + 8, by + 4, TH.inkFaint, false)
-        }
-        if (canDo) clickAreas.push({ x: bx, y: by, w: bw, h: bh, fn: makePromoteClick(selected) })
-        y += panelH + 4
-      } else {
-        drawStr(g, font, '승급 순서', x, y, TH.ink, false)
-        var orderText = cur.level >= maxLevel ? '모든 심사 완료' : '숙련치만 채우면 됩니다'
-        drawRightStr(g, font, orderText, x + w - 2, y, TH.inkFaint, false)
-        y += 10
-        if (cur.level < maxLevel) {
-          drawBar(g, x + 2, y, w - 6, 5, S.percentOf(selected, cur.level, cur.xp), 'gold')
-        }
-        y += 8
-
-        // 다음 승급 심사 안내 (재료 이름까지)
-        var nextGate = 0
-        for (var gi = 0; gi < S.GATES.length; gi++) {
-          if (S.GATES[gi] > cur.level) { nextGate = S.GATES[gi]; break }
-        }
-        var gateText = ''
-        if (nextGate > 0) {
-          var gm = S.promoMats(selected, nextGate)
-          var gmText = gm.length > 0 ? (gm[0].name + ' ' + S.fmt(gm[0].count) + '개') : ''
-          gateText = '다음 심사 ' + nextGate + '단계 · ' + gmText
-        } else {
-          gateText = '남은 승급 심사가 없습니다'
-        }
-        drawStr(g, font, fitText(font, gateText, w - 2), x + 2, y, TH.inkFaint, false)
-        y += 12
+      // ⑤ 숙련 진행 — 지금 숙련치 / 필요 숙련치 · 게이지 · 다음 단계까지 남은 숙련치
+      drawStr(g, font, '숙련 진행', x, y, TH.ink, false)
+      var orderText = cur.level >= maxLevel ? '최고 단계' : (S.fmt(cur.xp) + ' / ' + S.fmt(need))
+      drawRightStr(g, font, orderText, x + w - 2, y, TH.inkSoft, false)
+      y += 10
+      if (cur.level < maxLevel) {
+        drawBar(g, x + 2, y, w - 6, 5, S.percentOf(selected, cur.level, cur.xp), 'gold')
       }
+      y += 8
+      var nextText = cur.level >= maxLevel ? '최고 단계입니다.' : ('다음 ' + (cur.level + 1) + '단계까지 숙련치 ' + S.fmt(left) + ' 남았습니다.')
+      drawStr(g, font, fitText(font, nextText, w - 2), x + 2, y, TH.inkFaint, false)
+      y += 12
 
       // ⑥ 단계 보상 — 2열 × 5줄 (2/4/6/8/10단계 + 15/20/30/40/50단계)
       var titles = S.titlesOf(selected)
@@ -2986,16 +2844,7 @@
       }
 
       // 툴팁
-      if (buttonHover && pend && stat) {
-        var btip = []
-        btip.push({ text: '승급 심사 · ' + sk.name + ' ' + cur.level + ' → ' + S.promoTo(cur.level) + '단계', color: TH.inkGold })
-        for (var q2 = 0; q2 < stat.rows.length; q2++) {
-          var qr = stat.rows[q2]
-          btip.push({ text: qr.name + ' ' + S.fmt(qr.have) + ' / ' + S.fmt(qr.need) + (qr.ok ? '  (충분)' : '  (부족)'), color: qr.ok ? TH.emeraldDk : TH.ruby })
-        }
-        btip.push({ text: canDo ? '누르면 재료를 납품하고 승급합니다' : '재료가 모자라면 납품할 수 없습니다', color: TH.inkSoft })
-        drawTooltip(g, font, mx, my, sw, sh, btip)
-      } else if (noticeHover) {
+      if (noticeHover) {
         var full = []
         full.push({ text: sk.name + ' · 지금 할 일', color: TH.inkGold })
         var all = wrapText(font, todo, 180)
@@ -3331,9 +3180,6 @@
   // 3) 서버 패킷
   NetworkEvents.dataReceived('life:open', event => safe('life_open', () => {
     setMoney(nbtNum(event.data, 'money', -1))
-    promoteAt = 0          // 새 화면 데이터가 왔으니 [승급 심사] 버튼을 다시 누를 수 있게 한다
-    promoteSkill = ''
-    invSnapCache.at = 0
     mc.setScreen(openLifeScreen(event.data))
     refreshCurios(true)
   }))
