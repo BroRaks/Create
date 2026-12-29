@@ -94,6 +94,7 @@
   var FX_LOG_MAX = 240
   var portalDim = ''
   var lastBossBarCancel = 0
+  var wipeHud = null      // 2페 즉사기 「공허의 개화」 — { startAt, durMs, blastMs, blastAt, phase:'cast'|'blast', half, safeX/Y/Z, safeHalf, dx, dz }
 
   function pushFxLog(o) {
     fxLog.push(o)
@@ -105,13 +106,20 @@
     var r = dNum(d, 'r', 1), inner = dNum(d, 'inner', 0)
     var dur = dNum(d, 'durMs', 1500), delay = dNum(d, 'delayMs', 0)
     var dirRad = dNum(d, 'dirRad', 0)
-    var known = (kind === 'impact') ? (shape === 'vb_impact') : (shape === 'vb_circle' || shape === 'vb_line' || shape === 'vb_beam')
+    var known = (kind === 'impact')
+      ? (shape === 'vb_impact' || shape === 'vb_wipe_blast')
+      : (shape === 'vb_circle' || shape === 'vb_line' || shape === 'vb_beam' || shape === 'vb_wipe' || shape === 'vb_safe')
     if (!known) return false
     pushFxLog({ kind: kind, shape: shape, x: x, y: y, z: z, r: r, inner: inner, durMs: dur, delayMs: delay, dirRad: dirRad })
     if (!RaksFx) return false
     try {
       if (kind === 'impact') {
         if (shape === 'vb_impact' && typeof RaksFx.vbImpact === 'function') { RaksFx.vbImpact(x, y, z, r, dur, delay); return true }
+        // 「공허의 개화」 폭발 — 아레나 중심(x,z) 기준 성소 오프셋(dx,dz) · 반폭(safeHalf) 바깥만 사각 쿼드로 그린다
+        if (shape === 'vb_wipe_blast' && typeof RaksFx.vbWipeBlast === 'function') {
+          RaksFx.vbWipeBlast(x, y, z, r, dNum(d, 'dx', 0), dNum(d, 'dz', 0), dNum(d, 'safeHalf', 3), dur, delay)
+          return true
+        }
         return false
       }
       if (shape === 'vb_circle') {
@@ -124,6 +132,16 @@
       }
       if (shape === 'vb_beam') {
         if (typeof RaksFx.vbBeam === 'function') { RaksFx.vbBeam(x, y, z, r, inner, dur, delay); return true }
+        return false
+      }
+      // 「공허의 개화」 사각 격자 예고 (6초 · r=32 판정 원 안 사각 확장)
+      if (shape === 'vb_wipe') {
+        if (typeof RaksFx.vbWipe === 'function') { RaksFx.vbWipe(x, y, z, r, dur, delay); return true }
+        return false
+      }
+      // 에메랄드 성소 6×6 사각 (바닥 룬 + 4모서리 오벨리스크 + 사각 보호벽)
+      if (shape === 'vb_safe') {
+        if (typeof RaksFx.vbSafe === 'function') { RaksFx.vbSafe(x, y, z, r, dur, delay); return true }
         return false
       }
     } catch (eFx) { warnOnce('vb_fx', eFx); return false }
@@ -190,6 +208,49 @@
     if (act === 'wipe' || act === 'timeout' || act === 'leave') {
       showBanner(dStr(d, 'title', ''), dStr(d, 'sub', ''), dNum(d, 'color', 0xFF4D6D), 2800, true)
       if (act === 'wipe') startFlash(0xFF4D6D, 0x5A1030, 0.18, 700)
+      return true
+    }
+    // ── 2페 즉사기 「공허의 개화」 — 6초 시전 바 · 무적 배지 · 사각 격자/성소/폭발 연출 ──
+    if (act === 'wipe_start') {
+      var wHalf = dNum(d, 'half', 33)
+      var wx = dNum(d, 'x', 0), wy = dNum(d, 'y', 65), wz = dNum(d, 'z', -800)
+      var sx = dNum(d, 'safeX', wx), sy = dNum(d, 'safeY', wy), sz = dNum(d, 'safeZ', wz)
+      var sh = dNum(d, 'safeHalf', 3)
+      var wDur = dNum(d, 'durMs', 6000), wBlast = dNum(d, 'blastMs', 900)
+      wipeHud = {
+        startAt: Date.now(), durMs: wDur, blastMs: wBlast, blastAt: 0, phase: 'cast',
+        x: wx, y: wy, z: wz, half: wHalf, safeX: sx, safeY: sy, safeZ: sz, safeHalf: sh,
+        dx: dNum(d, 'dx', 0), dz: dNum(d, 'dz', 0)
+      }
+      applyVbFx({ shape: 'vb_wipe', x: wx, y: wy, z: wz, r: wHalf, durMs: wDur, delayMs: 0 }, 'tele')
+      applyVbFx({ shape: 'vb_safe', x: sx, y: sy, z: sz, r: sh, durMs: wDur + wBlast, delayMs: 0 }, 'tele')
+      return true
+    }
+    if (act === 'wipe_blast') {
+      var bDur = dNum(d, 'durMs', 900)
+      var bx = dNum(d, 'x', 0), by = dNum(d, 'y', 65), bz = dNum(d, 'z', -800)
+      var bHalf = dNum(d, 'half', 33)
+      if (!wipeHud) {
+        wipeHud = {
+          startAt: Date.now() - 6000, durMs: 6000, blastMs: bDur, blastAt: Date.now(), phase: 'cast',
+          x: bx, y: by, z: bz, half: bHalf, safeX: dNum(d, 'safeX', bx), safeY: by, safeZ: dNum(d, 'safeZ', bz),
+          safeHalf: dNum(d, 'safeHalf', 3), dx: dNum(d, 'dx', 0), dz: dNum(d, 'dz', 0)
+        }
+      }
+      wipeHud.phase = 'blast'
+      wipeHud.blastAt = Date.now()
+      wipeHud.blastMs = bDur
+      applyVbFx({
+        shape: 'vb_wipe_blast', x: bx, y: by, z: bz, r: bHalf, dx: dNum(d, 'dx', 0), dz: dNum(d, 'dz', 0),
+        safeHalf: dNum(d, 'safeHalf', 3), durMs: bDur, delayMs: 0
+      }, 'impact')
+      startFlash(0xFF4FD8, 0xFF2E5A, 0.20, 760)
+      startShake(1.2, 600, Date.now() % 997)
+      return true
+    }
+    if (act === 'wipe_end') {
+      wipeHud = null
+      try { if (RaksFx && typeof RaksFx.clearVbWipe === 'function') RaksFx.clearVbWipe() } catch (eVbEnd) {}
       return true
     }
     return false
@@ -455,12 +516,109 @@
     return 1
   }
 
+  // ── 「공허의 개화」 HUD — 상단 중앙 6초 카운트다운 바 + [무적] 시전 중 배지 + 안전 성소 안내 ──
+  function wipeStateAt(now) {
+    if (!wipeHud) return null
+    var t0 = (now === undefined) ? Date.now() : now
+    var elapsed = t0 - wipeHud.startAt
+    if (elapsed < 0) elapsed = 0
+    if (wipeHud.phase !== 'blast') {
+      var frac = wipeHud.durMs > 0 ? (elapsed / wipeHud.durMs) : 1
+      if (frac > 1) frac = 1
+      return { phase: 'cast', elapsed: elapsed > wipeHud.durMs ? wipeHud.durMs : elapsed, durMs: wipeHud.durMs, frac: frac, alpha: 1, blastT: 0 }
+    }
+    var be = t0 - wipeHud.blastAt
+    if (be < 0) be = 0
+    var total = wipeHud.blastMs + 500
+    if (be >= total) { wipeHud = null; return null }
+    var ba = 1
+    if (be > wipeHud.blastMs) ba = 1 - (be - wipeHud.blastMs) / 500
+    if (ba < 0) ba = 0
+    return { phase: 'blast', elapsed: wipeHud.durMs, durMs: wipeHud.durMs, frac: 1, alpha: ba, blastT: be / Math.max(1, wipeHud.blastMs) }
+  }
+  function drawWipeHud(g, now) {
+    if (!g) return 0
+    if (mc) {
+      try { if (!mc.player) return 0 } catch (eP) { return 0 }
+      try { if (mc.options && mc.options.hideGui) return 0 } catch (eH) {}
+      try { if (mc.screen != null) return 0 } catch (eS) {}
+    }
+    var st = wipeStateAt(now)
+    if (!st || !(st.alpha > 0.01)) return 0
+    var size = screenSize(g)
+    var sw = size.w
+    var font = null
+    try { font = mc.font } catch (eF) { font = null }
+    if (!font) return 0
+    var a = st.alpha
+    var pw = Math.min(sw - 12, 300)
+    var ph = 38
+    var x0 = Math.floor((sw - pw) / 2)
+    var y0 = 8
+    // 패널 + 테두리
+    fillSafe(g, x0, y0, x0 + pw, y0 + ph, scaleAlpha(0xF2100A1C | 0, a))
+    var accent = (st.phase === 'blast') ? (0xFFFFF0E0 | 0) : (0xFFFFE9A0 | 0)
+    fillSafe(g, x0, y0, x0 + pw, y0 + 2, scaleAlpha(accent, a))
+    fillSafe(g, x0, y0 + ph - 2, x0 + pw, y0 + ph, scaleAlpha(accent, a))
+    fillSafe(g, x0, y0, x0 + 2, y0 + ph, scaleAlpha(accent, a))
+    fillSafe(g, x0 + pw - 2, y0, x0 + pw, y0 + ph, scaleAlpha(accent, a))
+    // 제목 + 남은 시간
+    drawTxt(g, font, '◆ 공허의 개화', x0 + 8, y0 + 6, scaleAlpha(0xFFFFFAEB | 0, a))
+    var sec = st.elapsed / 1000
+    var tTxt = ''
+    var tCol = 0xFFFFE9A0 | 0
+    if (st.phase === 'blast') { tTxt = '6.0초 · 발동!'; tCol = 0xFFFFFFFF | 0 }
+    else if (sec >= 5.0) { tTxt = sec.toFixed(1) + ' / 6.0초 · 임박'; tCol = 0xFFFFC8BE | 0 }
+    else { tTxt = sec.toFixed(1) + ' / 6.0초'; tCol = 0xFFFFE9A0 | 0 }
+    drawTxt(g, font, tTxt, x0 + pw - 8 - tw(font, tTxt), y0 + 6, scaleAlpha(tCol, a))
+    // 게이지 바 (0.45→주황 · 0.8→진홍 · 발동=백색) + 90% 눈금
+    var bx0 = x0 + 8, bx1 = x0 + pw - 8
+    var by0 = y0 + 22, by1 = y0 + 31
+    fillSafe(g, bx0, by0, bx1, by1, scaleAlpha(0xFF281E38 | 0, a))
+    var frac = clampNum(st.frac, 0, 1)
+    if (frac > 0.005) {
+      var fc = 0xFFFFE9A0 | 0
+      if (st.phase === 'blast') fc = 0xFFFFFFFF | 0
+      else if (frac >= 0.8) fc = 0xFFFF4650 | 0
+      else if (frac >= 0.45) fc = 0xFFFF965A | 0
+      fillSafe(g, bx0, by0, bx0 + Math.max(2, Math.round((bx1 - bx0) * frac)), by1, scaleAlpha(fc, a))
+    }
+    var mkx = Math.round(bx0 + (bx1 - bx0) * 0.9)
+    fillSafe(g, mkx, by0 - 2, mkx + 1, by1 + 2, scaleAlpha(0xCCFFFFFF | 0, a))
+    // [무적] 시전 중 배지 (시전 구간)
+    var by = y0 + ph + 4
+    if (st.phase !== 'blast') {
+      var btxt = '[무적] 공허의 개화 시전 중 — 보스 피해·상태이상·넉백 무시'
+      var btW = tw(font, btxt)
+      var bw = Math.min(sw - 8, btW + 12)
+      var bxx = Math.floor((sw - bw) / 2)
+      fillSafe(g, bxx, by, bxx + bw, by + 16, scaleAlpha(0xE62C1242 | 0, a))
+      fillSafe(g, bxx, by, bxx + bw, by + 1, scaleAlpha(0xFFD48CFF | 0, a))
+      fillSafe(g, bxx, by + 15, bxx + bw, by + 16, scaleAlpha(0xFFD48CFF | 0, a))
+      drawTxt(g, font, btxt, Math.max(2, Math.floor((sw - btW) / 2)), by + 4, scaleAlpha(0xFFECD2FF | 0, a))
+      by += 20
+    }
+    // 안전 성소 안내
+    var hint = '안전 구역 = 에메랄드 성소 6×6블록 안쪽!'
+    if (st.phase === 'blast') hint = '성소(6×6) 안쪽만 무피해 · 바깥 전멸!'
+    else if (st.frac >= 0.8) hint = '임박! 0.7초 뒤 「공허의 개화」 발동 — 성소 안으로!'
+    var hnW = tw(font, hint)
+    var hw = Math.min(sw - 8, hnW + 12)
+    var hxx = Math.floor((sw - hw) / 2)
+    fillSafe(g, hxx, by, hxx + hw, by + 16, scaleAlpha(0xE6082820 | 0, a))
+    fillSafe(g, hxx, by, hxx + hw, by + 1, scaleAlpha(0xFF46F0AA | 0, a))
+    fillSafe(g, hxx, by + 15, hxx + hw, by + 16, scaleAlpha(0xFF46F0AA | 0, a))
+    drawTxt(g, font, hint, Math.max(2, Math.floor((sw - hnW) / 2)), by + 4, scaleAlpha(0xFFC8FFE6 | 0, a))
+    return 1
+  }
+
   function onHud(event) {
     var g = evGui(event)
     if (!g) return
     var now = Date.now()
     drawVignette(g, now)
     drawBanner(g, now)
+    drawWipeHud(g, now)
   }
 
   // ── 포탈 동기화 (입구 제단 P2 · 퇴장 포탈 P2 · 마을↔1섬 관문 포탈 T2) ──
@@ -498,6 +656,7 @@
     if (!RaksFx) return false
     try { RaksFx.setDim(d) } catch (eD) {}
     portalDim = d
+    if (d !== DIM && wipeHud) wipeHud = null
     try {
       if (d === PAD_DIM && S) {
         var ps = (typeof S.padSpot === 'function') ? S.padSpot() : S.PAD
@@ -584,7 +743,10 @@
         applyShake: applyShake,
         hideBomdBossBar: hideBomdBossBar,
         padFx: function () { return padFx },
-        clear: function () { banner = null; flash = null; shake = null; fxLog = [] },
+        wipeInfo: function (now) { return wipeStateAt(now) },
+        wipeHud: function () { return wipeHud },
+        drawWipeHud: function (g, now) { return drawWipeHud(g, now) },
+        clear: function () { banner = null; flash = null; shake = null; fxLog = []; wipeHud = null },
         MAX_VIGNETTE_ALPHA: MAX_VIGNETTE_ALPHA,
         MAX_SHAKE_DEG: MAX_SHAKE_DEG
       }

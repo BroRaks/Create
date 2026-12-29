@@ -108,6 +108,14 @@ public final class RaksFxRenderer {
     private static final ResourceLocation TEX_VB_SP_POOL = rl("vb_spore_pool.png");
     private static final ResourceLocation TEX_VB_SP_IMPACT = rl("vb_spore_impact.png");
     private static final ResourceLocation TEX_VB_BLADE_TRAIL = rl("vb_blade_trail.png");
+    // ── 2026-12-30 공허의 꽃 2페 즉사기 「공허의 개화」 WP-A 사각 격자 리비전 5장 ──
+    //    vb_wipe(1024² · r=32 판정 원 밖 알파 0 으로 잘린 66×66 1·4·8블록 격자) · vb_wipe_zone(1024² · r=32 판정 원 채움)
+    //    vb_safe(512² · 정확히 6×6 경계의 에메랄드 성소 바닥 룬) · vb_safe_wall(512×128 · 사각 보호벽) · vb_solid(16² · 단색 채움)
+    private static final ResourceLocation TEX_VB_WIPE = rl("vb_wipe.png");
+    private static final ResourceLocation TEX_VB_WIPE_ZONE = rl("vb_wipe_zone.png");
+    private static final ResourceLocation TEX_VB_SAFE = rl("vb_safe.png");
+    private static final ResourceLocation TEX_VB_SAFE_WALL = rl("vb_safe_wall.png");
+    private static final ResourceLocation TEX_VB_SOLID = rl("vb_solid.png");
 
     private static final Map<ResourceLocation, RenderType> RT = new ConcurrentHashMap<>();
     private static boolean errorLogged = false;
@@ -1160,6 +1168,18 @@ public final class RaksFxRenderer {
                 drawVbTrail(bs, m, x, y, z, (float) f.r, (float) Math.max(1.0, f.inner), (float) f.dirRad, t, cr, cu);
                 break;
             }
+            case RaksFx.SHAPE_VB_WIPE: {
+                drawVbWipe(bs, m, x, y, z, (float) f.r, t);
+                break;
+            }
+            case RaksFx.SHAPE_VB_SAFE: {
+                drawVbSafe(bs, m, x, y, z, (float) f.r, t, cr, cu);
+                break;
+            }
+            case RaksFx.IMPACT_VB_WIPE: {
+                drawVbWipeBlast(bs, m, x, y, z, (float) f.r, (float) f.safeDx, (float) f.safeDz, (float) f.safeHalf, t);
+                break;
+            }
             case RaksFx.IMPACT_CIRCLE: {
                 VertexConsumer vc = bs.getBuffer(type(TEX_SHOCK));
                 float R = (float) (f.r * (0.25F + 0.85F * t));
@@ -1523,6 +1543,312 @@ public final class RaksFxRenderer {
             float sz = L * 0.62F;
             camQuad(vcr, m, px, py, pz, cr, cu, sz * 0.55F, sz * 1.05F, rot, col, (int) (al * 235F));
             camQuad(vcr, m, px, py, pz, cr, cu, sz * 0.26F, sz * 0.72F, rot, 0xFFFFFF, (int) (al * 190F));
+        }
+    }
+
+    // ════════════════════════════════════════════════════════════════
+    //  2026-12-30 공허의 꽃 2페 즉사기 「공허의 개화」 WP-A 사각 격자 리비전
+    //    · 판정 경계 = 아레나 전투 반경 r=32 — 66×66 캔버스에 그린 뒤 텍스처 자체가 r=32 원 밖을 알파 0 으로 자른다.
+    //    · 안전 성소 = 정확히 6×6블록(반폭 3.0) — 바닥 룬 가장자리가 곧 판정 경계, 4모서리 크리스탈 오벨리스크 + 사각 보호벽.
+    //    · 폭발은 성소 사각형을 '구멍'으로 뺀 사각 쿼드 조각으로만 그린다 (스텐실 없음 · 안쪽 무도색).
+    //    · 과한 장식 테두리 0 — 밖으로 뻗는 사각 프레임 없이 '때리는 칸' 경계에 1:1 로만 맞춘다.
+    // ════════════════════════════════════════════════════════════════
+    private static final int WPA_EMER = 0x2EF2A0;
+    private static final int WPA_EMER_HI = 0xB8FFE2;
+    private static final int WPA_EMER_D = 0x0E7A52;
+    private static final int WPA_GOLD = 0xFFE9A0;
+    private static final int WPA_GOLD_HI = 0xFFF8D2;
+    private static final int WPA_VIOLET = 0xB36BFF;
+    private static final int WPA_VIOLET_HI = 0xE4C6FF;
+    private static final float VB_SAFE_BLAST_AT = 6000F / 6900F;
+
+    /** 「공허의 개화」 사각 격자 텍스처(66×66 캔버스 · 반폭 S)의 일부 사각형 — 아레나 중심 기준 블록 좌표로 UV 를 그대로 사상. */
+    private static void wpaRegion(VertexConsumer vc, Matrix4f m, float cx, float y, float cz, float S,
+                                  float x0, float z0, float x1, float z1, int color, int alpha) {
+        if (x1 - x0 <= 0.0005F || z1 - z0 <= 0.0005F) return;
+        int a = Math.max(0, Math.min(255, alpha));
+        if (a <= 2) return;
+        float u0 = 0.5F + x0 / (2F * S), u1 = 0.5F + x1 / (2F * S);
+        float v0 = 0.5F + z0 / (2F * S), v1 = 0.5F + z1 / (2F * S);
+        v(vc, m, cx + x0, y, cz + z0, u0, v0, color, a);
+        v(vc, m, cx + x1, y, cz + z0, u1, v0, color, a);
+        v(vc, m, cx + x1, y, cz + z1, u1, v1, color, a);
+        v(vc, m, cx + x0, y, cz + z1, u0, v1, color, a);
+    }
+
+    /** 단색 사각 채움 (vb_solid · UV 0..1) — 지정 블록 영역 [x0,x1]×[z0,z1]. */
+    private static void wpaFill(VertexConsumer vc, Matrix4f m, float cx, float y, float cz,
+                                float x0, float z0, float x1, float z1, int color, int alpha) {
+        if (x1 - x0 <= 0.0005F || z1 - z0 <= 0.0005F) return;
+        int a = Math.max(0, Math.min(255, alpha));
+        if (a <= 2) return;
+        v(vc, m, cx + x0, y, cz + z0, 0F, 0F, color, a);
+        v(vc, m, cx + x1, y, cz + z0, 1F, 0F, color, a);
+        v(vc, m, cx + x1, y, cz + z1, 1F, 1F, color, a);
+        v(vc, m, cx + x0, y, cz + z1, 0F, 1F, color, a);
+    }
+
+    private static void wpaRect(boolean tex, VertexConsumer vc, Matrix4f m, float cx, float y, float cz, float S,
+                                float x0, float z0, float x1, float z1, int color, int alpha) {
+        if (tex) wpaRegion(vc, m, cx, y, cz, S, x0, z0, x1, z1, color, alpha);
+        else wpaFill(vc, m, cx, y, cz, x0, z0, x1, z1, color, alpha);
+    }
+
+    /** 사각형 [x0,x1]×[z0,z1] 에서 성소 구멍 [hx0,hx1]×[hz0,hz1] 을 뺀 조각들을 그린다 (스텐실 없이 안쪽 마스킹). */
+    private static void wpaRectHole(boolean tex, VertexConsumer vc, Matrix4f m, float cx, float y, float cz, float S,
+                                    float x0, float z0, float x1, float z1,
+                                    float hx0, float hz0, float hx1, float hz1, int color, int alpha) {
+        if (x1 <= x0 || z1 <= z0) return;
+        if (hx1 <= x0 || hx0 >= x1 || hz1 <= z0 || hz0 >= z1) {
+            wpaRect(tex, vc, m, cx, y, cz, S, x0, z0, x1, z1, color, alpha);
+            return;
+        }
+        if (hz0 > z0) wpaRect(tex, vc, m, cx, y, cz, S, x0, z0, x1, Math.min(hz0, z1), color, alpha);
+        if (hz1 < z1) wpaRect(tex, vc, m, cx, y, cz, S, x0, Math.max(hz1, z0), x1, z1, color, alpha);
+        float zz0 = Math.max(z0, hz0), zz1 = Math.min(z1, hz1);
+        if (zz1 > zz0) {
+            if (hx0 > x0) wpaRect(tex, vc, m, cx, y, cz, S, x0, zz0, Math.min(hx0, x1), zz1, color, alpha);
+            if (hx1 < x1) wpaRect(tex, vc, m, cx, y, cz, S, Math.max(hx1, x0), zz0, x1, zz1, color, alpha);
+        }
+    }
+
+    /** 정사각 고리 [r0..r1]² (위/아래/좌/우 4띠) — tex=true 면 격자 마스크(r=32 클립 내장) · false 면 단색. */
+    private static void wpaSqRing(boolean tex, VertexConsumer vc, Matrix4f m, float cx, float y, float cz, float S,
+                                  float r0, float r1,
+                                  float hx0, float hz0, float hx1, float hz1, int color, int alpha) {
+        if (r1 <= r0 + 0.0005F) return;
+        wpaRectHole(tex, vc, m, cx, y, cz, S, -r1, -r1, r1, -r0, hx0, hz0, hx1, hz1, color, alpha);
+        wpaRectHole(tex, vc, m, cx, y, cz, S, -r1, r0, r1, r1, hx0, hz0, hx1, hz1, color, alpha);
+        if (r0 > 0.0005F) {
+            wpaRectHole(tex, vc, m, cx, y, cz, S, -r1, -r0, -r0, r0, hx0, hz0, hx1, hz1, color, alpha);
+            wpaRectHole(tex, vc, m, cx, y, cz, S, r0, -r0, r1, r0, hx0, hz0, hx1, hz1, color, alpha);
+        }
+    }
+
+    /** 축 정렬 수직 평면 쿼드 — alongX=true: z=z0 평면(x0..x1) · false: x=x0 평면(z0..z1). UV: u 0..1 가로 · v 0(위)→1(아래). */
+    private static void wpaVPlane(VertexConsumer vc, Matrix4f m, float x0, float x1, float y0, float y1, float z0, float z1,
+                                  boolean alongX, int color, int alpha) {
+        int a = Math.max(0, Math.min(255, alpha));
+        if (a <= 2) return;
+        if (alongX) {
+            v(vc, m, x0, y1, z0, 0F, 0F, color, a);
+            v(vc, m, x1, y1, z0, 1F, 0F, color, a);
+            v(vc, m, x1, y0, z0, 1F, 1F, color, a);
+            v(vc, m, x0, y0, z0, 0F, 1F, color, a);
+        } else {
+            v(vc, m, x0, y1, z0, 0F, 0F, color, a);
+            v(vc, m, x0, y1, z1, 1F, 0F, color, a);
+            v(vc, m, x0, y0, z1, 1F, 1F, color, a);
+            v(vc, m, x0, y0, z0, 0F, 1F, color, a);
+        }
+    }
+
+    /** 아래가 넓고 위가 좁은 사각 기둥 면 (오벨리스크) — alongX=true: z=cz 평면 · false: x=cx 평면. */
+    private static void wpaTaper(VertexConsumer vc, Matrix4f m, float cx, float cz, float y0, float y1,
+                                 float wB, float wT, boolean alongX, int color, int alpha) {
+        int a = Math.max(0, Math.min(255, alpha));
+        if (a <= 2 || wB <= 0.001F || wT <= 0.001F) return;
+        if (alongX) {
+            v(vc, m, cx - wT, y1, cz, 0F, 0F, color, a);
+            v(vc, m, cx + wT, y1, cz, 1F, 0F, color, a);
+            v(vc, m, cx + wB, y0, cz, 1F, 1F, color, a);
+            v(vc, m, cx - wB, y0, cz, 0F, 1F, color, a);
+        } else {
+            v(vc, m, cx, y1, cz - wT, 0F, 0F, color, a);
+            v(vc, m, cx, y1, cz + wT, 1F, 0F, color, a);
+            v(vc, m, cx, y0, cz + wB, 1F, 1F, color, a);
+            v(vc, m, cx, y0, cz - wB, 0F, 1F, color, a);
+        }
+    }
+
+    /** 「공허의 개화」 초반 램프 — 중심 핑크-마젠타 → 바깥 주황 (u = 충전 반경 대비 0..1). */
+    private static int wpaRampEarly(float u) {
+        float x = clamp01(u);
+        if (x < 0.5F) return mixCol(0xFF7AE6, 0xFF4FD8, x / 0.5F);
+        return mixCol(0xFF4FD8, 0xFF8C2A, (x - 0.5F) / 0.5F);
+    }
+
+    /** 「공허의 개화」 임박 램프 — 중심 백열 → 연노랑 → 주황 → 진홍 → 가장자리 자주 (u = 아레나 반경 대비 0..1). */
+    private static int wpaRampLate(float u) {
+        float x = clamp01(u);
+        if (x < 0.18F) return mixCol(0xFFFFFF, 0xFFF0B0, x / 0.18F);
+        if (x < 0.40F) return mixCol(0xFFF0B0, 0xFF9A3A, (x - 0.18F) / 0.22F);
+        if (x < 0.70F) return mixCol(0xFF9A3A, 0xFF3A3A, (x - 0.40F) / 0.30F);
+        return mixCol(0xFF3A3A, 0xC81E5A, (x - 0.70F) / 0.30F);
+    }
+
+    /** 폭발 램프 — 중심 백열 → 밝은 분홍 → 마젠타 → 보라 → 짙은 보라 (u = 아레나 반경 대비 0..1). */
+    private static int wpaRampBlast(float u) {
+        float x = clamp01(u);
+        if (x < 0.10F) return mixCol(0xFFFFFF, 0xFFD8FF, x / 0.10F);
+        if (x < 0.26F) return mixCol(0xFFD8FF, 0xFF5AD8, (x - 0.10F) / 0.16F);
+        if (x < 0.48F) return mixCol(0xFF5AD8, 0xB13BFF, (x - 0.26F) / 0.22F);
+        if (x < 0.74F) return mixCol(0xB13BFF, 0x6A25D8, (x - 0.48F) / 0.26F);
+        return mixCol(0x6A25D8, 0x3A1480, (x - 0.74F) / 0.26F);
+    }
+
+    /**
+     * 공허의 개화 — 예고 6초(120틱) 사각 격자 장판.
+     *  1) 판정 영역(r=32 원) 어두운 바탕 + 전체 옅은 격자 → 2) 중심→바깥 '사각' 확장(√t 면적 선형 · Chebyshev 반경)
+     *  → 3) 충전 영역 색 램프(보라→마젠타→진홍→백열) + 선단 사각 프론트 라인 → 4) 임박 맥박.
+     *  모든 레이어가 vb_wipe(격자)/vb_wipe_zone(r=32 원) 텍스처 알파로 잘려 판정 경계와 1:1.
+     */
+    private static void drawVbWipe(MultiBufferSource.BufferSource bs, Matrix4f m,
+                                   float x, float y, float z, float S, float t) {
+        if (S <= 0.5F) return;
+        float tc = clamp01(t);
+        VertexConsumer vwipe = bs.getBuffer(type(TEX_VB_WIPE));
+        VertexConsumer vzone = bs.getBuffer(type(TEX_VB_WIPE_ZONE));
+        VertexConsumer vsolid = bs.getBuffer(type(TEX_VB_SOLID));
+        float k = sstep(0.30F, 0.82F, tc);
+        float pulse = (tc > 0.78F) ? (0.74F + 0.26F * (float) Math.sin(tc * 60F)) : 1F;
+        // 1) 판정 영역 바탕 (r=32 원 · 어두운 보이드) — 바깥 테두리 없음
+        wpaRegion(vzone, m, x, y + 0.10F, z, S, -S, -S, S, S, 0x0B0618, (int) (150F * (0.60F + 0.25F * tc)));
+        // 2) 전체 격자 — 아직 충전되지 않은 영역까지 옅은 보라·금 격자 (r=32 원 안에만)
+        wpaRegion(vwipe, m, x, y + 0.13F, z, S, -S, -S, S, S, mixCol(WPA_VIOLET, WPA_GOLD, 0.28F), (int) (118F * pulse));
+        // 3) 중심→바깥 사각 확장 충전 — 반폭 rc = S·√t (면적 선형 · 컷1 1.5s 에 정확히 절반 폭)
+        float g = (float) Math.sqrt(tc);
+        float rc = S * Math.max(0.02F, g);
+        if (rc > 0.3F) {
+            int K = 6;
+            for (int i = 0; i < K; i++) {
+                float r0 = rc * i / K, r1 = rc * (i + 1) / K;
+                float um = (i + 0.5F) / K;                     // 충전 반경 대비 비율 (초반 램프)
+                float ul = um * g;                             // 아레나 반경 대비 비율 (임박 램프 · r/S)
+                int col = mixCol(wpaRampEarly(um), wpaRampLate(ul), k);
+                int cFill = mixCol(0x2A0B4E, col, 0.55F * k);
+                wpaSqRing(false, vsolid, m, x, y + 0.155F, z, S, r0, r1, 0F, 0F, 0F, 0F, cFill, (int) ((0.42F + 0.16F * tc) * 255F));
+                wpaSqRing(true, vwipe, m, x, y + 0.175F, z, S, r0, r1, 0F, 0F, 0F, 0F, col, (int) ((0.86F + 0.10F * tc) * 255F * pulse));
+            }
+            // 임박 — 중심 백열 격자선 (충전 안쪽 45%)
+            if (k > 0.02F) {
+                float cr = rc * 0.45F;
+                wpaRegion(vwipe, m, x, y + 0.185F, z, S, -cr, -cr, cr, cr, 0xFFE8C8, (int) (95F * k * pulse));
+            }
+            // 4) 선단 사각 프론트 라인 — 지금 차오르는 경계 (판정 경계와 같은 격자 위 · r=32 원 클립)
+            float fw = Math.max(0.32F, S * 0.018F);
+            float fw2 = fw * 2.6F;
+            int frontCol = mixCol(WPA_GOLD_HI, 0xFFFFFF, 0.30F + 0.35F * k);
+            wpaSqRing(true, vzone, m, x, y + 0.20F, z, S, Math.max(0F, rc - fw2), rc + fw2, 0F, 0F, 0F, 0F, frontCol, (int) (62F * pulse));
+            wpaSqRing(true, vzone, m, x, y + 0.21F, z, S, Math.max(0F, rc - fw), rc + fw, 0F, 0F, 0F, 0F, frontCol, (int) (248F * pulse));
+        }
+    }
+
+    /**
+     * 공허의 개화 — 폭발 900ms. 판정 영역(r=32 원)에서 성소 6×6 사각형을 '구멍'으로 뺀 사각 조각으로만 그린다 (스텐실 없음 · 안쪽 무도색).
+     *  어두운 보이드 바탕 → 동심 사각 플라즈마 밴드(백열→마젠타→보라) + 격자 → 확산 사각 충격파 링 2겹 → 백열 코어 → 경계 섬광.
+     */
+    private static void drawVbWipeBlast(MultiBufferSource.BufferSource bs, Matrix4f m,
+                                        float x, float y, float z, float S,
+                                        float safeDx, float safeDz, float safeHalf, float t) {
+        if (S <= 0.5F) return;
+        float tc = clamp01(t);
+        float eo = 1F - (1F - tc) * (1F - tc);
+        float fade = (float) Math.pow(1F - tc, 0.9F);
+        int aBase = (int) (fade * 255F);
+        if (aBase <= 3) return;
+        VertexConsumer vwipe = bs.getBuffer(type(TEX_VB_WIPE));
+        VertexConsumer vzone = bs.getBuffer(type(TEX_VB_WIPE_ZONE));
+        float hx0 = safeDx - safeHalf, hx1 = safeDx + safeHalf;
+        float hz0 = safeDz - safeHalf, hz1 = safeDz + safeHalf;
+        // 1) 어두운 보이드 바탕 (성소 바깥 · r=32 원 클립 — vb_wipe_zone 텍스처가 원 밖을 알파 0 으로 자른다)
+        wpaRectHole(true, vzone, m, x, y + 0.10F, z, S, -S, -S, S, S, hx0, hz0, hx1, hz1, 0x1A0838, (int) (aBase * 0.86F));
+        // 2) 동심 사각 플라즈마 밴드 K=7 — 중심 백열 → 마젠타 → 보라 → 가장자리 짙은 보라 (r=32 원 클립)
+        int K = 7;
+        for (int i = 0; i < K; i++) {
+            float r0 = S * i / K, r1 = S * (i + 1) / K;
+            float um = (i + 0.5F) / K;
+            int col = wpaRampBlast(um);
+            float pulse = 0.82F + 0.18F * (float) Math.sin(tc * 22F + i * 1.3F);
+            wpaSqRing(true, vzone, m, x, y + 0.12F, z, S, r0, r1, hx0, hz0, hx1, hz1, col, (int) (aBase * (0.52F + 0.10F * pulse)));
+            wpaSqRing(true, vwipe, m, x, y + 0.14F, z, S, r0, r1, hx0, hz0, hx1, hz1, mixCol(col, 0xFFFFFF, 0.18F), Math.min(255, (int) (aBase * (0.95F + 0.05F * pulse))));
+        }
+        // 3) 확산 사각 충격파 링 2겹 (r=32 원 클립)
+        float w1 = Math.max(0.5F, S * 0.035F);
+        float h1 = S * (0.22F + 0.72F * eo);
+        wpaSqRing(true, vzone, m, x, y + 0.16F, z, S, Math.max(0F, h1 - w1), h1 + w1, hx0, hz0, hx1, hz1, 0xFFFFFF, (int) (aBase * 0.85F));
+        float w2 = Math.max(0.35F, S * 0.022F);
+        float h2 = S * (0.10F + 0.50F * eo);
+        wpaSqRing(true, vzone, m, x, y + 0.165F, z, S, Math.max(0F, h2 - w2), h2 + w2, hx0, hz0, hx1, hz1, 0xFF9AEA, (int) (aBase * 0.62F));
+        // 4) 중심 백열 코어
+        float core = S * 0.20F;
+        wpaRectHole(true, vzone, m, x, y + 0.17F, z, S, -core, -core, core, core, hx0, hz0, hx1, hz1, 0xFFFFFF, (int) (aBase * 0.90F));
+        // 5) 판정 경계(r=32 원) 테두리 섬광 — 위험 영역 끝을 한 번 더 박아 준다
+        wpaSqRing(true, vzone, m, x, y + 0.18F, z, S, S * 0.955F, S * 0.992F, hx0, hz0, hx1, hz1, 0xFFFFFF, (int) (aBase * 0.80F));
+    }
+
+    /**
+     * 에메랄드 성소 — 정확히 6×6블록(반폭 S=3.0) 사각 안전 구역.
+     *  · 바닥 룬(vb_safe): 텍스처 가장자리 = 판정 경계(|dx|<=3, |dz|<=3) — 굵은 에메랄드 테두리가 그 자리에 선다.
+     *  · 4모서리 크리스탈 오벨리스크(판정 모서리 정확히 그 자리) + 4면 사각 반투명 보호벽(vb_safe_wall · 높이 4.2블록) + 상단 레일.
+     *  · 폭발 구간(6000/6900 이후)엔 보호막이 백열 섬광 → 성소에 막혔다는 충돌 테두리.
+     */
+    private static void drawVbSafe(MultiBufferSource.BufferSource bs, Matrix4f m,
+                                   float x, float y, float z, float S, float t, Vector3f cr, Vector3f cu) {
+        if (S <= 0.2F) return;
+        float tc = clamp01(t);
+        boolean blast = tc >= VB_SAFE_BLAST_AT;
+        float bt = blast ? clamp01((tc - VB_SAFE_BLAST_AT) / (1F - VB_SAFE_BLAST_AT)) : 0F;
+        float appear = sstep(0.0F, 0.05F, tc);
+        float pulse = 0.82F + 0.18F * (float) Math.sin(tc * (float) Math.PI * 2F * 6F);
+        if (blast) pulse = 1F;
+        float alphaK = appear * (blast ? (1F - 0.45F * bt) : (0.80F + 0.20F * pulse));
+        float H = 4.2F + (blast ? 0.55F * (1F - sstep(0.0F, 0.30F, bt)) : 0.12F * sstep(0.78F, VB_SAFE_BLAST_AT, tc));
+        VertexConsumer vsolid = bs.getBuffer(type(TEX_VB_SOLID));
+        VertexConsumer vsafe = bs.getBuffer(type(TEX_VB_SAFE));
+        VertexConsumer vwall = bs.getBuffer(type(TEX_VB_SAFE_WALL));
+        VertexConsumer vcrys = bs.getBuffer(type(TEX_LV5_CRYSTAL));
+        VertexConsumer vflash = bs.getBuffer(type(TEX_FLASH));
+        // 1) 바닥 — 정확히 6×6 사각 (판정 경계 그 자리)
+        wpaFill(vsolid, m, x, y + 0.11F, z, -S, -S, S, S, 0x0B4A36, (int) (170F * alphaK));
+        flatQuad(vsafe, m, x, y + 0.14F, z, S, S, WPA_EMER, (int) (250F * alphaK));
+        flatQuad(vsafe, m, x, y + 0.15F, z, S, S, WPA_EMER_HI, (int) (60F * alphaK));
+        if (blast) wpaFill(vsolid, m, x, y + 0.16F, z, -S, -S, S, S, 0xD8FFF0, (int) (150F * (1F - bt)));
+        // 2) 사각 보호벽 4면 (6블록 × H) — 반투명 결계막 + 경계 기둥
+        float wallA = alphaK * (blast ? (1.0F - 0.35F * bt) : (0.70F + 0.25F * pulse));
+        int wCol = blast ? mixCol(WPA_EMER_HI, 0xFFFFFF, 0.45F * (1F - bt)) : WPA_EMER_HI;
+        float y1 = y + H;
+        wpaVPlane(vsolid, m, x - S, x + S, y, y1, z - S, z - S, true, 0x0C5C44, (int) (46F * wallA));
+        wpaVPlane(vwall, m, x - S, x + S, y, y1, z - S, z - S, true, wCol, (int) (235F * wallA));
+        wpaVPlane(vsolid, m, x - S, x + S, y, y1, z + S, z + S, true, 0x0C5C44, (int) (46F * wallA));
+        wpaVPlane(vwall, m, x - S, x + S, y, y1, z + S, z + S, true, wCol, (int) (235F * wallA));
+        wpaVPlane(vsolid, m, x - S, x - S, y, y1, z - S, z + S, false, 0x0C5C44, (int) (46F * wallA));
+        wpaVPlane(vwall, m, x - S, x - S, y, y1, z - S, z + S, false, wCol, (int) (235F * wallA));
+        wpaVPlane(vsolid, m, x + S, x + S, y, y1, z - S, z + S, false, 0x0C5C44, (int) (46F * wallA));
+        wpaVPlane(vwall, m, x + S, x + S, y, y1, z - S, z + S, false, wCol, (int) (235F * wallA));
+        // 3) 상단 사각 레일 (y+H) — 가는 본선 + 옅은 광휘
+        float rt = 0.07F, rg = 0.26F;
+        int railA = (int) (225F * alphaK);
+        wpaFill(vsolid, m, x, y1 - rg, z, -S - rg, -S - rg, S + rg, -S + rg, WPA_EMER, (int) (46F * alphaK));
+        wpaFill(vsolid, m, x, y1 - rg, z, -S - rg, S - rg, S + rg, S + rg, WPA_EMER, (int) (46F * alphaK));
+        wpaFill(vsolid, m, x, y1 - rg, z, -S - rg, -S + rg, -S + rg, S - rg, WPA_EMER, (int) (46F * alphaK));
+        wpaFill(vsolid, m, x, y1 - rg, z, S - rg, -S + rg, S + rg, S - rg, WPA_EMER, (int) (46F * alphaK));
+        wpaFill(vsolid, m, x, y1, z, -S - rt, -S - rt, S + rt, -S + rt, wCol, railA);
+        wpaFill(vsolid, m, x, y1, z, -S - rt, S - rt, S + rt, S + rt, wCol, railA);
+        wpaFill(vsolid, m, x, y1, z, -S - rt, -S + rt, -S + rt, S - rt, wCol, railA);
+        wpaFill(vsolid, m, x, y1, z, S - rt, -S + rt, S + rt, S - rt, wCol, railA);
+        // 4) 4모서리 크리스탈 오벨리스크 — 정확히 판정 모서리 (±S, ±S)
+        float glowBoost = blast ? (0.45F + 0.55F * (1F - bt)) : 1F;
+        for (int ci = 0; ci < 4; ci++) {
+            float ox = (ci == 0 || ci == 3) ? -S : S;
+            float oz = (ci < 2) ? -S : S;
+            float px = x + ox, pz = z + oz;
+            wpaTaper(vsolid, m, px, pz, y, y1 + 0.25F, 0.42F, 0.24F, true, WPA_EMER_D, (int) (235F * alphaK));
+            wpaTaper(vsolid, m, px, pz, y, y1 + 0.25F, 0.42F, 0.24F, false, WPA_EMER_D, (int) (235F * alphaK));
+            wpaTaper(vsolid, m, px, pz, y, y1 + 0.25F, 0.24F, 0.14F, true, WPA_EMER, (int) (210F * alphaK));
+            wpaTaper(vsolid, m, px, pz, y, y1 + 0.25F, 0.24F, 0.14F, false, WPA_EMER, (int) (210F * alphaK));
+            wpaTaper(vsolid, m, px, pz, y, y1 + 0.25F, 0.09F, 0.05F, true, 0xF4FFFA, (int) (230F * alphaK));
+            float cy = y1 + 0.25F + 0.62F;
+            camQuad(vflash, m, px, cy, pz, cr, cu, 1.25F, 1.25F, 0F, WPA_EMER, (int) (105F * alphaK * glowBoost));
+            camQuad(vcrys, m, px, cy, pz, cr, cu, 0.44F, 0.86F, 0F, WPA_EMER_HI, (int) (245F * alphaK));
+            camQuad(vcrys, m, px, cy, pz, cr, cu, 0.20F, 0.56F, 0F, 0xFFFFFF, (int) (225F * alphaK));
+        }
+        // 5) 폭발 충돌 — 성소 경계 바깥쪽에 백열 사각 충돌 프레임 (한 박자 번쩍)
+        if (blast) {
+            float b = 1F - bt;
+            float fw = 0.20F;
+            wpaSqRing(false, vsolid, m, x, y + 0.18F, z, S, S + 0.02F, S + fw, 0F, 0F, 0F, 0F, WPA_EMER_HI, (int) (240F * b));
+            wpaSqRing(false, vsolid, m, x, y + 0.17F, z, S, S + 0.02F, S + fw * 3.0F, 0F, 0F, 0F, 0F, WPA_EMER, (int) (72F * b));
         }
     }
 

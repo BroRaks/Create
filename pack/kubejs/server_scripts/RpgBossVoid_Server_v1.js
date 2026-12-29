@@ -68,6 +68,19 @@
   var PORTAL_LOCK = {}         // uuid -> { blocked, sinceMs, graceUntilMs } — 닫기/연 뒤 제단 밖으로 나가기 전 재오픈 방지
   var PORTAL_LOCK_GRACE_MS = 1500
   var PORTAL_EXIT_MARGIN = 2.5  // 2026-12-29 — 6 → 2.5 (제단 가장자리에서 2.5블록 벗어나고 1.5초 지나면 잠금 해제)
+  // ── 2페 즉사기 「공허의 개화」(WP-A 사각 격자 리비전 · 2026-12-30) ──────────────
+  //   6초(120틱) 시전 동안 공허의 꽃 보스 완전 무적(피해·상태이상·넉백 무시),
+  //   120틱째 폭발: 아레나 전투 반경 r=32 안쪽 중 '정확히 6×6블록(반폭 3.0) 사각 에메랄드 성소' 안쪽만 무피해 · 바깥은 즉사.
+  var VB_WIPE_HALF = 33.0        // 사각 격자 캔버스 반폭(66×66블록) — 판정은 아레나 r=32 원(텍스처가 그 원 밖을 자른다)
+  var VB_WIPE_SAFE_HALF = 3.0    // 에메랄드 성소 6×6블록 (반폭 3.0)
+  var VB_WIPE_DUR_TICKS = 120    // 6초 시전 (120틱)
+  var VB_WIPE_DUR_MS = 6000      // 6초
+  var VB_WIPE_BLAST_MS = 900     // 폭발 연출
+  var VB_WIPE_SAFE_R_MIN = 13    // 성소 중심 최소 반경 (아레나 중심 기준 블록)
+  var VB_WIPE_SAFE_R_MAX = 27    // 성소 중심 최대 반경
+  var VB_WIPE_WALL_MARGIN = 3    // 성소 모서리 → 아레나 벽(r=32) 여유 3블록
+  var VB_WIPE_MSG = '§d[무적] 공허의 개화 시전 중!'
+  var VB_WIPE_STAT = { casts: 0, blasts: 0, kills: 0, saved: 0, blockedHits: 0, cleared: 0, lastSafe: null, lastReason: '' }
   // ── 입구 뿌리·가시 덩굴 돔 신전 (v2 · 2026-12-29) ──────────────
   //   중앙 5×5 제단(P2 포탈·우클릭/0.5초 입장 트리거)은 그대로 · 3방향 입구(도로 쪽 남서 120° · 북서 240° · 동 0°) 통과 높이 6+
   //   뿌리 줄기 5가닥이 바닥(r≈9.2~10.2)에서 꼬이며 솟아 꼭대기(높이 11.8~13.4)에서 얽히는 비대칭 돔 · 표지판 0기 · 모래/자갈 0
@@ -1777,7 +1790,8 @@
       lastHitbox: -1,
       ms50: false,
       origSeq: 0,
-      marks: []
+      marks: [],
+      wipe: null
     }
     applyBossData(boss, hpMax, atk)
     syncExitPortalVisual(server, true)
@@ -1902,6 +1916,158 @@
   }
 
   // ══════════════════════════════════════════════════════════════
+  //  2페 즉사기 「공허의 개화」 (WP-A 사각 격자 리비전 · 2026-12-30)
+  //    · 시전 6초(120틱): 공허의 꽃 보스 완전 무적 (피해·상태이상·넉백 취소 + 20틱 쿨다운 안내)
+  //    · 0틱: wipe_start 패킷 (사각 격자 6초 예고 + 정확히 6×6 사각 에메랄드 성소) + 흔들림
+  //    · 120틱: wipe_blast 패킷 + 흔들림 + [성소 안 = 무피해 / 바깥 = 즉사(100000)] 판정 → wipe=null(무적 해제)
+  //    · 전투 종료·승리·타임아웃·이탈 시 wipe_end + 무적 해제
+  // ══════════════════════════════════════════════════════════════
+  function wipeActive() {
+    return !!(FIGHT && FIGHT.wipe && !FIGHT.wipe.hit)
+  }
+  function isVoidBlossomBoss(ent) {
+    if (!ent) return false
+    var isVb = hasTag(ent, B.tagBoss)
+    if (!isVb && RaksBridge && typeof RaksBridge.isVoidBlossom === 'function') {
+      try { isVb = !!RaksBridge.isVoidBlossom(ent) } catch (e0) { isVb = false }
+    }
+    return isVb
+  }
+  // 시전 중(0..119틱) 현재 전투 보스만 무적 — 폭발 판정 직후(hit=true)·wipe=null 이면 즉시 해제
+  function isBossInvincible(ent) {
+    if (!ent || !FIGHT || !FIGHT.wipe || FIGHT.wipe.hit) return false
+    try { if (entityDimId(ent) !== DIM) return false } catch (e0) { return false }
+    if (!isVoidBlossomBoss(ent)) return false
+    try {
+      if (FIGHT.boss === ent) return true
+      if (FIGHT.key && entityKey(ent) === FIGHT.key) return true
+    } catch (e1) {}
+    return false
+  }
+  function wipeMsgTargets(ent, sourcePlayer) {
+    if (sourcePlayer && isPlayerLike(sourcePlayer)) return [sourcePlayer]
+    var srv = null
+    try { srv = FIGHT ? (FIGHT.server || serverOfEnt(ent)) : serverOfEnt(ent) } catch (e0) { srv = null }
+    if (!srv) return []
+    var list = arenaPlayers(srv, 2)
+    return list || []
+  }
+  // 피격 시도 안내 — §d[무적] 공허의 개화 시전 중! (20틱 쿨다운 · 액션바)
+  function notifyWipeInvincible(ent, sourcePlayer) {
+    if (!FIGHT || !FIGHT.wipe) return false
+    var lastMsg = Number(FIGHT.wipe.lastMsgTick)
+    if (!isFinite(lastMsg)) lastMsg = -999
+    if (TICK - lastMsg < 20) return false
+    FIGHT.wipe.lastMsgTick = TICK
+    VB_WIPE_STAT.blockedHits++
+    var list = wipeMsgTargets(ent, sourcePlayer)
+    for (var i = 0; i < list.length; i++) actionBar(list[i], VB_WIPE_MSG)
+    return true
+  }
+  // 성소 위치 — 아레나 중심 (0,-800) 기준 무작위 방향 · 반지름 13~27블록 · 정수 블록 좌표(6×6 경계가 블록 선에 맞음)
+  //   모서리(±half)까지 벽(r=32)에서 3블록 안쪽(≤29)을 지켜야 한다.
+  function wipeSafeSpot() {
+    var half = VB_WIPE_SAFE_HALF
+    var lim = A.r - VB_WIPE_WALL_MARGIN
+    var lim2 = lim * lim
+    var t, ang, rr, dx, dz, d, cx, cz
+    for (t = 0; t < 96; t++) {
+      ang = Math.random() * PI2
+      rr = VB_WIPE_SAFE_R_MIN + Math.random() * (VB_WIPE_SAFE_R_MAX - VB_WIPE_SAFE_R_MIN)
+      dx = Math.round(Math.cos(ang) * rr)
+      dz = Math.round(Math.sin(ang) * rr)
+      d = Math.sqrt(dx * dx + dz * dz)
+      if (d < VB_WIPE_SAFE_R_MIN || d > VB_WIPE_SAFE_R_MAX) continue
+      cx = Math.abs(dx) + half
+      cz = Math.abs(dz) + half
+      if (cx * cx + cz * cz > lim2) continue
+      return { dx: dx, dz: dz }
+    }
+    return { dx: -15, dz: -5 }   // 검증된 고정 폴백 (반지름 15.8 · 모서리 19.7 ≤ 29)
+  }
+  // 사각 성소 판정 — |p.x-(AX+dx)| <= 3.0 && |p.z-(AZ+dz)| <= 3.0 (경계 포함 = 안전)
+  function inWipeSafe(p, w) {
+    if (!p || !w) return false
+    var px = Number(p.x), pz = Number(p.z)
+    if (!isFinite(px) || !isFinite(pz)) return false
+    var sx = AX + Number(w.dx), sz = AZ + Number(w.dz)
+    var half = Number(w.half)
+    return Math.abs(px - sx) <= half + 1e-9 && Math.abs(pz - sz) <= half + 1e-9
+  }
+  function startVoidBloom(server) {
+    if (!server || !FIGHT || FIGHT.phase !== 2) return false
+    if (FIGHT.wipe) return false
+    var spot = wipeSafeSpot()
+    var w = {
+      startTick: TICK, blastTick: TICK + VB_WIPE_DUR_TICKS, durMs: VB_WIPE_DUR_MS, blastMs: VB_WIPE_BLAST_MS,
+      dx: spot.dx, dz: spot.dz, half: VB_WIPE_SAFE_HALF, arenaHalf: VB_WIPE_HALF,
+      hit: false, blastSent: false, lastMsgTick: -999
+    }
+    FIGHT.wipe = w
+    VB_WIPE_STAT.casts++
+    VB_WIPE_STAT.lastSafe = { dx: spot.dx, dz: spot.dz }
+    var sx = AX + w.dx, sz = AZ + w.dz
+    fxArena(server, {
+      act: 'wipe_start', x: AX, y: FX_FLOOR_Y, z: AZ, half: VB_WIPE_HALF,
+      safeX: sx, safeY: FX_FLOOR_Y, safeZ: sz, safeHalf: w.half,
+      dx: w.dx, dz: w.dz, durMs: VB_WIPE_DUR_MS, blastMs: VB_WIPE_BLAST_MS
+    }, 4)
+    sendShake(server, 0.62, 420)
+    playSoundAt(server, 'minecraft:block.beacon.activate', 0.85, 0.72, AX, AY + 4, AZ)
+    safe('wipe_start_log', function () {
+      console.info(TAG + ' 「공허의 개화」 시전 시작 — 6초(120틱) · 에메랄드 성소 (' + sx + ',' + sz + ') 6×6(반폭 ' + w.half + ') · 시전 중 보스 무적')
+    })
+    return true
+  }
+  function resolveVoidBloom(server) {
+    if (!server || !FIGHT || !FIGHT.wipe) return false
+    var w = FIGHT.wipe
+    if (w.blastSent) return false
+    w.blastSent = true
+    w.hit = true
+    VB_WIPE_STAT.blasts++
+    var sx = AX + w.dx, sz = AZ + w.dz
+    fxArena(server, {
+      act: 'wipe_blast', x: AX, y: FX_FLOOR_Y, z: AZ, half: VB_WIPE_HALF,
+      safeX: sx, safeY: FX_FLOOR_Y, safeZ: sz, safeHalf: w.half,
+      dx: w.dx, dz: w.dz, durMs: VB_WIPE_BLAST_MS
+    }, 4)
+    sendShake(server, 1.4, 900)
+    playSoundAt(server, 'minecraft:entity.warden.sonic_boom', 1.0, 0.9, AX, AY + 4, AZ)
+    var list = arenaPlayers(server, 2)
+    var kills = 0, saved = 0
+    for (var i = 0; i < list.length; i++) {
+      var p = list[i]
+      if (!p || !alive(p) || isCreative(p)) continue
+      if (inWipeSafe(p, w)) {
+        saved++
+        actionBar(p, '§a[성소] §f공허의 개화를 막아냈습니다!')
+        continue
+      }
+      kills++
+      damagePlayer(p, 100000, FIGHT ? FIGHT.boss : null)
+      tell(p, '§c[공허의 개화] 성소 밖에서 공허의 개화에 휩쓸렸습니다.')
+    }
+    VB_WIPE_STAT.kills += kills
+    VB_WIPE_STAT.saved += saved
+    FIGHT.wipe = null   // 폭발 판정 직후 무적 해제
+    safe('wipe_blast_log', function () {
+      console.info(TAG + ' 「공허의 개화」 폭발 — 성소 생존 ' + saved + '명 · 즉사 ' + kills + '명 · 보스 무적 해제')
+    })
+    return true
+  }
+  // 전투 종료/승리/타임아웃/이탈 — 예고·성소 연출 중단(wipe_end) + 무적 해제
+  function clearVoidBloom(server, reason) {
+    if (!FIGHT || !FIGHT.wipe) return false
+    FIGHT.wipe = null
+    VB_WIPE_STAT.cleared++
+    VB_WIPE_STAT.lastReason = String(reason || '')
+    var srv = server || FIGHT.server
+    if (srv) fxArena(srv, { act: 'wipe_end', reason: String(reason || '') }, 4)
+    return true
+  }
+
+  // ══════════════════════════════════════════════════════════════
   //  페이즈 · 회복 차단(유지)
   // ══════════════════════════════════════════════════════════════
   function enterPhase2(server) {
@@ -1913,7 +2079,9 @@
     fxVbCircle(server, AX, AZ, 6.5, 700, 0)
     fxVbImpact(server, AX, AZ, 7.5, 0, 700)
     playSoundAt(server, 'minecraft:entity.wither.spawn', 0.8, 1.55, AX, AY + 4, AZ)
-    safe('phase2_log', function () { console.info(TAG + ' 2페이즈 진입 — 원본 패턴 강화 구간') })
+    // 2페이즈 진입과 동시에 「공허의 개화」 1회 시전 (6초 · 120틱 · 시전 중 보스 무적)
+    startVoidBloom(server)
+    safe('phase2_log', function () { console.info(TAG + ' 2페이즈 진입 — 원본 패턴 강화 구간 · 「공허의 개화」 시전 시작') })
   }
   function checkMilestones(server, ratio) {
     if (!FIGHT) return
@@ -2357,6 +2525,7 @@
     var keys = []
     for (i = 0; i < winners.length; i++) keys.push(uuidStr(winners[i]) || nameOf(winners[i]))
     if (keys.length > 0) RETURN_QUEUE.push({ atTick: TICK + 80, keys: keys })
+    clearVoidBloom(server, 'victory')
     FIGHT = null
     syncExitPortalVisual(server, false)
     COOLDOWN_UNTIL = TICK + B.cooldownTicks
@@ -2366,6 +2535,7 @@
   function endFight(server, reason) {
     var f = FIGHT
     if (!f) return
+    clearVoidBloom(server, reason)
     FIGHT = null
     var level = server ? server.getLevel(DIM) : null
     if (level) {
@@ -2436,6 +2606,13 @@
     var ratio = hpMax > 0 ? hp / hpMax : 0
     checkMilestones(server, ratio)
     if (!FIGHT) return
+    // 「공허의 개화」 — 120틱(6초)째 폭발 판정 + 보스 무적 해제
+    if (FIGHT.wipe && !FIGHT.wipe.blastSent) {
+      if (TICK - FIGHT.wipe.startTick >= VB_WIPE_DUR_TICKS) {
+        resolveVoidBloom(server)
+        if (!FIGHT) return
+      }
+    }
     if (TICK % 2 === 0) scanHealBlocks(server, boss)
     syncOriginalAttack(server, boss)
   }
@@ -2508,9 +2685,17 @@
       out.push('§f전투 중 §7— ' + B.name + ' Lv.' + B.level + ' · ' + (FIGHT.phase === 2 ? '§c2페이즈' : '§d1페이즈') + ' §f[' + FIGHT.diffName + '] HP ' + Math.ceil(hp) + '/' + FIGHT.hpMax + ' §7· ATK ' + FIGHT.atk + ' · 경과 ' + sec + '초 / 남은 ' + S.fmtTime(leftSec))
       out.push('§7파티 ' + FIGHT.partySize + '명 — HP ×' + FIGHT.hpMult + ' · ATK ×' + FIGHT.atkMult + ' · 참가자 ' + (FIGHT.participantNames ? FIGHT.participantNames.join(', ') : ''))
       out.push('§7원본 공격 hitbox ' + hb + ' · 마지막 상태 ' + (FIGHT.lastAttackState === undefined ? '-' : FIGHT.lastAttackState) + ' (' + (FIGHT.lastAttackAt === undefined ? '-' : (TICK - FIGHT.lastAttackAt) + '틱 전') + ')')
+      if (FIGHT.wipe) {
+        var w = FIGHT.wipe
+        var wLeft = Math.max(0, Math.ceil((w.startTick + VB_WIPE_DUR_TICKS - TICK) / 20))
+        out.push('§d공허의 개화 §7— 시전 중 · 남은 ' + wLeft + '초 · 성소 (' + (AX + w.dx) + ',' + (AZ + w.dz) + ') 6×6(반폭 ' + w.half + ') · 보스 무적 ' + (isBossInvincible(FIGHT.boss) ? '§cON' : '§aOFF'))
+      } else {
+        out.push('§7공허의 개화 — 대기 (시전 누적 ' + VB_WIPE_STAT.casts + ' · 폭발 ' + VB_WIPE_STAT.blasts + ' · 생존 ' + VB_WIPE_STAT.saved + ' · 즉사 ' + VB_WIPE_STAT.kills + ' · 무적 차단 ' + VB_WIPE_STAT.blockedHits + ')')
+      }
       out.push('§7퇴장 포탈: ' + (exitPortalLocked() ? '§c잠김' : '§a열림'))
     } else {
       out.push('§7전투 없음' + (TICK < COOLDOWN_UNTIL ? ' · 재정비 ' + Math.max(1, Math.ceil((COOLDOWN_UNTIL - TICK) / 20)) + '초 남음' : ' · 입장 가능'))
+      out.push('§7공허의 개화 — 대기 (시전 누적 ' + VB_WIPE_STAT.casts + ' · 폭발 ' + VB_WIPE_STAT.blasts + ' · 생존 ' + VB_WIPE_STAT.saved + ' · 즉사 ' + VB_WIPE_STAT.kills + ' · 무적 차단 ' + VB_WIPE_STAT.blockedHits + ')')
     }
     return out.join('\n')
   }
@@ -2588,6 +2773,80 @@
       if (block) event.setCanceled(true)
     })
   } catch (eRegHeal) { console.error(TAG + ' LivingHealEvent 등록 실패: ' + eRegHeal) }
+
+  // ── 「공허의 개화」 시전 중(6초 · 120틱) 보스 완전 무적 ────────────────────────
+  //   NeoForge 1.21.1 실제 이벤트: LivingIncomingDamageEvent(취소) · LivingDamageEvent$Pre(setNewDamage(0)) ·
+  //   MobEffectEvent$Applicable(Result.DO_NOT_APPLY) · LivingKnockBackEvent(취소). 피해 시도가 들어올 때만 20틱 쿨다운 안내.
+  try {
+    NativeEvents.onEvent('net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent', function (event) {
+      var block = false
+      try {
+        var ent = null
+        try { ent = event.getEntity() } catch (e0) { ent = event.entity }
+        if (!ent || !isBossInvincible(ent)) return
+        block = true
+        try { if (typeof event.setAmount === 'function') event.setAmount(0) } catch (e1) {}
+        var attacker = null
+        try {
+          var src = event.getSource()
+          if (src) { var ae = src.getEntity(); if (ae && isPlayerLike(ae)) attacker = ae }
+        } catch (e2) {}
+        notifyWipeInvincible(ent, attacker)
+      } catch (e3) { warnOnce('wipe_invincible_incoming', e3) }
+      if (block) { try { event.setCanceled(true) } catch (e4) {} }
+    })
+  } catch (eRegVb1) { console.error(TAG + ' LivingIncomingDamageEvent 등록 실패: ' + eRegVb1) }
+
+  try {
+    NativeEvents.onEvent('net.neoforged.neoforge.event.entity.living.LivingDamageEvent$Pre', function (event) {
+      try {
+        var ent = null
+        try { ent = event.getEntity() } catch (e0) { ent = event.entity }
+        if (!ent || !isBossInvincible(ent)) return
+        try { if (typeof event.setNewDamage === 'function') event.setNewDamage(0) } catch (e1) {}
+        try { if (typeof event.setAmount === 'function') event.setAmount(0) } catch (e2) {}
+        try { if (typeof event.setCanceled === 'function') event.setCanceled(true) } catch (e3) {}
+      } catch (e4) { warnOnce('wipe_invincible_damage', e4) }
+    })
+  } catch (eRegVb2) { console.error(TAG + ' LivingDamageEvent$Pre 등록 실패: ' + eRegVb2) }
+
+  try {
+    NativeEvents.onEvent('net.neoforged.neoforge.event.entity.living.MobEffectEvent$Applicable', function (event) {
+      var block = false
+      try {
+        var ent = null
+        try { ent = event.getEntity() } catch (e0) { ent = event.entity }
+        if (!ent || !isBossInvincible(ent)) return
+        block = true
+        try {
+          var resCls = loadClass('net.neoforged.neoforge.event.entity.living.MobEffectEvent$Applicable$Result')
+          if (resCls && typeof event.setResult === 'function') event.setResult(resCls.DO_NOT_APPLY)
+        } catch (e1) {}
+        try { if (typeof event.setCanceled === 'function') event.setCanceled(true) } catch (e2) {}
+        var srcP = null
+        try { var es = event.getEffectSource(); if (es && isPlayerLike(es)) srcP = es } catch (e3) {}
+        notifyWipeInvincible(ent, srcP)
+      } catch (e4) { warnOnce('wipe_invincible_effect', e4) }
+      if (block) { try { if (typeof event.setCanceled === 'function') event.setCanceled(true) } catch (e5) {} }
+    })
+  } catch (eRegVb3) { console.error(TAG + ' MobEffectEvent$Applicable 등록 실패: ' + eRegVb3) }
+
+  try {
+    NativeEvents.onEvent('net.neoforged.neoforge.event.entity.living.LivingKnockBackEvent', function (event) {
+      var block = false
+      try {
+        var ent = null
+        try { ent = event.getEntity() } catch (e0) { ent = event.entity }
+        if (!ent || !isBossInvincible(ent)) return
+        block = true
+        try { if (typeof event.setStrength === 'function') event.setStrength(0) } catch (e1) {}
+        try { if (typeof event.setRatioX === 'function') event.setRatioX(0) } catch (e2) {}
+        try { if (typeof event.setRatioZ === 'function') event.setRatioZ(0) } catch (e3) {}
+        notifyWipeInvincible(ent, null)
+      } catch (e4) { warnOnce('wipe_invincible_kb', e4) }
+      if (block) { try { event.setCanceled(true) } catch (e5) {} }
+    })
+  } catch (eRegVb4) { console.error(TAG + ' LivingKnockBackEvent 등록 실패: ' + eRegVb4) }
 
   // ── 보스 사망 · 플레이어 사망(전멸 카운트) ────────────────────
   try {
@@ -2775,7 +3034,23 @@
     portalLock: function () { return PORTAL_LOCK },
     myLevelOf: myLevelOf,
     readHitbox: function (boss) { return readHitbox(boss) },
-    BOSSBAR_ID: BOSSBAR_ID
+    BOSSBAR_ID: BOSSBAR_ID,
+    // 「공허의 개화」 QA·상태 다리
+    wipeActive: wipeActive,
+    wipeConfig: function () {
+      return {
+        arenaHalf: VB_WIPE_HALF, safeHalf: VB_WIPE_SAFE_HALF, durTicks: VB_WIPE_DUR_TICKS, durMs: VB_WIPE_DUR_MS,
+        blastMs: VB_WIPE_BLAST_MS, safeRMin: VB_WIPE_SAFE_R_MIN, safeRMax: VB_WIPE_SAFE_R_MAX, wallMargin: VB_WIPE_WALL_MARGIN,
+        msg: VB_WIPE_MSG
+      }
+    },
+    wipeStat: function () { return VB_WIPE_STAT },
+    wipeSafeSpot: wipeSafeSpot,
+    inWipeSafe: inWipeSafe,
+    startVoidBloom: startVoidBloom,
+    resolveVoidBloom: resolveVoidBloom,
+    clearVoidBloom: clearVoidBloom,
+    isBossInvincible: isBossInvincible
   }
   // P.padTicks 은 제거 — enterTicks 는 S.PAD.enterTicks 를 직접 읽는다.
   try { S.srv = API } catch (eApi) { warnOnce('api', eApi) }

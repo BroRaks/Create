@@ -63,6 +63,11 @@ public final class RaksFx {
     public static final int SHAPE_VB_SPORE = 20;    // 포자탄 15×15 독성 균사 격자 장판 (SP-B · 1,500ms · 반폭 7.5)
     public static final int IMPACT_VB_SPORE = 21;   // 포자탄 착탄 — SP-B 독 폭발 (520ms · 요철 사각 파면·물결 링·사각 블록 파편 26·독 방울)
     public static final int SHAPE_VB_TRAIL = 22;    // 꽃잎 칼날 관통 궤적 — BL-B 크리스탈 블레이드 잔상 (220ms)
+    // ── 2026-12-30 공허의 꽃 2페 즉사기 「공허의 개화」 WP-A 사각 격자 리비전 ──
+    //   판정 경계 = 아레나 전투 반경 r=32 원(빠져나갈 수 없는 배리어 안) · 안전 성소 = 정확히 6×6블록(반폭 3.0).
+    public static final int SHAPE_VB_WIPE = 23;     // 아레나 전체(66×66·r=32 클립) 사각 격자 예고 — 중심→바깥 사각 확장 6,000ms
+    public static final int SHAPE_VB_SAFE = 24;     // 에메랄드 성소 6×6 사각 — 바닥 룬 + 4모서리 크리스탈 오벨리스크 + 사각 보호벽
+    public static final int IMPACT_VB_WIPE = 25;    // 공허의 개화 폭발 — 성소 바깥 4분할 쿼드 마스킹(스텐실 없음) · 900ms
     public static final int SLAM_SPORE = 0;         // 균사체 포자 군주 — 독빛 청록/진홍 보라 대검 궤적
     public static final int SLAM_DRAGON = 1;        // 삼두 흑요석 드래곤 — 딥 퍼플/청백 양 날개 궤적
 
@@ -120,6 +125,9 @@ public final class RaksFx {
         // 연속 포격 전용 — key: 조준 타일 추적 갱신용 키 · locked: 착탄 0.7초 전 위치 고정 표시
         public volatile String key = "";
         public volatile boolean locked = false;
+        // 「공허의 개화」 폭발(IMPACT_VB_WIPE) 전용 — 아레나 중심 기준 성소(6×6) 오프셋(블록)과 반폭(3.0).
+        //   스텐실 없이 성소 사각형 '바깥'만 남는 사각 쿼드 조각으로 그리기 위한 마스킹 값.
+        public double safeDx = 0.0, safeDz = 0.0, safeHalf = 0.0;
 
         Fx(int shape, String dim, double x, double y, double z, double r, double inner, double w,
            double halfRad, double dirRad, long startNanos, long durNanos, int color) {
@@ -471,6 +479,61 @@ public final class RaksFx {
         double hw = clampD(halfWidth, 0.4, 12.0, 1.5);
         double hl = clampD(length, 1.0, 40.0, 8.0);
         addVb(SHAPE_VB_TRAIL, x, y, z, hw, hl, 0.0, dirRad, clampD(durMs, 60.0, 2000.0, 220.0), delayMs);
+    }
+
+    // ── 2026-12-30 공허의 꽃 2페 즉사기 「공허의 개화」 WP-A 사각 격자 리비전 ────────────────────────
+    private static Fx addVbWipe(int shape, double x, double y, double z, double r, double durMs, double delayMs,
+                                double safeDx, double safeDz, double safeHalf) {
+        long now = System.nanoTime();
+        long delay = (long) (clampD(delayMs, 0.0, 10000.0, 0.0) * 1_000_000.0);
+        long dur = (long) (clampD(durMs, 120.0, 15000.0, 6000.0) * 1_000_000.0);
+        Fx f = new Fx(shape, currentDim, x, y, z, r, 0.0, 0.0, 0.0, 0.0, now + delay, dur, 0xFFFFFF,
+                0, 0, 0, 1, 0, 0xFFFFFF, 0, 0.0);
+        f.safeDx = safeDx; f.safeDz = safeDz; f.safeHalf = safeHalf;
+        EFFECTS.add(f);
+        trimEffects();
+        return f;
+    }
+
+    /**
+     * 공허의 개화 — 아레나 전체 사각 격자 예고 (중심→바깥 사각 확장 · 6,000ms).
+     *  half = 반폭(블록 · 33.0 = 66×66 캔버스 — 판정 반경 r=32 원은 텍스처가 정확히 잘라 그린다).
+     *  중심은 블록 격자에 스냅 → 격자선이 실제 블록 경계와 1:1로 겹친다.
+     */
+    public static void vbWipe(double x, double y, double z, double half, double durMs, double delayMs) {
+        double hs = clampD(half, 8.0, 48.0, 33.0);
+        double gx = Math.round(x - hs) + hs;
+        double gz = Math.round(z - hs) + hs;
+        addVbWipe(SHAPE_VB_WIPE, gx, y, gz, hs, clampD(durMs, 120.0, 15000.0, 6000.0), delayMs, 0.0, 0.0, 0.0);
+    }
+
+    /**
+     * 에메랄드 성소 — 정확히 6×6블록(반폭 3.0) 사각 안전 타일.
+     *  바닥 룬(vb_safe) + 판정 경계 그 자리의 4모서리 크리스탈 오벨리스크 + 4면 사각 반투명 보호벽(vb_safe_wall).
+     *  중심은 정수 블록 좌표(판정 |p.x-safeX|<=half && |p.z-safeZ|<=half 와 1:1) — 서버가 보낸 성소 중심 그대로.
+     */
+    public static void vbSafe(double x, double y, double z, double half, double durMs, double delayMs) {
+        double hs = clampD(half, 1.0, 8.0, 3.0);
+        addVbWipe(SHAPE_VB_SAFE, x, y, z, hs, clampD(durMs, 120.0, 15000.0, 6900.0), delayMs, 0.0, 0.0, 0.0);
+    }
+
+    /**
+     * 공허의 개화 폭발 — 아레나 전체(반폭 33.0) 중 성소(safeDx·safeDz = 아레나 중심 기준 블록 오프셋 · safeHalf = 3.0)
+     *  '바깥'만 스텐실 없이 사각 쿼드 조각으로 그린다. 안쪽(성소 6×6)은 전혀 그리지 않는다. 900ms.
+     */
+    public static void vbWipeBlast(double x, double y, double z, double half,
+                                   double safeDx, double safeDz, double safeHalf,
+                                   double durMs, double delayMs) {
+        double hs = clampD(half, 8.0, 48.0, 33.0);
+        double gx = Math.round(x - hs) + hs;
+        double gz = Math.round(z - hs) + hs;
+        addVbWipe(IMPACT_VB_WIPE, gx, y, gz, hs, clampD(durMs, 150.0, 3000.0, 900.0), delayMs,
+                safeDx + (gx - x), safeDz + (gz - z), clampD(safeHalf, 1.0, 8.0, 3.0));
+    }
+
+    /** 공허의 개화 연출(예고·성소·폭발)을 즉시 제거 — 전투가 일찍 끝났을 때 클라 wipe_end 가 호출. */
+    public static void clearVbWipe() {
+        EFFECTS.removeIf(f -> f.shape == SHAPE_VB_WIPE || f.shape == SHAPE_VB_SAFE || f.shape == IMPACT_VB_WIPE);
     }
 
     /** 키잉 효과 즉시 제거 (중도 취소·정리용). */
