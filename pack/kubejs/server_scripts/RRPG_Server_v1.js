@@ -2249,6 +2249,16 @@ function rrpgBuildWaitingPlatform(level, job) {
   rrpgPlaceId(level, vx, y + 1, vz, 'minecraft:lantern')
 }
 
+// 대기 발판 철거 — 재생성이 끝나고 플레이어를 옮긴 뒤 공중에 발판을 남기지 않는다
+function rrpgClearWaitingPlatform(level, job) {
+  if (!job || typeof job.waitX !== 'number' || typeof job.waitZ !== 'number') return
+  var vx = job.waitX, vz = job.waitZ, y = (typeof job.waitY === 'number') ? job.waitY : 120
+  for (var dx = -3; dx <= 3; dx++) {
+    for (var dz = -3; dz <= 3; dz++) rrpgPlaceId(level, vx + dx, y, vz + dz, 'minecraft:air')
+  }
+  rrpgPlaceId(level, vx, y + 1, vz, 'minecraft:air')
+}
+
 function rrpgGetPlayers(server) {
   var list = []
   if (!server) return list
@@ -4338,7 +4348,10 @@ function rrpgJobFinish(job) {
   } else {
     console.error('[RRPG] ' + (job.safeOnly ? '안전구역 생성 확인 실패' : '1섬(본섬 ±640) 생성 확인 실패 — 안전구역 섬 미포함') + ' — 검증=' + ok + ' · 배치 오류 ' + RRPG_BUILD_ERRORS + ' · 다음 요청 때 다시 시도')
   }
-  if (job.waiting) rrpgMoveWaitPlayersToVillage(job)
+  if (job.waiting) {
+    rrpgMoveWaitPlayersToVillage(job)
+    try { rrpgClearWaitingPlatform(job.level, job) } catch (eWP) {}
+  }
   if (good) rrpgJobTickProgress(job)
   job.stage = 'done'
   RRPG_JOB = null
