@@ -1366,6 +1366,54 @@ global.RRPGWorld = (function () {
 
   expand()
 
+  // ── 전역 섬 빌드 순차 잠금 (2026-12-29 · 서버 60초 워치독 수정) ──────────────
+  //   구섬정리 · 1섬(안전구역 포함) · 2섬 · 3섬 생성/clear/재건축은 절대 동시에 2개 이상 돌지 않는다.
+  //   · owner 가 비어 있을 때만 acquire(owner,label) 성공 · 끝나면(완료/오류/취소) release(owner,result)
+  //   · release 뒤 COOLDOWN(3초) 동안 새 작업 시작 거절 — 연쇄 시작으로 틱이 겹치지 않게
+  //   · paused 플래그는 server.persistentData 'rrpg_build_paused' 에 저장(재시작 후에도 유지, 기본 0)
+  var buildLock = {
+    PAUSE_KEY: 'rrpg_build_paused',
+    COOLDOWN_MS: 3000,
+    owner: '',
+    label: '',
+    startedAt: 0,
+    endedAt: 0,
+    lastOwner: '',
+    lastResult: '',
+    busy: function () { return !!this.owner },
+    isPaused: function (server) {
+      try {
+        if (server && server.persistentData) return String(server.persistentData.getString(this.PAUSE_KEY) || '') === '1'
+      } catch (e0) {}
+      return false
+    },
+    setPaused: function (server, flag) {
+      try { if (server && server.persistentData) server.persistentData.putString(this.PAUSE_KEY, flag ? '1' : '0') } catch (e1) {}
+    },
+    cooldownLeft: function (ms) {
+      if (!this.endedAt) return 0
+      var left = (this.endedAt + (ms === undefined ? this.COOLDOWN_MS : Number(ms))) - Date.now()
+      return left > 0 ? left : 0
+    },
+    acquire: function (owner, label) {
+      if (this.owner) return false
+      this.owner = String(owner || '')
+      this.label = String(label || owner || '')
+      this.startedAt = Date.now()
+      return true
+    },
+    release: function (owner, result) {
+      if (!this.owner) return
+      if (owner && this.owner !== owner) return
+      this.lastOwner = this.owner
+      this.lastResult = String(result || 'done')
+      this.owner = ''
+      this.label = ''
+      this.endedAt = Date.now()
+    }
+  }
+  try { global.RRPG_BUILD_LOCK = buildLock } catch (eLock0) {}
+
   // ── 서버 · 클라 다리 그릇 ───────────────────────────────────
   var srv = {}   // RRPG_Continent_Server_v1.js · RRPG_Portal_Server_v1.js · RRPG_Server_v1.js 가 채움
   var cli = {}   // RRPG_Map_Client_v1.js 가 채움
@@ -1415,6 +1463,7 @@ global.RRPGWorld = (function () {
     parseUnlocked: parseUnlocked, unlockedCsv: unlockedCsv, unlockedList: unlockedList,
     parseVisited: parseVisited, visitedCsv: visitedCsv,
     builtFlagKey: builtFlagKey,
+    buildLock: buildLock,
     srv: srv, cli: cli
   }
 })()

@@ -3171,12 +3171,13 @@
         try { ent = event.entity } catch (e0) {}
         if (ent == null) { try { ent = event.getEntity() } catch (e1) {} }
         if (!ent) return
+        // 초고속 가드: Mob 이 아니면(플레이어·낙하 블록·아이템·경험치 구슬) 즉시 종료
+        if (!isMobEntity(ent)) return
         var lv = null
         try { lv = event.level } catch (e2) {}
         if (!lv) { try { lv = ent.level } catch (e3) {} }
         if (levelDimId(lv) !== DIM) return
         if (isPlayerLike(ent)) return
-        if (!isMobEntity(ent)) return
         if (isBossProtected(ent)) return
         var ex = Number(ent.x), ey = Number(ent.y), ez = Number(ent.z)
         if (!inAnyArenaClear(ex, ez, 6)) return

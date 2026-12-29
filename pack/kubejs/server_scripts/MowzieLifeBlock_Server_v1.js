@@ -93,12 +93,57 @@
     }
     return raw || ''
   }
+  // ── 성능: 엔티티 타입 문자열 'ns:path' 파싱 — 정규식 제거 · 결과 캐시 ──
+  //   2026-12-29 서버 60초 워치독 수정: falling_block 대량 스폰 때 EntityEvents.spawned 마다
+  //   Rhino 정규식(match)이 돌면서 틱이 멈췄다. 문자열 인덱스 스캔 + 캐시로 대체한다.
+  var TYPE_ID_CACHE = {}
+  function parseTypeLower(raw) {
+    if (!raw) return ''
+    var key = String(raw)
+    var hit = TYPE_ID_CACHE[key]
+    if (hit !== undefined) return hit
+    var s = key
+    var n = s.length
+    var out = ''
+    var colon = s.indexOf(':')
+    while (colon >= 0) {
+      var ls = colon
+      while (ls > 0) {
+        var lc = s.charCodeAt(ls - 1)
+        if ((lc >= 97 && lc <= 122) || (lc >= 65 && lc <= 90) || (lc >= 48 && lc <= 57) || lc === 95 || lc === 46 || lc === 45) ls--
+        else break
+      }
+      var re = colon + 1
+      while (re < n) {
+        var rc = s.charCodeAt(re)
+        if ((rc >= 97 && rc <= 122) || (rc >= 65 && rc <= 90) || (rc >= 48 && rc <= 57) || rc === 95 || rc === 47 || rc === 46 || rc === 45) re++
+        else break
+      }
+      if (ls < colon && re > colon + 1) {
+        out = (s.substring(ls, colon) + ':' + s.substring(colon + 1, re)).toLowerCase()
+        break
+      }
+      colon = s.indexOf(':', colon + 1)
+    }
+    if (n <= 96) TYPE_ID_CACHE[key] = out
+    return out
+  }
+  function hasNsToken(low, ns) {
+    var i = low.indexOf(ns)
+    while (i >= 0) {
+      if (i === 0) return true
+      var c = low.charCodeAt(i - 1)
+      if (!((c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c === 95 || c === 46 || c === 58 || c === 47)) return true
+      i = low.indexOf(ns, i + 1)
+    }
+    return false
+  }
 
   function namespaceOf(raw) {
-    var s = String(raw == null ? '' : raw)
-    var m = s.match(/([a-z0-9_.-]+):([a-z0-9_\/.-]+)/i)
-    if (m) return m[1].toLowerCase()
-    return ''
+    // 정규식 제거 — parseTypeLower 캐시 사용
+    var id = parseTypeLower(raw == null ? '' : String(raw))
+    if (!id) return ''
+    return id.substring(0, id.indexOf(':'))
   }
 
   function isBlockedEntity(ent) {
@@ -225,6 +270,10 @@
         if (!lv) { try { lv = ent.level } catch (e3) {} }
         var dim = levelDimId(lv)
         if (!isLifeDim(dim)) return
+        // 초고속 가드: 바닐라(minecraft:) 개체는 어떤 차단 namespace 에도 속하지 않는다 (낙하 블록·아이템·경험치 구슬 등 즉시 종료)
+        var fastId = ''
+        try { var ft0 = ent.type; if (ft0 != null) fastId = parseTypeLower(String(ft0)) } catch (eFast0) {}
+        if (fastId.indexOf('minecraft:') === 0) return
         if (isPlayerLike(ent)) return
         if (!isBlockedEntity(ent)) return
         if (hasAllowedTag(ent)) { STATS.tagAllowed++; return }

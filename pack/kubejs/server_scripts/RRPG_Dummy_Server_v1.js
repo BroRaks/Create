@@ -755,7 +755,12 @@
         var ent = null
         try { ent = event.getEntity() } catch (e0) {}
         if (!ent) { try { ent = event.entity } catch (e1) {} }
-        if (ent && hasTag(ent, DUMMY_TAG) && !hasTag(ent, 'rrpg_dummy_label')) buffDummy(ent)
+        if (!ent) return
+        // 초고속 가드: 낙하 블록·경험치 구슬·아이템·화살은 허수아비 태그 검사 전 즉시 종료
+        var rawT = ''
+        try { var tt = ent.type; if (tt != null) rawT = String(tt) } catch (eT0) {}
+        if (rawT.indexOf('falling_block') >= 0 || rawT.indexOf('experience_orb') >= 0 || rawT.indexOf('minecraft:item') >= 0 || rawT.indexOf('arrow') >= 0) return
+        if (hasTag(ent, DUMMY_TAG) && !hasTag(ent, 'rrpg_dummy_label')) buffDummy(ent)
       })
     })
   } catch (eReg1) { console.error(TAG + ' EntityEvents.spawned 등록 실패: ' + eReg1) }

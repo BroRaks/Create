@@ -849,6 +849,8 @@
   // 몹에게 구역 레벨을 붙인다 (이미 있으면 이름·스케일만 다시 맞춘다)
   function assignMobLevel(ent) {
     if (!ent) return 0
+    // 초고속 가드: Mob 이 아니면(낙하 블록·아이템·경험치 구슬·투사체) 즉시 종료 — 차원 조회보다 먼저
+    if (!isMob(ent)) return 0
     if (entityDimId(ent) !== DIM) return 0
     if (!isLevelTarget(ent)) {
       // 길들여진 포자쟁이 등 — 붙어 있던 레벨을 떼어 펫 이름표로 돌린다

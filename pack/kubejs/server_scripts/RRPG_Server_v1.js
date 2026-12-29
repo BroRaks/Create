@@ -231,8 +231,9 @@ var RRPG_TREE_RETRO = null
 //   · 1틱 목표 50ms 중 40ms를 생성에 쓰므로 생성 중에는 TPS가 떨어질 수 있다(워치독 60초와는 무관).
 //   · fill 명령 1회 한도 32,768블록(rrpgFullClearCmds)·forceload 238청크(≤256) 한도는 그대로 지킨다.
 //   · 모래·자갈 복구 스캔(rrpgRepairTick)도 같은 예산을 공유해 함께 2배속이 된다.
-var RRPG_TICK_BUDGET_MS = 40
-var RRPG_MAX_OPS_PER_TICK = 6400
+// 2026-12-29 형락님 "섬생성틱 30ms로" — 기존 40ms/6400 → 30ms/4800 (약 25% 완화 · TPS 여유)
+var RRPG_TICK_BUDGET_MS = 30
+var RRPG_MAX_OPS_PER_TICK = 4800
 
 function rrpgWarnOnce(key, err) {
   if (RRPG_WARNED[key]) return
@@ -2269,10 +2270,17 @@ function rrpgNotifyRrpgPlayers(server, text) {
   }
 }
 
-function rrpgStartBuild(server, force) {
+function rrpgStartBuild(server, force, safeMode) {
   if (!server) return false
   if (!RRPG_W) { console.error('[RRPG] 공용 설정(RRPG_World_Shared_v1.js) 없이는 시작 섬을 만들 수 없어요.'); return false }
   if (RRPG_JOB) return false
+  var RRPG_LK = RRPG_W.buildLock || null
+  if (RRPG_LK) {
+    // 전역 순차 잠금 — 다른 섬 작업(구섬정리·2·3섬)이 실행 중이거나 끝난 직후 쿨다운이면 거절 (동시 실행 0%)
+    if (RRPG_LK.busy()) return false
+    if (RRPG_LK.cooldownLeft() > 0) return false
+    if (RRPG_LK.isPaused(server)) return false
+  }
   RRPG_REPAIR = null // 재생성이 시작되면 복구 스캔은 중단한다 (새 섬은 지지층이 보장됨)
   RRPG_DECOR = null // 재생성이 시작되면 장식 보강도 중단한다 (새 섬은 새 밀도로 지어짐)
   RRPG_TREE_RETRO = null // 재생성이 시작되면 거목 개조도 중단한다 (새 섬은 처음부터 거목)
@@ -2300,11 +2308,13 @@ function rrpgStartBuild(server, force) {
   var legacy9 = v9 && !cur && !v12 && !v11 && !v10
   var legacy8 = v8 && !cur && !v12 && !v11 && !v10 && !v9
   var legacyNew = legacy12 || legacy11 || legacy10 || legacy9 || legacy8
-  var legacy5 = v5 && !cur && !legacyNew && !v4 && !v3
-  var legacy4 = v4 && !cur && !legacyNew && !v3
-  var fullClear = (!!force && cur) || legacyNew
-  var safeOnly = false
+  var safeOnly = !!safeMode
+  var legacy5 = !safeOnly && v5 && !cur && !legacyNew && !v4 && !v3
+  var legacy4 = !safeOnly && v4 && !cur && !legacyNew && !v3
+  var fullClear = !safeOnly && ((!!force && cur) || legacyNew)
   var earlyClear = fullClear || legacy5 || legacy4
+  if (RRPG_LK && !RRPG_LK.acquire(safeOnly ? 'safe' : 'island1', safeOnly ? '안전구역 재생성' : '1섬(시작의 섬)')) return false
+  if (fullClear) { try { server.persistentData.putString(RRPG_BUILT_KEY, '0') } catch (eCl0) {} }
   RRPG_BUILD_ERRORS = 0
   RRPG_PLACED_COUNT = 0
   RRPG_CMD_COUNT = 0
@@ -2325,7 +2335,7 @@ function rrpgStartBuild(server, force) {
     forceloadOn: false
   }
   RRPG_JOB = job
-  var how = legacyNew ? '구버전(v13 이하) 섬 → v14(시작 지점 -497,68,269 · 도로 16노선 재배치 · 포켓 24곳 고른 분산 · 도로 위 건축물 0 — 시작 섬 전체 재생성)' : (fullClear ? '전체 재생성(v14 시작 지점 -497,68,269 · 도로 16노선 재배치 · 포켓 24곳 고른 분산 · 도로 위 건축물 0)' : (legacy5 ? '구버전(v5) 섬 → v14' : (v4 ? '구버전(v4) 섬 → v14' : (v3 ? '구버전(v3) 섬 → v14' : '새 시작 섬 생성(v14 시작 지점 -497,68,269 · 도로 16노선 재배치 · 포켓 24곳 고른 분산 · 도로 위 건축물 0)'))))
+  var how = safeOnly ? '안전구역(모험가 마을)만 재생성' : (legacyNew ? '구버전(v13 이하) 섬 → v14(시작 지점 -497,68,269 · 도로 16노선 재배치 · 포켓 24곳 고른 분산 · 도로 위 건축물 0 — 시작 섬 전체 재생성)' : (fullClear ? '전체 재생성(v14 시작 지점 -497,68,269 · 도로 16노선 재배치 · 포켓 24곳 고른 분산 · 도로 위 건축물 0)' : (legacy5 ? '구버전(v5) 섬 → v14' : (v4 ? '구버전(v4) 섬 → v14' : (v3 ? '구버전(v3) 섬 → v14' : '새 시작 섬 생성(v14 시작 지점 -497,68,269 · 도로 16노선 재배치 · 포켓 24곳 고른 분산 · 도로 위 건축물 0)')))))
   console.info('[RRPG] 시작 섬 생성 작업 시작 — ' + how + ' · 반경 ' + RRPG_RADIUS + ' · 안전구역 섬 ' + RRPG_VILLAGE_X + ',' + RRPG_VILLAGE_Z + ' · 틱당 예산 ' + RRPG_TICK_BUDGET_MS + 'ms/' + RRPG_MAX_OPS_PER_TICK + '블록')
   return true
 }
@@ -2460,6 +2470,10 @@ function rrpgBuildTick(server) {
   } catch (eTick) {
     console.error('[RRPG] 생성 틱 오류 (' + job.stage + '): ' + eTick)
     try { RRPG_JOB = null } catch (e2) {}
+    try {
+      var lkE = (RRPG_W && RRPG_W.buildLock) ? RRPG_W.buildLock : null
+      if (lkE) lkE.release(job.safeOnly ? 'safe' : 'island1', 'error')
+    } catch (eLkE) {}
   }
 }
 
@@ -4272,26 +4286,26 @@ function rrpgJobFinish(job) {
   if (good) rrpgJobTickProgress(job)
   job.stage = 'done'
   RRPG_JOB = null
+  try {
+    var lkF = (RRPG_W && RRPG_W.buildLock) ? RRPG_W.buildLock : null
+    if (lkF) lkF.release(job.safeOnly ? 'safe' : 'island1', good ? 'done' : 'verify_fail')
+  } catch (eLkF) {}
 }
 
 function rrpgEnsureBuilt(server, force) {
   try {
-    if (!force && String(server.persistentData.getString(RRPG_BUILT_KEY) || '') === '1') {
-      return true
-    }
+    if (String(server.persistentData.getString(RRPG_BUILT_KEY) || '') === '1') return true
   } catch (eFlag) {}
-  if (RRPG_JOB) return false
-  rrpgStartBuild(server, !!force)
+  // 2026-12-29 형락님: 자동 생성 OFF — 시작 섬은 OP 수동 명령(/rrpg 1섬 재생성)으로만 시작한다.
   return false
 }
 
-// 대륙·포탈 스크립트에서 부르는 시작 섬 준비 확인 — 완료면 true, 진행 중이면 생성 시작/유지 후 false
+// 대륙·포탈 스크립트에서 부르는 시작 섬 준비 확인 — 완료면 true, 아니면 false (자동 시작 안 함 · 수동 명령 전용)
 function rrpgEnsureStarterReady(server) {
   if (!server) return false
   try {
     if (String(server.persistentData.getString(RRPG_BUILT_KEY) || '') === '1') return true
   } catch (e0) {}
-  if (!RRPG_JOB) rrpgStartBuild(server, false)
   return false
 }
 
@@ -4383,7 +4397,8 @@ function rrpgGoRrpg(ctx) {
       p.tell('§eRRPG 시작 섬을 새로 만드는 중이에요 (진행률 ' + pct + '%). 안전구역 마을 중앙 광장에서 잠시 기다려 주세요.')
       return 1
     }
-    p.tell('§cRRPG 사냥터를 준비하고 있어요. 잠시 뒤 다시 시도해 주세요. (진행률 ' + pct + '%)')
+    if (job) p.tell('§cRRPG 시작 섬을 만드는 중이에요. 잠시 뒤 다시 시도해 주세요. (진행률 ' + pct + '%)')
+    else p.tell('§cRRPG 시작 섬이 아직 생성되지 않았어요. OP 가 §e/rrpg 1섬 재생성 §c을 먼저 실행해야 합니다.')
     return 0
   }
   var inRrpg = isRrpgDimension(p)
@@ -4885,18 +4900,10 @@ function rrpgRegisterNative(className, label, fn) {
 // ══════════════════════════════════════════════════════════════
 ServerEvents.loaded(function (event) {
   try {
+    // 2026-12-29 형락님: 서버 부팅 시 자동 섬 생성·복구·재건축 OFF — 모든 섬은 OP 수동 명령(/rrpg ...)으로만 시작한다.
     var built = String(event.server.persistentData.getString(RRPG_BUILT_KEY) || '') === '1'
-    if (built) {
-      var repaired = String(event.server.persistentData.getString(RRPG_GRAVITY_REPAIR_KEY) || '') === '1'
-      var decorDone = String(event.server.persistentData.getString(RRPG_DECOR_KEY) || '') === '1'
-      var treeDone = String(event.server.persistentData.getString(RRPG_TREE_KEY) || '') === '1'
-      if (!repaired) rrpgStartGravityRepair(event.server)
-      else if (!decorDone) rrpgStartDecorTopUp(event.server)
-      else if (!treeDone) rrpgStartTreeRetrofit(event.server)
-      else console.info('[RRPG] 사냥터 섬 이미 생성됨 (건너뜀)')
-      return
-    }
-    rrpgEnsureBuilt(event.server, false)
+    if (built) console.info('[RRPG] 시작 섬 이미 생성됨 — 자동 생성/복구 안 함 (수동: /rrpg 1섬 재생성 · /rrpg 상태)')
+    else console.info('[RRPG] 시작 섬 미생성 — 자동 생성 안 함 (수동: /rrpg 1섬 재생성)')
   } catch (e) {
     console.error('[RRPG] 초기화 오류: ' + e)
   }
@@ -4907,6 +4914,8 @@ ServerEvents.tick(function (event) {
   try {
     var srv = null
     try { srv = event.server } catch (e0) { srv = null }
+    // 일시정지: 진행률·큐 상태 그대로 두고 틱 부하 0으로 대기
+    try { if (RRPG_W && RRPG_W.buildLock && RRPG_W.buildLock.isPaused(srv)) return } catch (ePz) {}
     if (RRPG_JOB) rrpgBuildTick(srv || RRPG_JOB.server)
     else if (RRPG_REPAIR) rrpgRepairTick(srv || RRPG_REPAIR.server)
     else if (RRPG_DECOR) rrpgDecorTick(srv || RRPG_DECOR.server)
@@ -4916,10 +4925,220 @@ ServerEvents.tick(function (event) {
   }
 })
 
+// ══════════════════════════════════════════════════════════════
+// 11) /rrpg 수동 섬 빌드 명령 (OP 2 · 2026-12-29 형락님)
+//   /rrpg 안전구역 재생성 · 1섬 재생성 · 2섬 재생성 · 3섬 재생성 · 구섬정리
+//   /rrpg 일시정지 · 재개 · 상태 · 취소
+// ══════════════════════════════════════════════════════════════
+function rrpgCmdServerOf(ctx) {
+  var server = null
+  try { server = ctx.source.server } catch (e0) { server = null }
+  return server
+}
+function rrpgCmdReply(ctx, msg) {
+  try { ctx.source.sendSuccess(Text.of(msg), false); return } catch (e0) {}
+  try { var p = ctx.source.player; if (p && typeof p.tell === 'function') p.tell(msg) } catch (e1) {}
+}
+function rrpgBuildLockRef() {
+  try { return (RRPG_W && RRPG_W.buildLock) ? RRPG_W.buildLock : null } catch (e0) { return null }
+}
+function rrpgBuildActiveInfo() {
+  var LK = rrpgBuildLockRef()
+  if (!LK || !LK.busy()) return null
+  var owner = LK.owner
+  var pct = 0, stage = ''
+  try {
+    if (owner === 'cleanup') {
+      var c = RRPG_W.srv && RRPG_W.srv.oldIslandCleanup
+      if (c && typeof c.progress === 'function') { var cp = c.progress(); pct = cp.pct | 0; stage = cp.region || '정리' }
+    } else if (owner === 'island2') {
+      var i2 = RRPG_W.srv && RRPG_W.srv.island2Progress
+      if (typeof i2 === 'function') { var p2 = i2(); pct = p2.pct | 0; stage = p2.stage || '' }
+    } else if (owner === 'island3') {
+      var i3 = RRPG_W.srv && RRPG_W.srv.island3Progress
+      if (typeof i3 === 'function') { var p3 = i3(); pct = p3.pct | 0; stage = p3.stage || '' }
+    } else if (RRPG_JOB) {
+      pct = RRPG_JOB.progress | 0; stage = RRPG_JOB.stage || ''
+    }
+  } catch (e1) {}
+  return { owner: owner, label: LK.label, pct: pct, stage: stage }
+}
+function rrpgCmdStartBuild(ctx, kind) {
+  var server = rrpgCmdServerOf(ctx)
+  if (!server) return 0
+  var LK = rrpgBuildLockRef()
+  if (LK) {
+    if (LK.busy()) {
+      var info = rrpgBuildActiveInfo()
+      var pctT = info ? (' (' + info.pct + '%)') : ''
+      rrpgCmdReply(ctx, '§c현재 ' + (LK.label || LK.owner) + ' 작업이 실행 중입니다' + pctT + '. 완료 또는 §e/rrpg 취소 §c후 실행하세요.')
+      return 0
+    }
+    if (LK.cooldownLeft() > 0) {
+      rrpgCmdReply(ctx, '§e앞선 작업이 막 끝났습니다. ' + Math.ceil(LK.cooldownLeft() / 1000) + '초 뒤에 다시 입력해 주세요.')
+      return 0
+    }
+    if (LK.isPaused(server)) {
+      rrpgCmdReply(ctx, '§e일시정지 상태입니다. 먼저 §f/rrpg 재개 §e를 입력해 주세요.')
+      return 0
+    }
+  }
+  var started = false
+  var failMsg = ''
+  try {
+    if (kind === 'cleanup') {
+      var c = RRPG_W.srv && RRPG_W.srv.oldIslandCleanup
+      if (!c || typeof c.start !== 'function') { failMsg = '구섬정리 기능을 찾지 못했습니다.' }
+      else if (c.isDone(server)) { failMsg = '구 섬 정리는 이미 완료되었습니다.' }
+      else if (!c.needsCleanup(server)) { failMsg = '정리할 옛 좌표 잔존물이 없습니다.' }
+      else started = !!c.start(server, true)
+      if (!started && !failMsg) failMsg = '구섬정리를 시작하지 못했습니다.'
+    } else if (kind === 'safe') {
+      started = rrpgStartBuild(server, false, true)
+      if (!started) failMsg = '안전구역 재생성을 시작하지 못했습니다.'
+    } else if (kind === 'island1') {
+      started = rrpgStartBuild(server, true, false)
+      if (!started) failMsg = '1섬 재생성을 시작하지 못했습니다.'
+    } else if (kind === 'island2') {
+      var i2s = RRPG_W.srv && RRPG_W.srv.island2Start
+      if (typeof i2s !== 'function') failMsg = '2섬 생성기를 찾지 못했습니다.'
+      else started = !!i2s(server, true)
+      if (!started) failMsg = '2섬 재생성을 시작하지 못했습니다 — 구 섬 정리가 필요하면 §f/rrpg 구섬정리 §c를 먼저 실행하세요.'
+    } else if (kind === 'island3') {
+      var i3s = RRPG_W.srv && RRPG_W.srv.island3Start
+      if (typeof i3s !== 'function') failMsg = '3섬 생성기를 찾지 못했습니다.'
+      else started = !!i3s(server, true)
+      if (!started) failMsg = '3섬 재생성을 시작하지 못했습니다 — 구 섬 정리가 필요하면 §f/rrpg 구섬정리 §c를 먼저 실행하세요.'
+    }
+  } catch (eS) { failMsg = '오류: ' + eS }
+  if (started) {
+    var names = { cleanup: '구섬정리', safe: '안전구역 재생성', island1: '1섬(시작의 섬) 재생성', island2: '2섬(잿빛 왕관) 재생성', island3: '3섬(침몰한 산호 도시) 재생성' }
+    rrpgCmdReply(ctx, '§a' + (names[kind] || kind) + '을(를) 시작했습니다. §7(한 번에 1개씩 순차 실행 · 진행률은 /rrpg 상태)')
+    return 1
+  }
+  rrpgCmdReply(ctx, '§c' + (failMsg || '시작하지 못했습니다.'))
+  return 0
+}
+function rrpgCmdPause(ctx) {
+  var server = rrpgCmdServerOf(ctx)
+  if (!server) return 0
+  var LK = rrpgBuildLockRef()
+  if (!LK) return 0
+  if (!LK.busy()) {
+    LK.setPaused(server, true)
+    rrpgCmdReply(ctx, '§e일시정지 상태로 설정했습니다. 진행 중인 작업은 없습니다. (§f/rrpg 재개§e 로 해제)')
+    return 1
+  }
+  LK.setPaused(server, true)
+  var info = rrpgBuildActiveInfo()
+  rrpgCmdReply(ctx, '§e일시정지했습니다 — ' + (info ? info.label + ' (' + info.pct + '% · ' + info.stage + ')' : LK.label) + '. §f/rrpg 재개§e 로 멈춘 지점부터 이어서 실행합니다.')
+  return 1
+}
+function rrpgCmdResume(ctx) {
+  var server = rrpgCmdServerOf(ctx)
+  if (!server) return 0
+  var LK = rrpgBuildLockRef()
+  if (!LK) return 0
+  LK.setPaused(server, false)
+  if (LK.busy()) {
+    var info = rrpgBuildActiveInfo()
+    rrpgCmdReply(ctx, '§a재개했습니다 — ' + (info ? info.label + ' (' + info.pct + '% · ' + info.stage + ')' : LK.label) + ' 이어서 진행합니다.')
+  } else {
+    rrpgCmdReply(ctx, '§a재개했습니다. 실행 중인 작업이 없습니다 — /rrpg 상태 로 확인하세요.')
+  }
+  return 1
+}
+function rrpgCancelBuild() {
+  if (RRPG_JOB) {
+    var job = RRPG_JOB
+    try { if (job.forceloadOn) { if (job.safeOnly) rrpgForceloadSafeOnly(job.server, false); else rrpgForceloadAll(job.server, false) } } catch (eF0) {}
+    job.forceloadOn = false
+    RRPG_JOB = null
+    try {
+      var lk = rrpgBuildLockRef()
+      if (lk) lk.release(job.safeOnly ? 'safe' : 'island1', 'cancelled')
+    } catch (eLk) {}
+    try { console.info('[RRPG] 사용자 취소 — ' + job.stage + ' ' + job.progress + '% 에서 중단 · forceload 해제') } catch (eL) {}
+    return true
+  }
+  if (RRPG_REPAIR || RRPG_DECOR || RRPG_TREE_RETRO) { RRPG_REPAIR = null; RRPG_DECOR = null; RRPG_TREE_RETRO = null; return true }
+  return false
+}
+function rrpgCmdCancel(ctx) {
+  var server = rrpgCmdServerOf(ctx)
+  if (!server) return 0
+  var LK = rrpgBuildLockRef()
+  if (!LK || !LK.busy()) { rrpgCmdReply(ctx, '§e취소할 진행 중인 작업이 없습니다.'); return 0 }
+  var owner = LK.owner
+  var label = LK.label
+  var done = false
+  try {
+    if (owner === 'cleanup') {
+      var c = RRPG_W.srv && RRPG_W.srv.oldIslandCleanup
+      if (c && typeof c.cancel === 'function') done = !!c.cancel()
+    } else if (owner === 'island2') {
+      if (typeof RRPG_W.srv.island2Cancel === 'function') done = !!RRPG_W.srv.island2Cancel()
+    } else if (owner === 'island3') {
+      if (typeof RRPG_W.srv.island3Cancel === 'function') done = !!RRPG_W.srv.island3Cancel()
+    } else {
+      done = rrpgCancelBuild()
+    }
+  } catch (eC) {}
+  if (done) rrpgCmdReply(ctx, '§a취소했습니다 — ' + label + '. forceload 해제 완료. 다시 하려면 해당 §f/rrpg ... 재생성§a 명령을 입력하세요.')
+  else rrpgCmdReply(ctx, '§c취소하지 못했습니다 — ' + label)
+  return done ? 1 : 0
+}
+function rrpgCmdStatus(ctx) {
+  var server = rrpgCmdServerOf(ctx)
+  if (!server) return 0
+  var LK = rrpgBuildLockRef()
+  var paused = LK ? LK.isPaused(server) : false
+  var parts = []
+  if (LK && LK.busy()) {
+    var info = rrpgBuildActiveInfo()
+    parts.push((paused ? '§e일시정지§r' : '§a실행 중§r') + ' — ' + (info ? info.label + ' ' + info.pct + '% (' + info.stage + ')' : LK.label))
+  } else {
+    parts.push((paused ? '§e일시정지 (진행 중 작업 없음)' : '§7대기 중 (실행 중인 작업 없음)'))
+    if (LK && LK.cooldownLeft() > 0) parts.push('쿨다운 ' + Math.ceil(LK.cooldownLeft() / 1000) + '초')
+  }
+  parts.push('일시정지: ' + (paused ? 'ON' : 'OFF'))
+  // 완료 여부
+  var st1 = '', st2 = '', st3 = '', stC = ''
+  try { st1 = String(server.persistentData.getString(RRPG_BUILT_KEY) || '') === '1' ? '완료' : '미완료' } catch (e1) { st1 = '?' }
+  try { st2 = String(server.persistentData.getString(RRPG_W.STARTER_BUILT_KEY2 || 'rrpg_built_i2_v3') || '') === '1' ? '완료' : '미완료' } catch (e2) { st2 = '?' }
+  try { st3 = String(server.persistentData.getString(RRPG_W.STARTER_BUILT_KEY3 || 'rrpg_built_i3_v3') || '') === '1' ? '완료' : '미완료' } catch (e3) { st3 = '?' }
+  try {
+    var c = RRPG_W.srv && RRPG_W.srv.oldIslandCleanup
+    stC = c ? (c.isDone(server) ? '완료' : (c.needsCleanup(server) ? '필요' : '불필요')) : '?'
+  } catch (e4) { stC = '?' }
+  parts.push('구섬정리:' + stC + ' · 1섬(안전구역 포함):' + st1 + ' · 2섬:' + st2 + ' · 3섬:' + st3)
+  // 대기(다음에 할 수 있는 것) 안내 — 자동 시작 없음, 수동 1개씩
+  var todo = []
+  if (stC === '필요') todo.push('/rrpg 구섬정리')
+  if (st1 !== '완료') todo.push('/rrpg 1섬 재생성')
+  if (st2 !== '완료') todo.push('/rrpg 2섬 재생성')
+  if (st3 !== '완료') todo.push('/rrpg 3섬 재생성')
+  if (todo.length > 0) parts.push('남은 작업: ' + todo.join(' · '))
+  rrpgCmdReply(ctx, '§7[섬 빌드] §r' + parts.join(' §8| §r'))
+  return 1
+}
+
 ServerEvents.commandRegistry(function (event) {
   var C = event.commands
   event.register(C.literal('RRPG').executes(function (ctx) { return rrpgGoRrpg(ctx) }))
-  event.register(C.literal('rrpg').executes(function (ctx) { return rrpgGoRrpg(ctx) }))
+  var rrpgRoot = C.literal('rrpg').executes(function (ctx) { return rrpgGoRrpg(ctx) })
+  var op2 = function (source) { return source.hasPermission(2) }
+  // 2026-12-29 형락님: 수동 섬 빌드 명령 — Brigadier 는 공백에서 인자를 나누므로 두 단어 명령은 중첩 리터럴로 등록
+  rrpgRoot.then(C.literal('안전구역').then(C.literal('재생성').requires(op2).executes(function (ctx) { return rrpgCmdStartBuild(ctx, 'safe') })))
+  rrpgRoot.then(C.literal('1섬').then(C.literal('재생성').requires(op2).executes(function (ctx) { return rrpgCmdStartBuild(ctx, 'island1') })))
+  rrpgRoot.then(C.literal('2섬').then(C.literal('재생성').requires(op2).executes(function (ctx) { return rrpgCmdStartBuild(ctx, 'island2') })))
+  rrpgRoot.then(C.literal('3섬').then(C.literal('재생성').requires(op2).executes(function (ctx) { return rrpgCmdStartBuild(ctx, 'island3') })))
+  rrpgRoot.then(C.literal('구섬정리').requires(op2).executes(function (ctx) { return rrpgCmdStartBuild(ctx, 'cleanup') }))
+  rrpgRoot.then(C.literal('일시정지').requires(op2).executes(function (ctx) { return rrpgCmdPause(ctx) }))
+  rrpgRoot.then(C.literal('재개').requires(op2).executes(function (ctx) { return rrpgCmdResume(ctx) }))
+  rrpgRoot.then(C.literal('상태').requires(op2).executes(function (ctx) { return rrpgCmdStatus(ctx) }))
+  rrpgRoot.then(C.literal('취소').requires(op2).executes(function (ctx) { return rrpgCmdCancel(ctx) }))
+  event.register(rrpgRoot)
   event.register(C.literal('모험차원').executes(function (ctx) { return rrpgGoRrpg(ctx) }))
   event.register(C.literal('생활월드').executes(function (ctx) { return rrpgGoHome(ctx) }))
   event.register(C.literal('RRPG재생성')

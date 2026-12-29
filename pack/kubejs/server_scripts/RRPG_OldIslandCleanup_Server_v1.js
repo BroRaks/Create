@@ -198,8 +198,9 @@
   }
 
   var JOB = null
+  function buildLock() { try { return (W && W.buildLock) ? W.buildLock : null } catch (eLk) { return null } }
   var TICK_BUDGET_MS = 30
-  var MAX_CMDS_PER_TICK = 8
+  var MAX_CMDS_PER_TICK = 6   // 2026-12-29 형락님 "섬생성틱 30ms로" — 30ms / 6명령(기존 8명령에서 25% 완화)
   var ERRORS = 0
   var CMDS_DONE = 0
   var lastLog = 0
@@ -282,6 +283,8 @@
           SRV._oldIslandCleanupSummary = { regions: job.regions.length, tiles: job.totalTiles, cmds: job.cmdsDone, errors: ERRORS, seconds: Math.round((Date.now() - job.startedAt) / 1000) }
           try { console.info(TAG + ' 완료 — 옛 2·3섬·구 아레나 잔존 정리 · fill 타일 ' + job.totalTiles + ' · 명령 ' + job.cmdsDone + ' · 오류 ' + ERRORS + ' · ' + SRV._oldIslandCleanupSummary.seconds + '초') } catch (eL) {}
           JOB = null
+          var lkDone = buildLock()
+          if (lkDone) lkDone.release('cleanup', ERRORS > 0 ? 'done_with_errors' : 'done')
           return
         }
         var reg = job.regions[job.regionIdx]
@@ -317,12 +320,21 @@
       // 남은 forceload 해제 시도
       try { if (job.regions[job.regionIdx]) { for (var r = job.regions[job.regionIdx].flRemIdx; r < job.regions[job.regionIdx].flRem.length; r++) gcCmd(job.server, job.regions[job.regionIdx].flRem[r]) } } catch (eR) {}
       JOB = null
+      var lkErr = buildLock()
+      if (lkErr) lkErr.release('cleanup', 'error')
     }
   }
 
   function startJob(server, force) {
     if (!server) return false
     if (JOB) return false
+    var LK = buildLock()
+    if (LK) {
+      // 전역 순차 잠금 — 다른 섬 작업(1·2·3섬)이 실행 중이거나 끝난 직후 쿨다운이면 거절
+      if (LK.busy()) return false
+      if (LK.cooldownLeft() > 0) return false
+      if (LK.isPaused(server)) return false
+    }
     // 섬 재건축이 돌고 있으면 forceload 티켓이 겹칠 수 있으니 거절
     try {
       if (W.srv && typeof W.srv.island2Progress === 'function' && W.srv.island2Progress().running) return false
@@ -333,10 +345,27 @@
       try { server.persistentData.putString(FLAG_KEY, '1') } catch (eF0) {}
       return false
     }
+    if (LK && !LK.acquire('cleanup', '구섬정리')) return false
     JOB = job
     ERRORS = 0
     lastPct = -1
     try { console.info(TAG + ' 시작 — 옛 2·3섬·구 아레나 잔존 정리 · 구역 ' + job.regions.length + ' · fill 타일 ' + job.totalTiles + ' · 예산 ' + TICK_BUDGET_MS + 'ms/' + MAX_CMDS_PER_TICK + '명령') } catch (eL) {}
+    return true
+  }
+
+  function cancelJob() {
+    if (!JOB) return false
+    var job = JOB
+    try {
+      if (job.regions[job.regionIdx]) {
+        var reg = job.regions[job.regionIdx]
+        for (var r = reg.flRemIdx; r < reg.flRem.length; r++) gcCmd(job.server, reg.flRem[r])
+      }
+    } catch (eC) {}
+    JOB = null
+    var lk = buildLock()
+    if (lk) lk.release('cleanup', 'cancelled')
+    try { console.info(TAG + ' 사용자 취소 — 진행 ' + job.cmdsDone + '/' + job.totalCmds + ' 명령에서 중단 · forceload 해제') } catch (eL) {}
     return true
   }
 
@@ -348,6 +377,7 @@
     isPending: function (server) { return isPending(server) },
     isRunning: function () { return !!JOB },
     start: function (server, force) { return startJob(server, force) },
+    cancel: function () { return cancelJob() },
     progress: function () {
       return {
         running: !!JOB, stage: JOB ? 'run' : 'idle', pct: JOB ? jobPct(JOB) : 100,
@@ -383,7 +413,8 @@
         try { server.persistentData.putString(FLAG_KEY, '1') } catch (e1) {}
         return
       }
-      startJob(server, false)
+      // 2026-12-29 형락님: 서버 부팅 시 자동 정리 OFF — OP 수동 명령(/rrpg 구섬정리)으로만 시작한다.
+      try { console.info(TAG + ' 정리 필요 — 자동 시작 안 함 (수동: /rrpg 구섬정리)') } catch (eW) {}
     } catch (eL) {
       try { console.error(TAG + ' loaded 오류: ' + eL) } catch (e2) {}
     }
@@ -393,17 +424,16 @@
     try {
       var server = null
       try { server = event.server } catch (e0) { server = null }
-      if (JOB) { tickJob(server || JOB.server); return }
-      if (!server) return
-      if (isDone(server)) return
-      // 2초 간격으로 재시도 (시작 섬/2섬 재건축이 안 돌 때만)
-      if ((Date.now() - lastPendingTry) <= 2000) return
-      lastPendingTry = Date.now()
-      if (!needsCleanup(server)) {
-        try { server.persistentData.putString(FLAG_KEY, '1') } catch (e1) {}
+      if (JOB) {
+        // 일시정지: 진행률·큐 상태 그대로 두고 틱 부하 0으로 대기
+        var lkT = buildLock()
+        if (lkT && lkT.isPaused(server || JOB.server)) return
+        tickJob(server || JOB.server)
         return
       }
-      startJob(server, false)
+      if (!server) return
+      // 2026-12-29 형락님: 자동 시작 OFF — 구섬정리는 /rrpg 구섬정리 (OP) 로만 시작한다.
+      if (!isDone(server) && !needsCleanup(server)) { try { server.persistentData.putString(FLAG_KEY, '1') } catch (e1) {} }
     } catch (eT) {
       try { console.error(TAG + ' tick 오류: ' + eT) } catch (e2) {}
     }

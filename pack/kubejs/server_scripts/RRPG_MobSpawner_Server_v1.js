@@ -103,6 +103,39 @@
     'rrpg_dummy': 1, 'rrpg_dummy_label': 1, 'rrpg_dummy_l0': 1, 'rrpg_dummy_l1': 1, 'rrpg_dummy_l2': 1, 'rrpg_dummy_l3': 1
   }
   var KEEP_BOSS_TAGS = { 'rrpg_boss': 1, 'rrpg_boss_spore': 1, 'rrpg_boss_add': 1, 'rrpg_boss_minion': 1, 'rrpg_boss_void': 1 }
+  // ── 성능: 엔티티 타입 문자열 'ns:path' 파싱 — 정규식 제거 · 결과 캐시 ──
+  var TYPE_ID_CACHE = {}
+  function parseTypeLower(raw) {
+    if (!raw) return ''
+    var key = String(raw)
+    var hit = TYPE_ID_CACHE[key]
+    if (hit !== undefined) return hit
+    var s = key
+    var n = s.length
+    var out = ''
+    var colon = s.indexOf(':')
+    while (colon >= 0) {
+      var ls = colon
+      while (ls > 0) {
+        var lc = s.charCodeAt(ls - 1)
+        if ((lc >= 97 && lc <= 122) || (lc >= 65 && lc <= 90) || (lc >= 48 && lc <= 57) || lc === 95 || lc === 46 || lc === 45) ls--
+        else break
+      }
+      var re = colon + 1
+      while (re < n) {
+        var rc = s.charCodeAt(re)
+        if ((rc >= 97 && rc <= 122) || (rc >= 65 && rc <= 90) || (rc >= 48 && rc <= 57) || rc === 95 || rc === 47 || rc === 46 || rc === 45) re++
+        else break
+      }
+      if (ls < colon && re > colon + 1) {
+        out = (s.substring(ls, colon) + ':' + s.substring(colon + 1, re)).toLowerCase()
+        break
+      }
+      colon = s.indexOf(':', colon + 1)
+    }
+    if (n <= 96) TYPE_ID_CACHE[key] = out
+    return out
+  }
   var VANILLA_CLEAN_INTERVAL_TICKS = 50   // 2.5초마다 잔존 바닐라 몹/동물 조용히 discard (부하 0 수준)
   function entityTypeIdOf(ent) {
     if (!ent) return ''
@@ -110,8 +143,8 @@
     try { var t = ent.type; if (t != null) raw = String(t) } catch (e1) {}
     if (!raw || raw === 'undefined' || raw === 'null') { try { var t2 = ent.getType(); if (t2 != null) raw = String(t2) } catch (e2) {} }
     if (!raw || raw === 'undefined' || raw === 'null') return ''
-    var m = raw.match(/([a-z0-9_.-]+):([a-z0-9_\/.-]+)/i)
-    return m ? (m[1].toLowerCase() + ':' + m[2].toLowerCase()) : ''
+    // 정규식 제거 — parseTypeLower 캐시 사용
+    return parseTypeLower(raw)
   }
   // 자연 스폰 사유 — RRPG 차원에서 전부 취소 (COMMAND · SPAWN_EGG 만 통과, 그 뒤 spawned 태그 검사로 한 번 더 거른다)
   var NATURAL_SPAWN_TYPES = {
@@ -744,12 +777,13 @@
         try { ent = event.entity } catch (e0) {}
         if (ent == null) { try { ent = event.getEntity() } catch (e1) {} }
         if (!ent) return
+        // 초고속 가드: Mob 이 아니면(플레이어·낙하 블록·아이템·경험치 구슬·투사체) 차단 대상이 아니므로 즉시 종료
+        if (!isMobClass(ent)) return
         var lv = null
         try { lv = event.level } catch (e2) {}
         if (!lv) { try { lv = ent.level } catch (e3) {} }
         if (!isGuardDim(levelDimId(lv))) return
         if (isPlayerLike(ent)) return
-        if (!isMobClass(ent)) return
         if (isAllowedRrpgEntity(ent)) return
         block = true
       } catch (eS) { warnOnce('spawned_guard', eS) }

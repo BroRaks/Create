@@ -56,7 +56,52 @@
     if (!id) return false
     var low = id.toLowerCase()
     if (low.indexOf(BLOCK_NS) === 0) return true
-    return /(^|[^a-z0-9_.:\/])irons_spellbooks:/.test(low)
+    return hasNsToken(low, 'irons_spellbooks:')
+  }
+  // ── 성능: 엔티티 타입 문자열 'ns:path' 파싱 — 정규식 제거 · 결과 캐시 ──
+  //   2026-12-29 서버 60초 워치독 수정: falling_block 대량 스폰 때 EntityEvents.spawned 마다
+  //   Rhino 정규식(match)이 돌면서 틱이 멈췄다. 문자열 인덱스 스캔 + 캐시로 대체한다.
+  var TYPE_ID_CACHE = {}
+  function parseTypeLower(raw) {
+    if (!raw) return ''
+    var key = String(raw)
+    var hit = TYPE_ID_CACHE[key]
+    if (hit !== undefined) return hit
+    var s = key
+    var n = s.length
+    var out = ''
+    var colon = s.indexOf(':')
+    while (colon >= 0) {
+      var ls = colon
+      while (ls > 0) {
+        var lc = s.charCodeAt(ls - 1)
+        if ((lc >= 97 && lc <= 122) || (lc >= 65 && lc <= 90) || (lc >= 48 && lc <= 57) || lc === 95 || lc === 46 || lc === 45) ls--
+        else break
+      }
+      var re = colon + 1
+      while (re < n) {
+        var rc = s.charCodeAt(re)
+        if ((rc >= 97 && rc <= 122) || (rc >= 65 && rc <= 90) || (rc >= 48 && rc <= 57) || rc === 95 || rc === 47 || rc === 46 || rc === 45) re++
+        else break
+      }
+      if (ls < colon && re > colon + 1) {
+        out = (s.substring(ls, colon) + ':' + s.substring(colon + 1, re)).toLowerCase()
+        break
+      }
+      colon = s.indexOf(':', colon + 1)
+    }
+    if (n <= 96) TYPE_ID_CACHE[key] = out
+    return out
+  }
+  function hasNsToken(low, ns) {
+    var i = low.indexOf(ns)
+    while (i >= 0) {
+      if (i === 0) return true
+      var c = low.charCodeAt(i - 1)
+      if (!((c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c === 95 || c === 46 || c === 58 || c === 47)) return true
+      i = low.indexOf(ns, i + 1)
+    }
+    return false
   }
 
   function entityIdOf(ent) {
@@ -65,8 +110,8 @@
     try { var t = ent.type; if (t != null) raw = String(t) } catch (e1) {}
     if (!raw || raw === 'undefined' || raw === 'null') { try { var t2 = ent.getType(); if (t2 != null) raw = String(t2) } catch (e2) {} }
     if (!raw || raw === 'undefined' || raw === 'null') return ''
-    var m = raw.match(/([a-z0-9_.-]+):([a-z0-9_\/.-]+)/i)
-    return m ? (m[1].toLowerCase() + ':' + m[2].toLowerCase()) : ''
+    // 정규식 제거 — parseTypeLower 캐시 사용
+    return parseTypeLower(raw)
   }
 
   // MerchantOffer 하나 — 결과·재료 1·재료 2 중 하나라도 irons_spellbooks:* 이면 차단
@@ -148,6 +193,8 @@
         try { ent = event.entity } catch (e0) { ent = null }
         if (ent == null) { try { ent = event.getEntity() } catch (e1) { ent = null } }
         if (ent == null) return
+        // 초고속 가드: 거래(offers)를 가진 개체(주민·떠돌이 상인)가 아니면 문자열 변환·파싱 없이 즉시 종료
+        try { if (typeof ent.getOffers !== 'function') return } catch (eFast) { return }
         if (entityIdOf(ent) !== TRADER_TYPE) return
         var removed = filterTrader(ent)
         if (removed > 0) console.info(TAG + ' 떠돌이 상인 거래에서 Iron\'s Spells 거래 ' + removed + '개 제거 (스폰/로드)')

@@ -129,7 +129,10 @@
     return null
   }
   function stampEntity(ent) {
-    if (!ent || isPlayerLike(ent)) return
+    if (!ent) return
+    // 초고속 가드: 소유자(getOwner)가 있는 발사체만 대상 — 낙하 블록·아이템·경험치 구슬은 즉시 종료
+    try { if (typeof ent.getOwner !== 'function') return } catch (eG) { return }
+    if (isPlayerLike(ent)) return
     if (entityDimId(ent) !== DIM) return
     var pd = null
     try { pd = ent.persistentData } catch (e0) {}

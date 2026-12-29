@@ -1831,8 +1831,9 @@
   //  분할 생성 엔진
   // ════════════════════════════════════════════════════════════════
   var JOB = null
-  var TICK_BUDGET_MS = 40
-  var MAX_OPS = 6400
+  function buildLock() { try { return (W && W.buildLock) ? W.buildLock : null } catch (eLk) { return null } }
+  var TICK_BUDGET_MS = 30    // 2026-12-29 형락님 "섬생성틱 30ms로" — 기존 40ms/6400 → 30ms/4800
+  var MAX_OPS = 4800
   var LOG_EVERY = 60
   var lastLog = 0
   var lastPct = -1
@@ -1963,6 +1964,13 @@
   function startBuild(server, force) {
     if (JOB) return false
     if (!server) return false
+    var LK = buildLock()
+    if (LK) {
+      // 전역 순차 잠금 — 다른 섬 작업이 실행 중이거나 끝난 직후 쿨다운이면 거절 (동시 실행 0%)
+      if (LK.busy()) return false
+      if (LK.cooldownLeft() > 0) return false
+      if (LK.isPaused(server)) return false
+    }
     if (oldCleanupPending(server)) {
       try { console.info('[RRPG2] 구 섬 정리(RRPG구섬정리)가 끝난 뒤 잿빛 왕관 재건축을 시작합니다.') } catch (eW) {}
       return false
@@ -1974,9 +1982,15 @@
       try { console.error('[RRPG2] kubejs:rrpg 레벨을 찾지 못해 잿빛 왕관 생성을 시작하지 못했습니다.') } catch (eE) {}
       return false
     }
+    if (force) {
+      // 강제 재생성: 완료 표식 내리고 전체 clear 재건축으로 표시
+      try { server.persistentData.putString(BUILD_KEY, '0') } catch (eF0) {}
+      try { server.persistentData.putString(CLEAR_KEY, '1') } catch (eF1) {}
+    }
     var testMode = false
     try { testMode = !!(typeof global !== 'undefined' && global && global.__RRPG_I2_TEST) } catch (eT) {}
     var clearReq = !!force || clearPendingOf(server)
+    if (LK && !LK.acquire('island2', '2섬(잿빛 왕관)')) return false
     var job = {
       server: server, level: level, force: !!force, cleared: clearReq, stage: 'init', startedAt: Date.now(),
       forceloadOn: false, tasks: buildTasksList(), taskIdx: 0,
@@ -2077,7 +2091,21 @@
       try { if (job.forceloadOn) i2ForceloadBox(job.server, false) } catch (eFL) {}
       job.forceloadOn = false
       JOB = null
+      var lkE = buildLock()
+      if (lkE) lkE.release('island2', 'error')
     }
+  }
+
+  function cancelBuild() {
+    if (!JOB) return false
+    var job = JOB
+    try { if (job.forceloadOn) i2ForceloadBox(job.server, false) } catch (eFL) {}
+    job.forceloadOn = false
+    JOB = null
+    var lk = buildLock()
+    if (lk) lk.release('island2', 'cancelled')
+    try { console.info('[RRPG2] 사용자 취소 — ' + job.stage + ' ' + job.progress + '% 에서 중단 · forceload 해제') } catch (eL) {}
+    return true
   }
 
   function terrainTick(job, deadline, startPlaced, maxOps) {
@@ -2140,6 +2168,8 @@
     }
     job.stage = 'done'
     JOB = null
+    var lkF = buildLock()
+    if (lkF) lkF.release('island2', good ? 'done' : 'verify_fail')
   }
 
   // ════════════════════════════════════════════════════════════════
@@ -2228,13 +2258,11 @@
     if (!server) return false
     if (isIsland2Built(server) && !force) return true
     if (JOB) return false
-    if (force) {
-      try { server.persistentData.putString(BUILD_KEY, '0') } catch (e0) {}
-      try { server.persistentData.putString(CLEAR_KEY, '1') } catch (e0c) {}
-    }
-    startBuild(server, !!force)
-    return false
+    // 2026-12-29 형락님: 자동 생성 OFF — force 없는 호출은 시작하지 않는다(수동: /rrpg 2섬 재생성)
+    if (!force) return false
+    return startBuild(server, true)
   }
+  SRV.island2Cancel = function () { return cancelBuild() }
   SRV.island2Progress = function () {
     return {
       running: !!JOB, stage: JOB ? JOB.stage : 'idle', pct: JOB ? JOB.progress : (isIsland2Built(SRV._lastServer || null) ? 100 : 0),
@@ -2275,16 +2303,10 @@
       if (built) {
         try { console.info('[RRPG2] 잿빛 왕관(2번째 섬) 이미 생성됨 (건너뜀)') } catch (e0) {}
         if (lvl) ensureStarterArch(server, lvl)
-      } else if (oldCleanupPending(server)) {
-        // 1.5.70: 옛 좌표 2·3섬 잔존물 정리(RRPG구섬정리)를 먼저 끝내고 v3 재건축을 시작한다
-        try { console.info('[RRPG2] 구 섬 정리 완료 후 잿빛 왕관(v3) 재건축을 자동으로 시작합니다.') } catch (eWaitC) {}
       } else {
         markClearIfLegacy(server)
-        // 새 서버라 시작의 섬이 아직 없으면, 시작의 섬 생성이 끝난 뒤에 시작한다 (동시 생성 부하 방지)
-        var stDone = false
-        try { stDone = String(server.persistentData.getString(W.STARTER_BUILT_KEY) || '') === '1' } catch (eSt) {}
-        if (stDone) startBuild(server, false)
-        else try { console.info('[RRPG2] 시작의 섬 생성 완료 후 잿빛 왕관 생성을 자동으로 시작합니다.') } catch (eWait) {}
+        // 2026-12-29 형락님: 서버 부팅 시 자동 생성 OFF — OP 수동 명령(/rrpg 2섬 재생성)으로만 시작한다.
+        try { console.info('[RRPG2] 잿빛 왕관 미생성 — 자동 시작 안 함 (수동: /rrpg 2섬 재생성)') } catch (eWait) {}
       }
     } catch (eLoaded) {
       try { console.error('[RRPG2] loaded 오류: ' + eLoaded) } catch (e1) {}
@@ -2296,15 +2318,13 @@
       var server = null
       try { server = event.server } catch (e0) { server = null }
       if (JOB) {
+        // 일시정지: 진행률·큐 상태 그대로 두고 틱 부하 0으로 대기
+        var lkT = buildLock()
+        if (lkT && lkT.isPaused(server || JOB.server)) return
         tickBuild(server || JOB.server)
       } else if (server) {
-        // ① 아직 안 지었고 시작의 섬이 완성됐으면 2초 간격으로 시작 시도 (새 서버: 시작의 섬 다음 순서)
-        if (!isIsland2Built(server) && (Date.now() - lastPendingTry) > 2000) {
-          lastPendingTry = Date.now()
-          var stOk = false
-          try { stOk = String(server.persistentData.getString(W.STARTER_BUILT_KEY) || '') === '1' } catch (eSt2) {}
-          if (stOk && !oldCleanupPending(server)) startBuild(server, false)
-        } else if (isIsland2Built(server) && (Date.now() - lastLog) > 30000) {
+        // 2026-12-29 형락님: 자동 시작 OFF — /rrpg 2섬 재생성 (OP) 로만 시작한다.
+        if (isIsland2Built(server) && (Date.now() - lastLog) > 30000) {
           lastLog = Date.now()
           // ② 시작의 섬이 나중에 지어졌을 때 부두 아치를 한 번 얹는다
           try {
