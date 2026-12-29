@@ -10,7 +10,9 @@
   ],
   "client": [
     "PlayerModelMixin",
+    "LivingEntityRendererMixin",
     "ItemInHandLayerMixin",
+    "ItemInHandRendererMixin",
     "ItemRendererMixin",
     "GameRendererMixin",
     "JobArmorHookMixin",

@@ -27,9 +27,9 @@ public abstract class FishingHookRendererMixin {
             at = @At("RETURN"), cancellable = true)
     private void raks_mobs$rodTipStart(Player player, float swingSin, float partialTicks, CallbackInfoReturnable<Vec3> cir) {
         try {
-            Vec3 tip = FishingRodTipPos.anchoredTipOrNull(player, partialTicks);
-            if (tip == null) tip = FishingRodTipPos.firstPersonTipOrNull(player, partialTicks);
-            if (tip == null && FishingRodTipPos.holdsOurRod(player)) tip = FishingRodTipPos.thirdPersonHand(player, partialTicks);
+            // 2026-12-29 긴급 수정: 검증된 캡처(소유자 UUID 슬롯 · 1P/3P 분리 · TTL · 3.5블록 클램프) → owner 수학 폴백 순.
+            //   우리 낚싯대가 아니면 null → 바닐라 값 유지.
+            Vec3 tip = FishingRodTipPos.resolveTipOrNull(player, partialTicks);
             if (tip != null) cir.setReturnValue(tip);
         } catch (Throwable ignored) {}
     }

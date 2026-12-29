@@ -2,6 +2,8 @@ package com.raks.mobs.mixin;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.raks.mobs.client.fish.Fish3DRenderer;
+import com.raks.mobs.client.fish.RenderEntityTracker;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.client.renderer.ItemInHandRenderer;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.entity.layers.ItemInHandLayer;
@@ -32,10 +34,27 @@ public abstract class ItemInHandLayerMixin {
     private void raks_mobs$fishHeldItem(LivingEntity entity, ItemStack stack, ItemDisplayContext ctx,
                                         HumanoidArm arm, PoseStack pose, MultiBufferSource buffer, int light,
                                         CallbackInfo ci) {
+        boolean pushed = false;
         try {
+            if (entity instanceof Player p) { RenderEntityTracker.push(p); pushed = true; }
             boolean fishHandled = Fish3DRenderer.overrideHeldItem((ItemInHandLayer<?, ?>) (Object) this,
                     entity, stack, ctx, arm, pose, buffer, light);
-            if (fishHandled) ci.cancel();
+            if (fishHandled) {
+                if (pushed) RenderEntityTracker.pop();
+                pushed = false;
+                ci.cancel();
+            }
+        } catch (Throwable ignored) {}
+        // fishHandled=false 로 정상 진행하면 RETURN 인젝트가 pop 한다(취소된 경로는 위에서 이미 pop).
+    }
+
+    @Inject(method = "renderArmWithItem(Lnet/minecraft/world/entity/LivingEntity;Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/item/ItemDisplayContext;Lnet/minecraft/world/entity/HumanoidArm;Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;I)V",
+            at = @At("RETURN"))
+    private void raks_mobs$popHeldItemEntity(LivingEntity entity, ItemStack stack, ItemDisplayContext ctx,
+                                             HumanoidArm arm, PoseStack pose, MultiBufferSource buffer, int light,
+                                             CallbackInfo ci) {
+        try {
+            if (entity instanceof Player) RenderEntityTracker.pop();
         } catch (Throwable ignored) {}
     }
 }

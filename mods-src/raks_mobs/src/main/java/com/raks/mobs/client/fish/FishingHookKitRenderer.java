@@ -87,11 +87,10 @@ public class FishingHookKitRenderer extends EntityRenderer<FishingHook> {
         boolean led = "bobber_led".equals(bobber);
         try {
             // ── ① 낚싯줄 — 독립 선분(LINES) 16개. 버퍼를 다른 찌와 공유해도 선분끼리 절대 이어지지 않는다 ──
-            // 2026-12-29: 1순위 = 그 프레임에 실제로 그려진 낚싯대 모델 팁 캡처(1인칭 sway·스윙·3인칭 팔 포즈 포함 1:1)
-            //             2순위 = 정적 1인칭 계산(로컬 1인칭 · 캡처 만료/F1)  3순위 = 바닐라 3인칭 손 폴백
-            Vec3 hand = FishingRodTipPos.anchoredTipOrNull(owner, partialTick);
-            if (hand == null) hand = local ? FishingRodTipPos.firstPersonTipOrNull(owner, partialTick) : null;
-            if (hand == null) hand = FishingRodTipPos.thirdPersonHand(owner, partialTick);
+            // 2026-12-29 긴급 수정: 소유자 UUID 의 슬롯만(로컬 1P→1P 슬롯, 그 외→3P 슬롯) · TTL · 3.5블록 클램프를
+            //   통과한 캡처만 사용하고, 아니면 owner 기반 수학 폴백 → 최후 눈 앞 0.35블록. (하늘 솟구침·주변 유저 줄 오염 차단)
+            Vec3 hand = FishingRodTipPos.resolveTipOrNull(owner, partialTick);
+            if (hand == null) hand = FishingRodTipPos.safeFallback(owner, partialTick);
             Vec3 hookTop = hook.getPosition(partialTick).add(0.0, 0.25, 0.0);
             float dx = (float) (hand.x - hookTop.x);
             float dy = (float) (hand.y - hookTop.y);
