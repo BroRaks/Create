@@ -127,7 +127,7 @@ global.FishingCore = (function () {
   //     burstAmp    급가속·역주행 페이크 진폭 (g 안 두 번째 sin 항 — 도함수가 음수면 잠깐 반대로 간다)
   //     burstFreq   급가속 각주파수(rad/s)
   //     cursorV     커서 최고 속도(막대 비율/초) — 2026-12-28 형락님 "신화 한번 클릭에 너무 많이 움직여서 따라가기 힘들다" → 0.50/0.52/0.52/0.48/0.42
-  //     cursorAccel 커서 가속(1/초) — 8.5/8.0/7.5/7.0/6.5 (2026-12-29 형락님 선택 "③ 둘 다 적당히 (커서 반응 살짝↑ + 물고기 반전 살짝 부드럽게)" → 2026-12-28 저감값 6.5/6.0/5.5/5.0/4.5 에서 +2.0 상향 · 기존 12/12/12/10/8.5 보다 낮게 유지 · cursorV 최고 속도는 유지)
+  //     cursorAccel 커서 가속(1/초) — 10.0/10.0/10.0/10.0/10.0 (2026-12-29 형락님 "커서감속 10" → 전 등급 10.0 통일 · cursorV 최고 속도는 유지)
   //     zoneRate   2026-12-28 형락님 "물고기 최대 이동속도를 플레이어가 꾹 누른 속도(cursorV)의 92% 로" → 실제 최대 순간 속도가 희귀 0.478·전설 0.442·신화 0.386 가 되도록 조정 (일반 0.12→약 0.34 · 고급 0.125→약 0.43)
   //                (현재 zoneAt 은 3중 사인 합 식이라 swingAmp·burstAmp·burstFreq 는 구 공식 잔재로 속도에 쓰이지 않는다 — 수신·호환용으로 필드만 유지)
   //     chargeRate  박스 안일 때 진행도 증가(/초)
@@ -138,31 +138,31 @@ global.FishingCore = (function () {
       id: 'common', name: '일반', weight: 70, mult: 1.0, rarity: 'common', color: '§f', hex: (0xFFF4F1EA | 0),
       priceMin: 150, priceMax: 400,
       hint: '평범한 입질이다. 차분히 포획 범위 안에 커서를 두자.',
-      tension: { half: 0.110, rodK: 0.27, zoneRate: 0.12, swingAmp: 0.030, swingFreq: 1.80, burstAmp: 0, burstFreq: 0, cursorV: 0.50, cursorAccel: 8.5, chargeRate: 0.34, decayRate: 0.38, timeLimit: 32000 }
+      tension: { half: 0.110, rodK: 0.27, zoneRate: 0.12, swingAmp: 0.030, swingFreq: 1.80, burstAmp: 0, burstFreq: 0, cursorV: 0.50, cursorAccel: 10.0, chargeRate: 0.34, decayRate: 0.38, timeLimit: 32000 }
     },
     {
       id: 'uncommon', name: '고급', weight: 25, mult: 1.15, rarity: 'uncommon', color: '§a', hex: (0xFF8CE99A | 0),
       priceMin: 500, priceMax: 1200,
       hint: '제법 묵직한 한 마리! 포획 범위가 조금 빠르게 흔들린다.',
-      tension: { half: 0.075, rodK: 0.475, zoneRate: 0.125, swingAmp: 0.040, swingFreq: 2.20, burstAmp: 0, burstFreq: 0, cursorV: 0.52, cursorAccel: 8.0, chargeRate: 0.32, decayRate: 0.48, timeLimit: 30000 }
+      tension: { half: 0.075, rodK: 0.475, zoneRate: 0.125, swingAmp: 0.040, swingFreq: 2.20, burstAmp: 0, burstFreq: 0, cursorV: 0.52, cursorAccel: 10.0, chargeRate: 0.32, decayRate: 0.48, timeLimit: 30000 }
     },
     {
       id: 'rare', name: '희귀', weight: 3.5, mult: 1.35, rarity: 'rare', color: '§b', hex: (0xFF74D6F2 | 0),
       priceMin: 1800, priceMax: 4500,
       hint: '희귀한 기운이 느껴진다! 포획 범위가 가속하며 방향을 바꾼다.',
-      tension: { half: 0.0525, rodK: 0.615, zoneRate: 0.124, swingAmp: 0.050, swingFreq: 2.40, burstAmp: 0.014, burstFreq: 4.2, cursorV: 0.52, cursorAccel: 7.5, chargeRate: 0.30, decayRate: 0.62, timeLimit: 28000 }
+      tension: { half: 0.0525, rodK: 0.615, zoneRate: 0.124, swingAmp: 0.050, swingFreq: 2.40, burstAmp: 0.014, burstFreq: 4.2, cursorV: 0.52, cursorAccel: 10.0, chargeRate: 0.30, decayRate: 0.62, timeLimit: 28000 }
     },
     {
       id: 'legendary', name: '전설', weight: 1.3, mult: 1.7, rarity: 'epic', color: '§6', hex: (0xFFFFD257 | 0),
       priceMin: 10000, priceMax: 25000,
       hint: '전설급 입질!! 급발진과 짧은 역주행 페이크를 조심하라!',
-      tension: { half: 0.0325, rodK: 0.769, zoneRate: 0.095, swingAmp: 0.040, swingFreq: 2.60, burstAmp: 0.018, burstFreq: 5.2, cursorV: 0.48, cursorAccel: 7.0, chargeRate: 0.28, decayRate: 0.78, timeLimit: 26000 }
+      tension: { half: 0.0325, rodK: 0.769, zoneRate: 0.095, swingAmp: 0.040, swingFreq: 2.60, burstAmp: 0.018, burstFreq: 5.2, cursorV: 0.48, cursorAccel: 10.0, chargeRate: 0.28, decayRate: 0.78, timeLimit: 26000 }
     },
     {
       id: 'mythic', name: '신화', weight: 0.2, mult: 2.2, rarity: 'epic', color: '§d', hex: (0xFFF2A6FF | 0),
       priceMin: 60000, priceMax: 120000,
       hint: '신화급 입질!! 바늘구멍 같은 포획 범위 — 빠른 꺾기와 급가속을 버텨라!',
-      tension: { half: 0.0187, rodK: 1.15, zoneRate: 0.037, swingAmp: 0.035, swingFreq: 3.20, burstAmp: 0.015, burstFreq: 6.2, cursorV: 0.42, cursorAccel: 6.5, chargeRate: 0.27, decayRate: 0.86, timeLimit: 24000 }
+      tension: { half: 0.0187, rodK: 1.15, zoneRate: 0.037, swingAmp: 0.035, swingFreq: 3.20, burstAmp: 0.015, burstFreq: 6.2, cursorV: 0.42, cursorAccel: 10.0, chargeRate: 0.27, decayRate: 0.86, timeLimit: 24000 }
     }
   ]
   var GRADE_BY_ID = {}
@@ -876,26 +876,26 @@ global.FishingCore = (function () {
   //   기존 사인 3중 합 대신, 라운드 시드(patSeed)로 결정론적 '이동 스케줄'(구간 목록)을 만든다.
   //   · 서버·클라가 같은 round(patSeed·patLevel·cursorV·timeLimit·wallHalf)로 같은 스케줄을 계산 → 오차 0.
   //   · 모든 이동은 등가속 램프 사다리꼴 속도 프로파일이라 순간 속도의 최대값 = 구간 최고 속도(v) 이고,
-  //     v 는 방향별 하드 캡을 넘지 않는다 — 오른쪽(v>0) ≤ 0.90 × cursorV · 왼쪽(v<0) ≤ 0.88 × cursorV.
-  //     (2026-12-29 형락님 "내림 88퍼 올림 90퍼" — 100% 초과 금지, 꾹 누른 커서로 100% 따라잡기 가능.)
+  //     v 는 방향별 하드 캡을 넘지 않는다 — 오른쪽(v>0) ≤ 0.85 × cursorV · 왼쪽(v<0) ≤ 0.82 × cursorV.
+  //     (2026-12-29 형락님 "올림 85 내림 82퍼" — 100% 초과 금지, 꾹 누른 커서로 100% 따라잡기 가능.)
   //   · t=0 은 왼쪽 벽에 딱 붙은 박스 중심(u=wallHalf)에서 시작 — clampZone 에 가려 멈춰 보이는 구간 없이
   //     0초부터 바로 오른쪽으로 출발한다(2026-12-29 형락님 "그래 바로 출발" — startHold 0 · startRamp 0.05).
   //   · 벽 정체 금지: 출발 이후 모든 목표 위치를 실제 포획 범위 반폭 wallHalf 안쪽 여백 [wallHalf+pad, 1−wallHalf−pad]
   //     안에서만 움직인다 → 게임 도중 clampZone 이 끝벽에 붙는 일 자체가 없다(벽 정체 0초).
   //   · 등급(patLevel 0 일반 → 4 신화)이 오를수록 램프·정지가 짧아지고 어려운 패턴 가중치가 커진다.
   var PATTERN_VERSION = 3
-  var PATTERN_CAP_UP = 0.90     // 오른쪽(증가·올림) 방향 순간 속도 상한 × cursorV (2026-12-29 형락님 "올림 90퍼")
-  var PATTERN_CAP_DOWN = 0.88   // 왼쪽(하강·내림) 방향 순간 속도 상한 × cursorV (2026-12-29 형락님 "내림 88퍼")
+  var PATTERN_CAP_UP = 0.85     // 오른쪽(증가·올림) 방향 순간 속도 상한 × cursorV (2026-12-29 형락님 "올림 85")
+  var PATTERN_CAP_DOWN = 0.82   // 왼쪽(하강·내림) 방향 순간 속도 상한 × cursorV (2026-12-29 형락님 "내림 82퍼")
   var PATTERN_WALL_PAD = 0.03
   var PATTERN_NAMES = ['glide', 'dash', 'fakeout', 'jitter', 'stopGo', 'stair', 'breath', 'wave', 'wallTap', 'dashStopReturn', 'feintDash', 'shuttle']
   //   패턴 12종(기본 유영 glide 포함 · 특수 패턴 11종):
   //     glide          기본 유영 — 느긋하게 반대편으로
-  //     dash           전력 질주 — 먼 쪽 끝까지 상한(올림 0.90 · 내림 0.88 cursorV)까지 쫙
+  //     dash           전력 질주 — 먼 쪽 끝까지 상한(올림 0.85 · 내림 0.82 cursorV)까지 쫙
   //     fakeout        페이크 반전 — 한쪽으로 달리다 뚝 멈추고 반대로
   //     jitter         잔파도 떨림 — 짧고 빠른 왕복 흔들기
   //     stopGo         급정지 후 재가속 — 숨 고르기 뒤 갑자기 팍
   //     stair          계단식 톡톡 이동 — 짧은 버스트 + 정지를 계단처럼 3~5번
-  //     breath         느린 숨 고르기 후 기습 — 천천히 밀리다 상한(올림 0.90 · 내림 0.88 cursorV)으로 급습
+  //     breath         느린 숨 고르기 후 기습 — 천천히 밀리다 상한(올림 0.85 · 내림 0.82 cursorV)으로 급습
   //     wave           진폭 커지는 지그재그 파동 — 좌우 진폭이 점점 커진다
   //     wallTap        끝벽 2연속 페이크 — 오른쪽 끝에 톡 → 살짝 뒤로 → 다시 끝에 톡
   //     dashStopReturn ① 우측 질주 → 급정지 → 왼쪽 복귀
@@ -987,7 +987,7 @@ global.FishingCore = (function () {
     var du = tg - u0
     var D = Math.abs(du)
     if (D < 0.0008) return
-    //   방향별 하드 캡 — 오른쪽(du>0) 0.90 × cursorV · 왼쪽(du<0) 0.88 × cursorV
+    //   방향별 하드 캡 — 오른쪽(du>0) 0.85 × cursorV · 왼쪽(du<0) 0.82 × cursorV
     var capV = b.cv * (du < 0 ? PATTERN_CAP_DOWN : PATTERN_CAP_UP)
     var vWant = frac * b.cv
     if (vWant > capV) vWant = capV
@@ -1158,7 +1158,7 @@ global.FishingCore = (function () {
     if (fracSlow > 0.18) fracSlow = 0.18
     patPushMove(b, b.u + dirSlow * dSlow, fracSlow, 0.16, 0.14)
     patPushHold(b, patSeedRange(b.st, 0.08, 0.20) * tune.holdScale)
-    //   기습 — 상한(올림 0.90 · 내림 0.88 cursorV)까지 먼 쪽 끝까지 팍
+    //   기습 — 상한(올림 0.85 · 내림 0.82 cursorV)까지 먼 쪽 끝까지 팍
     var dir = b.u <= mid ? 1 : -1
     var target = dir > 0 ? patAtRange(b, 0.86, 1.00) : patAtRange(b, 0.00, 0.14)
     if (Math.abs(target - b.u) < 0.40 * patW(b)) {
