@@ -931,23 +931,24 @@ global.FishingCore = (function () {
       weights: { glide: 12, dash: 14, stopGo: 6, jitter: 6, stair: 4, fakeout: 12, breath: 6, wave: 12, wallTap: 12, dashStopReturn: 6, feintDash: 5, shuttle: 5 },
       forced: ['shuttle', 'feintDash', 'fakeout', 'dash']
     },
-    { // 3 전설 — 시그니처(질주→급정지→복귀 · 페이크→급발진 · 셔틀 · 벽톡) 매 라운드 포함, 기본 유영 거의 없음
+    { // 3 전설 — 시그니처(셔틀 · 페이크→급발진) 유지, 급반전 맛은 살리되 '쉬지 않고 와리가리'만 줄임 (2026-12-29 형락님 "계속 와리가리 치는게 문제야")
+      //   jitter 9→3 대폭↓ · 왕복 위주(wave·shuttle·dashStopReturn·wallTap)↓ · 짜릿한 한방(dash)↑·fakeout/feintDash 유지 · holdScale 0.56→0.68(+21.4%) · rest 0.085~0.22→0.115~0.30(+35%)
       startHoldMin: 0, startHoldMax: 0, startRamp: 0.05, startMin: 0.46, startMax: 0.64,
       glideMin: 0.40, glideMax: 0.66, glideRamp: 0.075,
-      dashRamp: 0.11, stopRamp: 0.06, holdScale: 0.56,
-      restMin: 0.085, restMax: 0.22,
+      dashRamp: 0.11, stopRamp: 0.06, holdScale: 0.68,
+      restMin: 0.115, restMax: 0.30,
       jitterFMin: 3.4, jitterFMax: 5.4,
-      weights: { glide: 2, dash: 10, stopGo: 3, jitter: 9, stair: 2, fakeout: 15, breath: 4, wave: 14, wallTap: 13, dashStopReturn: 9, feintDash: 9, shuttle: 10 },
-      forced: ['shuttle', 'dashStopReturn', 'feintDash']
+      weights: { glide: 6, dash: 18, stopGo: 6, jitter: 3, stair: 6, fakeout: 14, breath: 8, wave: 8, wallTap: 10, dashStopReturn: 6, feintDash: 9, shuttle: 6 },
+      forced: ['shuttle', 'feintDash']
     },
-    { // 4 신화 — 기본 유영 0, 램프·정지 최소, 어려운 패턴 위주
+    { // 4 신화 — 기본 유영 소폭(4) · 잔파도(jitter)·왕복 위주↓ · 램프 최소 유지 · holdScale 0.42→0.51(+21.4%) · rest 0.05~0.14→0.065~0.182(+30%) (2026-12-29 형락님 "계속 와리가리 치는게 문제야")
       startHoldMin: 0, startHoldMax: 0, startRamp: 0.05, startMin: 0.48, startMax: 0.66,
       glideMin: 0.44, glideMax: 0.72, glideRamp: 0.055,
-      dashRamp: 0.08, stopRamp: 0.05, holdScale: 0.42,
-      restMin: 0.05, restMax: 0.14,
+      dashRamp: 0.08, stopRamp: 0.05, holdScale: 0.51,
+      restMin: 0.065, restMax: 0.182,
       jitterFMin: 3.8, jitterFMax: 6.2,
-      weights: { glide: 0, dash: 9, stopGo: 2, jitter: 10, stair: 1, fakeout: 15, breath: 3, wave: 16, wallTap: 13, dashStopReturn: 10, feintDash: 10, shuttle: 11 },
-      forced: ['shuttle', 'dashStopReturn', 'feintDash']
+      weights: { glide: 4, dash: 18, stopGo: 6, jitter: 3, stair: 5, fakeout: 14, breath: 7, wave: 8, wallTap: 10, dashStopReturn: 7, feintDash: 10, shuttle: 8 },
+      forced: ['shuttle', 'feintDash']
     }
   ]
   //   Park–Miller 난수(48271) — 2^53 안에서 정확한 정수 연산이라 Rhino·QuickJS·V8 모두 같은 값을 낸다.
@@ -1304,22 +1305,29 @@ global.FishingCore = (function () {
     patPushHold(b, patSeedRange(st, tune.restMin, tune.restMax) * 0.60)
     //   2) 등급별 필수 패턴(시드로 순서를 돌린다 — 매 라운드 같은 순서로 시작하지 않게)
     var forced = tune.forced
+    var lastPat = ''
     if (forced && forced.length) {
       rot = Math.floor(patSeedNext(st) * forced.length)
       for (i = 0; i < forced.length; i++) {
         if (b.t > b.limit + 1.2) break
         item = forced[(i + rot) % forced.length]
         patEmit(b, item)
+        lastPat = item
         b.tag = 'rest'
         patPushHold(b, patSeedRange(st, tune.restMin, tune.restMax))
       }
     }
     //   3) 라운드가 끝날 때까지 가중치 풀에서 패턴을 계속 뽑는다
+    //      전설·신화(level≥3) 한정 1줄 가드: 같은 패턴이 연속으로 붙지 않게 한 번 다시 뽑는다.
+    //      (일반·고급·희귀는 b.level >= 3 이 거짓이라 시드 소비·스케줄이 1바이트도 바뀌지 않는다.)
     guard = 0
     while (b.t < b.limit + 3.5 && guard < 160) {
       guard++
       var picked = patPickWeighted(b, tune.weights)
       if (!picked) break
+      if (b.level >= 3 && picked === lastPat) picked = patPickWeighted(b, tune.weights)
+      if (!picked) break
+      lastPat = picked
       patEmit(b, picked)
       b.tag = 'rest'
       patPushHold(b, patSeedRange(st, tune.restMin, tune.restMax))
