@@ -212,9 +212,9 @@ global.FishingCore = (function () {
     {
       base: 'bait_dragon', id: 'kubejs:bait_dragon', name: '용왕의 떡밥', tier: 5, price: 7000, stack: 16, color: '§d§l',
       desc: '용왕의 비늘을 갈아 넣은 최고급 떡밥. 신화 어종 확률이 크게 오른다.',
-      summary: '입질 -22% · 포획 범위 +35% · 감쇠 -20% · 희귀 2.0× · 전설 3.0× · 신화 10×',
-      shopLines: ['입질 -22% · 포획 범위 +35% · 감쇠 -20%', '전설 3.0× · 신화 10×'],
-      effects: { biteMult: 0.78, boxMult: 1.35, chargeMult: 1.15, decayMult: 0.80, gradeMult: { common: 0.06, uncommon: 0.55, rare: 2.00, legendary: 3.00, mythic: 10.00 }, sizeBias: 0.22 }
+      summary: '입질 -22% · 포획 범위 +35% · 감쇠 -20% · 희귀 2.0× · 전설 3.5× · 신화 14.5×',
+      shopLines: ['입질 -22% · 포획 범위 +35% · 감쇠 -20%', '전설 3.5× · 신화 14.5×'],
+      effects: { biteMult: 0.78, boxMult: 1.35, chargeMult: 1.15, decayMult: 0.80, gradeMult: { common: 0.06, uncommon: 0.55, rare: 2.00, legendary: 3.50, mythic: 14.50 }, sizeBias: 0.22 }
     }
   ]
   var BAIT_BY_BASE = {}
