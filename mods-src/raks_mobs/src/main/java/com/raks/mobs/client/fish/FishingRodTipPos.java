@@ -40,7 +40,22 @@ import java.util.concurrent.ConcurrentHashMap;
  *     (d) 조회는 반드시 bobber 소유자 UUID 의 슬롯만(로컬 1P → 1P 슬롯만, 그 외 → 3P 슬롯만) 읽고,
  *         TTL(0.4초) · 뷰 팁 sanity · 눈에서 3.5블록 클램프를 통과한 것만 사용, 아니면 owner 기반 수학 폴백.
  *
- * <h3>1인칭(뷰 공간) · 3인칭(메인 카메라 기준 월드) 좌표계 — 1.21.1 바닐라 바이트코드 확인</h3>
+ * <h3>2026-12-29 2차 수정 — "던지고 화면돌리면 줄위치 변경됨 · 1인칭도 동일"</h3>
+ *   · 3인칭(사진: F5 에서 시점을 돌리면 줄 시작점이 허공 왼쪽으로 ~3.5블록 밀림):
+ *     F5 카메라는 `Camera.setup(detached=true)` 에서 **눈 위치에서 시선 반대쪽 4블록 뒤로 move** 하므로,
+ *     시점(yaw/pitch)을 돌리면 **camPos 가 플레이어 주위를 원호로 돈다**.
+ *     그런데 1차 수정은 3P 캡처를 `tip − camPos`(카메라 기준 월드 벡터)로 저장하고 조회 때 **새 camPos** 를 더했다
+ *     → 회전 전 프레임의 카메라 위치와의 차이만큼(최대 4~5블록, 3.5블록 클램프에 걸리면 폴백) 줄 시작점이 통째로 밀렸다.
+ *     수정: 3P 는 **소유자 렌더 위치(getPosition(partial), lerpPos) 기준 상대 벡터 `tipWorld − ownerRenderPos`** 로 저장하고,
+ *     조회 때 현재 프레임의 `owner.getPosition(partialTicks)` 를 더한다. 카메라 위치·회전과 무관하므로 아무리 돌려도 고정.
+ *   · 1인칭(카메라 회전 시 줄 시작점이 낚싯대 끝보다 1프레임 늦게 따라옴):
+ *     엔티티(찌)가 손(ItemInHandRenderer.renderHandsWithItems)보다 먼저 그려져, 조회는 **직전 프레임의 뷰 공간 팁**을 쓴다.
+ *     손 체인의 카메라 의존 부분은 `renderHandsWithItems` 의 sway(`Rx((viewXRot−xBob)·0.1°)·Ry((viewYRot−yBob)·0.1°)`) 뿐인데,
+ *     시선을 휙 돌리면 sway 가 프레임마다 수 도씩 변해(최대 ±18°) 그 차이만큼(수십~100px) 줄 시작점이 로드 끝에서 떨어져 보였다.
+ *     수정: 1P 캡처에 sway X/Y·attackAnim 을 함께 저장하고, 조회 프레임의 같은 값으로 `M(now)·M(cap)⁻¹` 회전 보정한다
+ *     (M = sway · 스윙 이동 · 팔 이동 · 스윙 회전). 나머지 팔·디스플레이·bobView·bobHurt 는 그대로라 1프레임 지연이 0 이 된다.
+ *
+ * <h3>1인칭(뷰 공간) · 3인칭(소유자 기준 월드) 좌표계 — 1.21.1 바닐라 바이트코드 확인</h3>
  *   · GameRenderer.renderItemInHand: poseStack = invert(conj(camera.rotation())) = R_cam(뷰→월드) 로 시작,
  *     GPU 모델뷰 = conj(camera.rotation()) = R_cam⁻¹. → 렌더 공간 = 뷰 공간. 즉 poseBefore = R_cam · (손 체인).
  *     1인칭 슬롯에는 conj(R_cam)·rodTipFromPose 결과(= 뷰 공간)를 저장하고, 조회 때 camPos + R_cam·v 로 월드 복원.
@@ -140,11 +155,15 @@ public final class FishingRodTipPos {
     /** 1P 뷰 공간 팁 sanity 한계(블록) — 카메라 앞(−z) 0.05~2.0 · 좌우/상하 ±1.5. */
     public static final float VIEW_TIP_MAX_XY = 1.5F, VIEW_TIP_MIN_Z = -2.0F, VIEW_TIP_MAX_Z = -0.05F;
 
-    /** 플레이어 한 명의 캡처(1P 뷰 공간 · 3P 메인 카메라 기준 월드). */
+    /** 플레이어 한 명의 캡처(1P 뷰 공간 · 3P 소유자 렌더 위치 기준 상대 벡터). */
     public static final class TipRecord {
         public volatile boolean has1p;
         public volatile float fx, fy, fz;
         public volatile long t1p;
+        /** 1P: 캡처 프레임의 손 상태 — sway X/Y(도) 와 attackAnim. 조회 프레임 값으로 1프레임 지연을 보정한다. */
+        public volatile boolean has1pState;
+        public volatile float swayX1p, swayY1p, atk1p;
+        /** 3P: 팁 − 소유자 렌더 위치(lerpPos) 상대 벡터(월드 축). 카메라가 돌아도 불변. */
         public volatile boolean has3p;
         public volatile float tx, ty, tz;
         public volatile long t3p;
@@ -184,7 +203,15 @@ public final class FishingRodTipPos {
         return r;
     }
 
-    /** 테스트용 — 3P 슬롯 직접 기록 */
+    /** 테스트용 — 1P 슬롯 + 손 상태(sway X/Y, attackAnim) 기록 */
+    public static TipRecord putFirstForTest(UUID uuid, float x, float y, float z, long timeNs,
+                                           float swayX, float swayY, float atk) {
+        TipRecord r = putFirstForTest(uuid, x, y, z, timeNs);
+        r.swayX1p = swayX; r.swayY1p = swayY; r.atk1p = atk; r.has1pState = true;
+        return r;
+    }
+
+    /** 테스트용 — 3P 슬롯(소유자 렌더 위치 기준 상대 벡터) 직접 기록 */
     public static TipRecord putThirdForTest(UUID uuid, float x, float y, float z, long timeNs) {
         TipRecord r = recordFor(uuid);
         r.tx = x; r.ty = y; r.tz = z; r.t3p = timeNs; r.has3p = true;
@@ -226,17 +253,34 @@ public final class FishingRodTipPos {
                     if (v == null) return;
                     TipRecord rec = recordOf(player);
                     rec.fx = v.x; rec.fy = v.y; rec.fz = v.z; rec.t1p = now; rec.has1p = true;
+                    // 같은 프레임 손 렌더의 sway·attackAnim 을 함께 저장 → 조회 프레임에서 이 둘만 갈아끼워 1프레임 지연 제거.
+                    if (mc.player instanceof LocalPlayer lp) {
+                        float[] st = firstPersonHandState(lp, capturePartialTicks(mc));
+                        if (st != null) {
+                            rec.swayX1p = st[0]; rec.swayY1p = st[1]; rec.atk1p = st[2]; rec.has1pState = true;
+                        }
+                    }
                     break;
                 }
                 case THIRD_PERSON_RIGHT_HAND:
                 case THIRD_PERSON_LEFT_HAND: {
                     if (local && fpCam) return;                        // 1P 카메라의 로컬 3P 그리기 = 그림자 패스 → 거부
-                    Vec3 eye = player.getEyePosition(0.0F);
-                    Vector3f v = captureThirdPersonRel(poseBefore, leftHand, tip,
-                            player.getX(), player.getY(), player.getZ(), cp, eye);
-                    if (v == null) return;
+                    // poseStack 이동열과 정확히 같은 소유자 '렌더 위치'(lerpPos = getPosition(partial)) 기준으로 저장한다.
+                    float partial = RenderEntityTracker.currentPartial();
+                    double px, py, pz;
+                    Vec3 eye;
+                    if (Float.isFinite(partial)) {
+                        Vec3 op = player.getPosition(partial);
+                        px = op.x; py = op.y; pz = op.z;
+                        eye = player.getEyePosition(partial);
+                    } else {
+                        px = player.getX(); py = player.getY(); pz = player.getZ();
+                        eye = player.getEyePosition(0.0F);
+                    }
+                    Vector3f rel = captureThirdPersonOwnerRel(poseBefore, leftHand, tip, px, py, pz, cp, eye);
+                    if (rel == null) return;
                     TipRecord rec = recordOf(player);
-                    rec.tx = v.x; rec.ty = v.y; rec.tz = v.z; rec.t3p = now; rec.has3p = true;
+                    rec.tx = rel.x; rec.ty = rel.y; rec.tz = rel.z; rec.t3p = now; rec.has3p = true;
                     break;
                 }
                 default:
@@ -259,18 +303,20 @@ public final class FishingRodTipPos {
     }
 
     /**
-     * 3인칭 캡처: poseBefore 가 '메인 카메라 기준 월드' 일 때만 통과.
-     *   (a) poseBefore 이동열이 (플레이어 − 메인 카메라) 와 3.5블록 이내 — 그림자 전용 모델뷰(태양 시점)면 여기서 탈락.
-     *   (b) camPos + v 가 소유자 눈에서 MAX_TIP_DIST(3.5) 이내.
+     * 3인칭 캡처: poseBefore 가 '메인 카메라 기준 월드' 일 때만 통과해 **소유자 렌더 위치 기준 상대 벡터**를 돌려준다.
+     *   (a) poseBefore 이동열이 (소유자 렌더 위치 − 메인 카메라) 와 3.5블록 이내 — 그림자 전용 모델뷰(태양 시점)면 여기서 탈락.
+     *   (b) 월드 팁(camPos + v) 이 소유자 눈에서 MAX_TIP_DIST(3.5) 이내.
+     *   · 반환값 = tipWorld − (px, py, pz) (월드 축). 카메라가 돌아 camPos 가 바뀌어도 소유자 기준이라 불변.
      */
-    public static Vector3f captureThirdPersonRel(Matrix4f poseBefore, boolean leftHand, float[] tipPx,
-                                                 double px, double py, double pz, Vec3 camPos, Vec3 eye) {
-        if (poseBefore == null || tipPx == null || camPos == null) return null;
+    public static Vector3f captureThirdPersonOwnerRel(Matrix4f poseBefore, boolean leftHand, float[] tipPx,
+                                                      double px, double py, double pz, Vec3 camPos, Vec3 eye) {
+        if (poseBefore == null || tipPx == null || camPos == null || eye == null) return null;
         if (!poseIsMainCameraRelative(poseBefore, px, py, pz, camPos)) return null;
         Vector3f v = rodTipFromPose(poseBefore, false, leftHand, tipPx);
         if (v == null) return null;
         if (!thirdTipInReach(v.x, v.y, v.z, camPos, eye)) return null;
-        return v;
+        double wx = camPos.x + (double) v.x, wy = camPos.y + (double) v.y, wz = camPos.z + (double) v.z;
+        return new Vector3f((float) (wx - px), (float) (wy - py), (float) (wz - pz));
     }
 
     /** 3인칭 poseBefore 이동열이 (플레이어 위치 − 메인 카메라) 와 일치하는가(메인 패스 검증). */
@@ -324,7 +370,22 @@ public final class FishingRodTipPos {
             boolean local = owner == mc.player;
             boolean fpCam = isFirstPersonCamera(mc);
             Vec3 eye = owner.getEyePosition(partialTicks);
-            return resolveWorldFromSlots(local, fpCam, rec, System.nanoTime(), cam.rotation(), cp, eye);
+            Vec3 ownerPos = owner.getPosition(partialTicks);
+            // 1P: 직전 프레임 캡처의 sway·스윙을 현재 프레임 값으로 갈아끼워 1프레임 지연(회전 시 줄이 로드 끝보다 늦게 따라옴) 제거.
+            if (local && fpCam && rec != null && rec.has1p && rec.has1pState && mc.player instanceof LocalPlayer lp) {
+                float[] nowState = firstPersonHandState(lp, partialTicks);
+                if (nowState != null) {
+                    Vector3f cur = correctFirstPersonViewForNow(rec.fx, rec.fy, rec.fz, firstPersonRightArm(owner),
+                            rec.atk1p, rec.swayX1p, rec.swayY1p, nowState[2], nowState[0], nowState[1]);
+                    if (cur != null) {
+                        TipRecord tmp = new TipRecord();
+                        tmp.has1p = true; tmp.t1p = rec.t1p;
+                        tmp.fx = cur.x; tmp.fy = cur.y; tmp.fz = cur.z;
+                        rec = tmp;
+                    }
+                }
+            }
+            return resolveWorldFromSlots(local, fpCam, rec, System.nanoTime(), cam.rotation(), cp, eye, ownerPos);
         } catch (Throwable t) {
             return null;
         }
@@ -333,12 +394,12 @@ public final class FishingRodTipPos {
     /**
      * 순수 조회 로직(단위 테스트 가능):
      *   local && firstPersonCamera → 1P 슬롯(뷰 공간) × camRot + camPos.
-     *   그 외 → 3P 슬롯(메인 카메라 기준 월드) + camPos.
+     *   그 외 → 3P 슬롯(소유자 렌더 위치 기준 상대) + ownerPos(현재 프레임 lerpPos). **camPos·camRot 를 쓰지 않는다.**
      * TTL 초과·비정상 값·눈에서 MAX_TIP_DIST 초과 → null(호출측이 수학 폴백).
      */
     public static Vec3 resolveWorldFromSlots(boolean local, boolean firstPersonCamera, TipRecord rec, long now,
-                                             Quaternionf camRot, Vec3 camPos, Vec3 ownerEye) {
-        if (rec == null || camRot == null || camPos == null) return null;
+                                             Quaternionf camRot, Vec3 camPos, Vec3 ownerEye, Vec3 ownerPos) {
+        if (rec == null || camRot == null || camPos == null || ownerPos == null) return null;
         if (local && firstPersonCamera) {
             if (!rec.has1p) return null;
             long age = now - rec.t1p;
@@ -352,7 +413,7 @@ public final class FishingRodTipPos {
         if (!rec.has3p) return null;
         long age = now - rec.t3p;
         if (age < 0 || age > CAPTURE_TTL_NS) return null;
-        Vec3 out = new Vec3(camPos.x + rec.tx, camPos.y + rec.ty, camPos.z + rec.tz);
+        Vec3 out = new Vec3(ownerPos.x + rec.tx, ownerPos.y + rec.ty, ownerPos.z + rec.tz);
         return inReach(out, ownerEye) ? out : null;
     }
 
@@ -537,6 +598,94 @@ public final class FishingRodTipPos {
 
     public static float[] firstPersonViewTip(float[] tipPx, boolean rightArm) {
         return firstPersonViewTip(tipPx, rightArm, 0.0F, 0.0F, 0.0F);
+    }
+
+    /** 1인칭에서 낚싯대를 든 팔이 오른팔인가 — firstPersonTipOrNull 과 같은 규칙. */
+    public static boolean firstPersonRightArm(Player owner) {
+        try {
+            boolean mainRight = owner.getMainArm() == HumanoidArm.RIGHT;
+            if (owner.getMainHandItem().getItem() instanceof FishingRodItem) return mainRight;
+            return !mainRight;
+        } catch (Throwable t) {
+            return true;
+        }
+    }
+
+    /**
+     * 손 렌더(renderHandsWithItems · renderArmWithItem)와 같은 식으로, 1인칭 손 체인의 **카메라·스윙 의존 값**을 구한다.
+     *   [0] swayX(도) = (getViewXRot(partial) − lerp(xBobO,xBob)) · 0.1
+     *   [1] swayY(도) = (getViewYRot(partial) − lerp(yBobO,yBob)) · 0.1
+     *   [2] attackAnim = getAttackAnim(partial)
+     */
+    public static float[] firstPersonHandState(LocalPlayer lp, float partial) {
+        if (lp == null) return null;
+        try {
+            float xb = Mth.lerp(partial, lp.xBobO, lp.xBob);
+            float yb = Mth.lerp(partial, lp.yBobO, lp.yBob);
+            float sx = (lp.getViewXRot(partial) - xb) * 0.1F;
+            float sy = (lp.getViewYRot(partial) - yb) * 0.1F;
+            float atk = lp.getAttackAnim(partial);
+            return new float[] { sx, sy, atk };
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    /**
+     * 1인칭 손 체인의 '카메라·스윙 의존' 부분 행렬:
+     *   M(t) = Rx(swayX)·Ry(swayY) · T_swing(atk) · T_arm · R_attack(atk)
+     * renderHandsWithItems / renderArmWithItem(else 가지만 해당 — 낚싯대) / applyItemArmAttackTransform 순서 그대로.
+     */
+    public static Matrix4f firstPersonHandMatrix(boolean rightArm, float attackAnim, float swayX, float swayY) {
+        int side = rightArm ? 1 : -1;
+        Matrix4f m = new Matrix4f();
+        if (swayX != 0.0F) m.rotate(new Quaternionf().rotationX(swayX * DEG));
+        if (swayY != 0.0F) m.rotate(new Quaternionf().rotationY(swayY * DEG));
+        if (!(attackAnim > 1.0E-4F)) attackAnim = 0.0F;
+        float sw1 = 0.0F, sw2 = 0.0F, sw3 = 0.0F;
+        if (attackAnim > 0.0F) {
+            float root = (float) Math.sqrt(attackAnim);
+            sw1 = Mth.sin(root * (float) Math.PI);
+            sw2 = Mth.sin(root * (float) Math.PI * 2.0F);
+            sw3 = Mth.sin(attackAnim * (float) Math.PI);
+            m.translate(side * -0.4F * sw1, 0.2F * sw2, -0.2F * sw3);
+        }
+        m.translate(side * ARM_X, ARM_Y, ARM_Z);
+        if (attackAnim > 0.0F) {
+            float fs = Mth.sin(attackAnim * attackAnim * (float) Math.PI);
+            m.rotate(new Quaternionf().rotationY(side * (45.0F + fs * -20.0F) * DEG));
+            m.rotate(new Quaternionf().rotationZ(side * sw1 * -20.0F * DEG));
+            m.rotate(new Quaternionf().rotationX(sw1 * -80.0F * DEG));
+            m.rotate(new Quaternionf().rotationY(side * -45.0F * DEG));
+        }
+        return m;
+    }
+
+    /**
+     * 1P 캡처(이전 프레임)의 뷰 공간 팁을 **현재 프레임의 sway·스윙**으로 회전 보정한다.
+     *   결과 = M(now) · M(cap)⁻¹ · L_cap  (M = firstPersonHandMatrix).
+     *   팔·디스플레이 변환과 bobView·bobHurt 는 캡처에 이미 들어 있고 프레임 간 변화가 미미하므로 그대로 둔다.
+     */
+    public static Vector3f correctFirstPersonViewForNow(float fx, float fy, float fz, boolean rightArm,
+                                                        float capAtk, float capSwayX, float capSwayY,
+                                                        float nowAtk, float nowSwayX, float nowSwayY) {
+        if (!(Float.isFinite(fx) && Float.isFinite(fy) && Float.isFinite(fz))) return null;
+        try {
+            Matrix4f cap = firstPersonHandMatrix(rightArm, capAtk, capSwayX, capSwayY);
+            Matrix4f delta = firstPersonHandMatrix(rightArm, nowAtk, nowSwayX, nowSwayY).mul(cap.invert());
+            return delta.transformPosition(new Vector3f(fx, fy, fz));
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    private static float capturePartialTicks(Minecraft mc) {
+        try {
+            if (mc != null && mc.getTimer() != null) {
+                return mc.getTimer().getGameTimeDeltaPartialTick(true);
+            }
+        } catch (Throwable ignored) {}
+        return 0.0F;
     }
 
     public static float[] firstPersonViewTip(float[] tipPx, boolean rightArm, float attackAnim, float swayX, float swayY) {

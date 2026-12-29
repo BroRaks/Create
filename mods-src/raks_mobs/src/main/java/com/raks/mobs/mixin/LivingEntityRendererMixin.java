@@ -27,7 +27,7 @@ public abstract class LivingEntityRendererMixin {
     private void raks_mobs$pushLivingEntity(LivingEntity entity, float yaw, float partial, PoseStack pose,
                                            MultiBufferSource buffer, int light, CallbackInfo ci) {
         try {
-            if (entity instanceof Player player) RenderEntityTracker.push(player);
+            if (entity instanceof Player player) RenderEntityTracker.push(player, partial);
         } catch (Throwable ignored) {}
     }
 
