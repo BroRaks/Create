@@ -876,12 +876,16 @@ global.FishingCore = (function () {
   //   기존 사인 3중 합 대신, 라운드 시드(patSeed)로 결정론적 '이동 스케줄'(구간 목록)을 만든다.
   //   · 서버·클라가 같은 round(patSeed·patLevel·cursorV·timeLimit·wallHalf)로 같은 스케줄을 계산 → 오차 0.
   //   · 모든 이동은 등가속 램프 사다리꼴 속도 프로파일이라 순간 속도의 최대값 = 구간 최고 속도(v) 이고,
-  //     v 는 항상 0.95 × cursorV 이하로만 만든다(100% 초과 금지 — 꾹 누른 커서로 100% 따라잡기 가능).
-  //   · t=0 은 왼쪽 벽(u=0) — 잠깐 멈췄다가 오른쪽으로 부드럽게 출발한다(기존 왼쪽 벽 시작 감각 유지).
+  //     v 는 방향별 하드 캡을 넘지 않는다 — 오른쪽(v>0) ≤ 0.95 × cursorV · 왼쪽(v<0) ≤ 0.92 × cursorV.
+  //     (2026-12-29 형락님 "내려가는 최대속도는 92퍼로" — 100% 초과 금지, 꾹 누른 커서로 100% 따라잡기 가능.)
+  //   · t=0 은 왼쪽 벽에 딱 붙은 박스 중심(u=wallHalf)에서 시작 — clampZone 에 가려 멈춰 보이는 구간 없이
+  //     0초부터 바로 오른쪽으로 출발한다(2026-12-29 형락님 "그래 바로 출발" — startHold 0 · startRamp 0.05).
   //   · 벽 정체 금지: 출발 이후 모든 목표 위치를 실제 포획 범위 반폭 wallHalf 안쪽 여백 [wallHalf+pad, 1−wallHalf−pad]
   //     안에서만 움직인다 → 게임 도중 clampZone 이 끝벽에 붙는 일 자체가 없다(벽 정체 0초).
   //   · 등급(patLevel 0 일반 → 4 신화)이 오를수록 램프·정지가 짧아지고 어려운 패턴 가중치가 커진다.
-  var PATTERN_VERSION = 2
+  var PATTERN_VERSION = 3
+  var PATTERN_CAP_UP = 0.95     // 오른쪽(증가) 방향 순간 속도 상한 × cursorV
+  var PATTERN_CAP_DOWN = 0.92   // 왼쪽(하강) 방향 순간 속도 상한 × cursorV (2026-12-29 형락님 "내려가는 최대속도는 92퍼로")
   var PATTERN_WALL_PAD = 0.03
   var PATTERN_NAMES = ['glide', 'dash', 'fakeout', 'jitter', 'stopGo', 'stair', 'breath', 'wave', 'wallTap', 'dashStopReturn', 'feintDash', 'shuttle']
   //   패턴 12종(기본 유영 glide 포함 · 특수 패턴 11종):
@@ -898,50 +902,50 @@ global.FishingCore = (function () {
   //     feintDash      ② 중간 급정지 → 왼쪽 페이크 → 우측 급발진
   //     shuttle        ③ 좌우 연속 급발진 셔틀(2~3회 왕복)
   var PAT_TUNE = [
-    { // 0 일반 — 느긋한 기본 유영 위주, 가끔 질주·정지·톡톡
-      startHoldMin: 0.16, startHoldMax: 0.30, startRamp: 0.42, startMin: 0.40, startMax: 0.55,
-      glideMin: 0.24, glideMax: 0.48, glideRamp: 0.26,
-      dashRamp: 0.18, stopRamp: 0.09, holdScale: 1.35,
-      restMin: 0.34, restMax: 0.72,
+    { // 0 일반 — 기본 유영 비중을 낮추고 질주·정지·떨림·페이크를 자주 섞는다 (2026-12-29 난이도 상향)
+      startHoldMin: 0, startHoldMax: 0, startRamp: 0.05, startMin: 0.40, startMax: 0.55,
+      glideMin: 0.32, glideMax: 0.56, glideRamp: 0.18,
+      dashRamp: 0.12, stopRamp: 0.06, holdScale: 1.00,
+      restMin: 0.24, restMax: 0.52,
       jitterFMin: 2.4, jitterFMax: 3.8,
-      weights: { glide: 48, dash: 12, stopGo: 12, jitter: 12, stair: 12, breath: 4 },
+      weights: { glide: 24, dash: 16, stopGo: 13, jitter: 14, stair: 9, fakeout: 13, breath: 4, wave: 7 },
       forced: []
     },
-    { // 1 고급 — 페이크·파동이 조금씩 섞인다
-      startHoldMin: 0.13, startHoldMax: 0.25, startRamp: 0.34, startMin: 0.42, startMax: 0.58,
-      glideMin: 0.24, glideMax: 0.50, glideRamp: 0.20,
-      dashRamp: 0.14, stopRamp: 0.075, holdScale: 1.15,
-      restMin: 0.28, restMax: 0.60,
+    { // 1 고급 — 페이크·파동·벽톡이 섞이고 기본 유영은 줄어든다
+      startHoldMin: 0, startHoldMax: 0, startRamp: 0.05, startMin: 0.42, startMax: 0.58,
+      glideMin: 0.34, glideMax: 0.60, glideRamp: 0.14,
+      dashRamp: 0.10, stopRamp: 0.05, holdScale: 0.85,
+      restMin: 0.20, restMax: 0.42,
       jitterFMin: 2.8, jitterFMax: 4.4,
-      weights: { glide: 36, dash: 14, stopGo: 12, jitter: 10, stair: 10, fakeout: 8, breath: 5, wave: 5 },
-      forced: ['dash']
+      weights: { glide: 16, dash: 17, stopGo: 12, jitter: 12, stair: 7, fakeout: 15, breath: 5, wave: 11, wallTap: 5 },
+      forced: ['dash', 'fakeout']
     },
-    { // 2 희귀 — 질주·페이크가 본격적으로, 시그니처도 가끔
-      startHoldMin: 0.10, startHoldMax: 0.20, startRamp: 0.28, startMin: 0.45, startMax: 0.62,
-      glideMin: 0.26, glideMax: 0.52, glideRamp: 0.15,
-      dashRamp: 0.11, stopRamp: 0.055, holdScale: 1.00,
-      restMin: 0.20, restMax: 0.46,
+    { // 2 희귀 — 기본 유영 최소화, 질주·페이크·셔틀·벽톡·복귀 위주
+      startHoldMin: 0, startHoldMax: 0, startRamp: 0.05, startMin: 0.45, startMax: 0.62,
+      glideMin: 0.36, glideMax: 0.62, glideRamp: 0.10,
+      dashRamp: 0.08, stopRamp: 0.038, holdScale: 0.72,
+      restMin: 0.13, restMax: 0.30,
       jitterFMin: 3.1, jitterFMax: 4.8,
-      weights: { glide: 20, dash: 14, stopGo: 10, jitter: 8, stair: 7, fakeout: 12, breath: 6, wave: 8, wallTap: 5, dashStopReturn: 4, feintDash: 3, shuttle: 3 },
-      forced: ['dash', 'fakeout', 'stopGo']
+      weights: { glide: 4, dash: 14, stopGo: 6, jitter: 8, stair: 4, fakeout: 14, breath: 6, wave: 12, wallTap: 12, dashStopReturn: 8, feintDash: 6, shuttle: 6 },
+      forced: ['shuttle', 'feintDash', 'fakeout', 'dash']
     },
-    { // 3 전설 — 시그니처(질주→급정지→복귀 · 페이크→급발진 · 셔틀) 매 라운드 포함
-      startHoldMin: 0.08, startHoldMax: 0.16, startRamp: 0.22, startMin: 0.46, startMax: 0.64,
-      glideMin: 0.28, glideMax: 0.56, glideRamp: 0.11,
-      dashRamp: 0.08, stopRamp: 0.04, holdScale: 0.80,
-      restMin: 0.13, restMax: 0.32,
+    { // 3 전설 — 시그니처(질주→급정지→복귀 · 페이크→급발진 · 셔틀 · 벽톡) 매 라운드 포함, 기본 유영 거의 없음
+      startHoldMin: 0, startHoldMax: 0, startRamp: 0.05, startMin: 0.46, startMax: 0.64,
+      glideMin: 0.40, glideMax: 0.66, glideRamp: 0.075,
+      dashRamp: 0.06, stopRamp: 0.03, holdScale: 0.56,
+      restMin: 0.085, restMax: 0.22,
       jitterFMin: 3.4, jitterFMax: 5.4,
-      weights: { glide: 10, dash: 12, stopGo: 9, jitter: 7, stair: 6, fakeout: 11, breath: 8, wave: 9, wallTap: 8, dashStopReturn: 7, feintDash: 7, shuttle: 6 },
-      forced: ['shuttle', 'dashStopReturn', 'feintDash', 'dash']
+      weights: { glide: 2, dash: 10, stopGo: 3, jitter: 9, stair: 2, fakeout: 15, breath: 4, wave: 14, wallTap: 13, dashStopReturn: 9, feintDash: 9, shuttle: 10 },
+      forced: ['shuttle', 'dashStopReturn', 'feintDash']
     },
-    { // 4 신화 — 램프·정지 최소, 어려운 패턴 위주
-      startHoldMin: 0.05, startHoldMax: 0.12, startRamp: 0.18, startMin: 0.48, startMax: 0.66,
-      glideMin: 0.30, glideMax: 0.60, glideRamp: 0.08,
-      dashRamp: 0.055, stopRamp: 0.03, holdScale: 0.62,
-      restMin: 0.08, restMax: 0.22,
+    { // 4 신화 — 기본 유영 0, 램프·정지 최소, 어려운 패턴 위주
+      startHoldMin: 0, startHoldMax: 0, startRamp: 0.05, startMin: 0.48, startMax: 0.66,
+      glideMin: 0.44, glideMax: 0.72, glideRamp: 0.055,
+      dashRamp: 0.04, stopRamp: 0.025, holdScale: 0.42,
+      restMin: 0.05, restMax: 0.14,
       jitterFMin: 3.8, jitterFMax: 6.2,
-      weights: { glide: 5, dash: 11, stopGo: 8, jitter: 7, stair: 6, fakeout: 11, breath: 9, wave: 10, wallTap: 9, dashStopReturn: 8, feintDash: 8, shuttle: 8 },
-      forced: ['shuttle', 'dashStopReturn', 'feintDash', 'dash']
+      weights: { glide: 0, dash: 9, stopGo: 2, jitter: 10, stair: 1, fakeout: 15, breath: 3, wave: 16, wallTap: 13, dashStopReturn: 10, feintDash: 10, shuttle: 11 },
+      forced: ['shuttle', 'dashStopReturn', 'feintDash']
     }
   ]
   //   Park–Miller 난수(48271) — 2^53 안에서 정확한 정수 연산이라 Rhino·QuickJS·V8 모두 같은 값을 낸다.
@@ -981,7 +985,8 @@ global.FishingCore = (function () {
     var du = tg - u0
     var D = Math.abs(du)
     if (D < 0.0008) return
-    var capV = b.cv * 0.95
+    //   방향별 하드 캡 — 오른쪽(du>0) 0.95 × cursorV · 왼쪽(du<0) 0.92 × cursorV
+    var capV = b.cv * (du < 0 ? PATTERN_CAP_DOWN : PATTERN_CAP_UP)
     var vWant = frac * b.cv
     if (vWant > capV) vWant = capV
     if (!(vWant > 0)) return
@@ -1286,8 +1291,9 @@ global.FishingCore = (function () {
     var rot
     var item
     var guard
-    //   1) 왼쪽 벽 시작 — 잠깐 멈췄다가 오른쪽으로 부드럽게 출발 (기존 감각 유지)
-    //      t=0 은 raw 0(=왼쪽 벽) 에서 시작하고, 첫 이동은 안쪽 여백 [lo, hi] 안의 목표로 간다.
+    //   1) 왼쪽 벽에서 즉시 출발 — startHold 0초(스킵) · startRamp 0.05초.
+    //      t=0 박스 중심은 왼쪽 벽(u=wallHalf), 첫 이동은 즉시 오른쪽 [lo, hi] 안의 목표로 간다.
+    //      (patSeedRange 호출은 startHold 가 0 이어도 유지 — 시드 스트림 순서를 바꾸지 않는다.)
     b.tag = 'startHold'
     patPushHold(b, patSeedRange(st, tune.startHoldMin, tune.startHoldMax))
     b.tag = 'startGlide'
@@ -1339,7 +1345,10 @@ global.FishingCore = (function () {
       lo = midp - 0.03
       hi = midp + 0.03
     }
-    var b = { t: 0, u: 0, segs: [], st: { s: seed }, cv: cv, tune: tune, level: level, limit: limit, tag: '', lo: lo, hi: hi }
+    //   t=0 박스 중심 = 왼쪽 벽에 딱 붙은 위치(he = wallHalf). raw 0 에서 출발하면 clampZone 에 가려
+    //   실제 박스가 절반 폭만큼 움직일 때까지(일반 등급 약 0.5초) 왼쪽 벽에 멈춰 보이므로, 보이는 박스
+    //   중심(he)에서 출발해 t=0 부터 바로 오른쪽으로 움직인다(커서 x0=0 은 그대로, 박스 [0, 2·he]).
+    var b = { t: 0, u: he, segs: [], st: { s: seed }, cv: cv, tune: tune, level: level, limit: limit, tag: '', lo: lo, hi: hi }
     patBuild(b)
     b.tag = 'tail'
     patPushHold(b, 6)
@@ -1379,7 +1388,7 @@ global.FishingCore = (function () {
     if (pseed < 1) pseed = 1
     // 2026-12-29 — 패턴 엔진 v2: 시드(patSeed)·등급 난이도(patLevel)·실제 벽 반폭(wallHalf)을 round 에 실어 보낸다.
     //   · lo=0 · span=1 · t0=0 · gain=1 유지 — zoneAt 이 [0,1] 의 박스 중심을 주고 clampZone(halfEff) 가 [halfEff, 1-halfEff] 로 자른다.
-    //   · t=0 은 왼쪽 벽(zoneAt=0 → 중심 halfEff, 박스 [0, 2·halfEff], 커서 x=0 이 안에 있음).
+    //   · t=0 은 왼쪽 벽(zoneAt=wallHalf → 중심 halfEff, 박스 [0, 2·halfEff], 커서 x0=0 이 안에 있음).
     var rnd = {
       half: half,
       boxWidth: round3(half * 2),
