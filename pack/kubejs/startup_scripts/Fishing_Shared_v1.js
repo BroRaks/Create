@@ -903,52 +903,58 @@ global.FishingCore = (function () {
   //     shuttle        ③ 좌우 연속 급발진 셔틀(2~3회 왕복)
   //   램프(dashRamp·stopRamp) — 2026-12-29 형락님 선택 "③ 둘 다 적당히 (커서 반응 살짝↑ + 물고기 반전 살짝 부드럽게)":
   //     기존 대비 약 1.8~2.0배 완화 → 방향 반전 직후 물고기가 갑자기 확 도망가는 체감 완화. startRamp 0.05 는 유지(왼쪽 벽 즉시 출발).
+  //   속도 계층 (1.5.78 — 2026-12-29 형락님 "좌쭉 우쭉 하는게 지금많아서" + "셋다" + "그리고 천천히가는거도해" + "지금 다 풀악셀이야"):
+  //     · 느림 0.30~0.48 × cursorV : glide(유영) · breath 천천히 밀리기 · stair 계단 한 칸
+  //     · 중간 0.48~0.68 × cursorV : wave 지그재그 · stopGo 재가속 · fakeout 페이크 · wallTap 벽톡 · feintDash 첫 질주 · dashStopReturn 복귀
+  //     · 빠름 최대 0.85/0.82 × cursorV : dash · shuttle · feintDash 급발진 · dashStopReturn 질주 · breath 기습 — 한방 가속일 때만 잠깐
+  //     · 일반·고급의 weights·holdScale·restMin/Max 는 유지하고, 희귀·전설·신화 가중치만 재배분.
   var PAT_TUNE = [
-    { // 0 일반 — 기본 유영 70% 위주, 빡센 무빙(페이크·떨림·벽톡·복귀·셔틀) 제외 + 정지 여유 넉넉 (2026-12-29 형락님 "일반 고급 무빙이 넘많아")
+    { // 0 일반 — 기본 유영 70% 위주, 빡센 무빙(페이크·떨림·벽톡·복귀·셔틀) 제외 + 정지 여유 넉넉 (2026-12-29 형락님 "일반 고급 무빙이 넘많아") · 1.5.78 유영 0.30~0.46 느림
       startHoldMin: 0, startHoldMax: 0, startRamp: 0.05, startMin: 0.40, startMax: 0.55,
-      glideMin: 0.32, glideMax: 0.56, glideRamp: 0.18,
+      glideMin: 0.30, glideMax: 0.46, glideRamp: 0.18,
       dashRamp: 0.23, stopRamp: 0.12, holdScale: 1.30,
       restMin: 0.30, restMax: 0.64,
       jitterFMin: 2.4, jitterFMax: 3.8,
       weights: { glide: 70, stair: 10, stopGo: 6, dash: 5, breath: 4, wave: 5 },
       forced: []
     },
-    { // 1 고급 — 기본 유영 50% 중심, 페이크·벽톡·셔틀·복귀 제외 · 필수 패턴 없음 (2026-12-29 완화)
+    { // 1 고급 — 기본 유영 50% 중심, 페이크·벽톡·셔틀·복귀 제외 · 필수 패턴 없음 (2026-12-29 완화) · 1.5.78 유영 0.30~0.48 느림
       startHoldMin: 0, startHoldMax: 0, startRamp: 0.05, startMin: 0.42, startMax: 0.58,
-      glideMin: 0.34, glideMax: 0.60, glideRamp: 0.14,
+      glideMin: 0.30, glideMax: 0.48, glideRamp: 0.14,
       dashRamp: 0.19, stopRamp: 0.10, holdScale: 1.02,
       restMin: 0.25, restMax: 0.52,
       jitterFMin: 2.8, jitterFMax: 4.4,
       weights: { glide: 50, stair: 12, stopGo: 10, dash: 8, breath: 5, wave: 8, jitter: 7 },
       forced: []
     },
-    { // 2 희귀 — 기본 유영 +8p(12%) · 페이크·떨림·복귀·셔틀·돌진 약간만 감소 · 필수 패턴 유지 (2026-12-29 약간 완화)
+    { // 2 희귀 — 1.5.78 풀악셀 완화: dash 14→7 · shuttle 5→3 · feintDash 5→4 · dashStopReturn 6→4 · wallTap 12→7 · 느림/중간(glide 12→16 · stair 4→8 · stopGo 6→10 · breath 6→10 · wave 12→15 · jitter 6→4) · forced 4종→2종
       startHoldMin: 0, startHoldMax: 0, startRamp: 0.05, startMin: 0.45, startMax: 0.62,
-      glideMin: 0.36, glideMax: 0.62, glideRamp: 0.10,
+      glideMin: 0.30, glideMax: 0.44, glideRamp: 0.10,
       dashRamp: 0.15, stopRamp: 0.075, holdScale: 0.79,
       restMin: 0.13, restMax: 0.30,
       jitterFMin: 3.1, jitterFMax: 4.8,
-      weights: { glide: 12, dash: 14, stopGo: 6, jitter: 6, stair: 4, fakeout: 12, breath: 6, wave: 12, wallTap: 12, dashStopReturn: 6, feintDash: 5, shuttle: 5 },
-      forced: ['shuttle', 'feintDash', 'fakeout', 'dash']
+      weights: { glide: 16, dash: 7, stopGo: 10, jitter: 4, stair: 8, fakeout: 12, breath: 10, wave: 15, wallTap: 7, dashStopReturn: 4, feintDash: 4, shuttle: 3 },
+      forced: ['fakeout', 'breath']
     },
-    { // 3 전설 — 시그니처(셔틀 · 페이크→급발진) 유지, 급반전 맛은 살리되 '쉬지 않고 와리가리'만 줄임 (2026-12-29 형락님 "계속 와리가리 치는게 문제야")
-      //   jitter 9→3 대폭↓ · 왕복 위주(wave·shuttle·dashStopReturn·wallTap)↓ · 짜릿한 한방(dash)↑·fakeout/feintDash 유지 · holdScale 0.56→0.68(+21.4%) · rest 0.085~0.22→0.115~0.30(+35%)
+    { // 3 전설 — 1.5.78 풀악셀 완화: dash 18→7 · shuttle 6→3 · feintDash 9→6 · dashStopReturn 6→4 · wallTap 10→6 · fakeout 14→10 · 느림/중간(glide 6→16 · stair 6→10 · stopGo 6→10 · breath 8→12 · wave 8→13) · forced 2종(급발진 시그니처 1 + 느림 1)
+      //   1.5.77 유지 항목: holdScale 0.68 · rest 0.115~0.30 · jitter 3 · dashRamp 0.11 · stopRamp 0.06
       startHoldMin: 0, startHoldMax: 0, startRamp: 0.05, startMin: 0.46, startMax: 0.64,
-      glideMin: 0.40, glideMax: 0.66, glideRamp: 0.075,
+      glideMin: 0.30, glideMax: 0.44, glideRamp: 0.075,
       dashRamp: 0.11, stopRamp: 0.06, holdScale: 0.68,
       restMin: 0.115, restMax: 0.30,
       jitterFMin: 3.4, jitterFMax: 5.4,
-      weights: { glide: 6, dash: 18, stopGo: 6, jitter: 3, stair: 6, fakeout: 14, breath: 8, wave: 8, wallTap: 10, dashStopReturn: 6, feintDash: 9, shuttle: 6 },
-      forced: ['shuttle', 'feintDash']
+      weights: { glide: 16, dash: 7, stopGo: 10, jitter: 3, stair: 10, fakeout: 10, breath: 12, wave: 13, wallTap: 6, dashStopReturn: 4, feintDash: 6, shuttle: 3 },
+      forced: ['feintDash', 'breath']
     },
-    { // 4 신화 — 기본 유영 소폭(4) · 잔파도(jitter)·왕복 위주↓ · 램프 최소 유지 · holdScale 0.42→0.51(+21.4%) · rest 0.05~0.14→0.065~0.182(+30%) (2026-12-29 형락님 "계속 와리가리 치는게 문제야")
+    { // 4 신화 — 1.5.78 풀악셀 완화: dash 18→7 · shuttle 8→3 · feintDash 10→6 · dashStopReturn 7→4 · wallTap 10→6 · fakeout 14→10 · 느림/중간(glide 4→14 · stair 5→10 · stopGo 6→10 · breath 7→12 · wave 8→15) · forced 2종(급발진 시그니처 1 + 중간 1)
+      //   1.5.77 유지 항목: holdScale 0.51 · rest 0.065~0.182 · jitter 3 · dashRamp 0.08 · stopRamp 0.05
       startHoldMin: 0, startHoldMax: 0, startRamp: 0.05, startMin: 0.48, startMax: 0.66,
-      glideMin: 0.44, glideMax: 0.72, glideRamp: 0.055,
+      glideMin: 0.30, glideMax: 0.46, glideRamp: 0.055,
       dashRamp: 0.08, stopRamp: 0.05, holdScale: 0.51,
       restMin: 0.065, restMax: 0.182,
       jitterFMin: 3.8, jitterFMax: 6.2,
-      weights: { glide: 4, dash: 18, stopGo: 6, jitter: 3, stair: 5, fakeout: 14, breath: 7, wave: 8, wallTap: 10, dashStopReturn: 7, feintDash: 10, shuttle: 8 },
-      forced: ['shuttle', 'feintDash']
+      weights: { glide: 14, dash: 7, stopGo: 10, jitter: 3, stair: 10, fakeout: 10, breath: 12, wave: 15, wallTap: 6, dashStopReturn: 4, feintDash: 6, shuttle: 3 },
+      forced: ['feintDash', 'stopGo']
     }
   ]
   //   Park–Miller 난수(48271) — 2^53 안에서 정확한 정수 연산이라 Rhino·QuickJS·V8 모두 같은 값을 낸다.
@@ -1087,12 +1093,13 @@ global.FishingCore = (function () {
     var d1 = patSeedRange(b.st, 0.16, 0.34) * patW(b)
     if (d1 > room1) d1 = room1 > 0.08 * patW(b) ? room1 : 0.08 * patW(b)
     var mid1 = patClampU(b, b.u + dir * d1)
-    patPushMove(b, mid1, patSeedRange(b.st, 0.88, 0.95), tune.dashRamp, tune.stopRamp)
+    //   1.5.78 속도 계층: fakeout 이동 구간은 중간(0.54~0.68 × cv) — 방향 반전 페이크는 그대로, 풀악셀만 내림
+    patPushMove(b, mid1, patSeedRange(b.st, 0.58, 0.68), tune.dashRamp, tune.stopRamp)
     patPushHold(b, patSeedRange(b.st, 0.06, 0.14) * tune.holdScale)
     var room2 = dir > 0 ? mid1 - b.lo : b.hi - mid1
     var d2 = patSeedRange(b.st, 0.22, 0.42) * patW(b)
     if (d2 > room2) d2 = room2 > 0.10 * patW(b) ? room2 : 0.10 * patW(b)
-    patPushMove(b, patClampU(b, mid1 - dir * d2), patSeedRange(b.st, 0.82, 0.94), tune.dashRamp, tune.stopRamp)
+    patPushMove(b, patClampU(b, mid1 - dir * d2), patSeedRange(b.st, 0.54, 0.66), tune.dashRamp, tune.stopRamp)
   }
   function patJitter(b) {
     var tune = b.tune
@@ -1124,7 +1131,8 @@ global.FishingCore = (function () {
       if (dist > room) dist = room
     }
     if (dist < 0.12 * patW(b)) dist = 0.12 * patW(b)
-    patPushMove(b, b.u + dir * dist, patSeedRange(b.st, 0.90, 0.95), tune.dashRamp * 0.85, tune.stopRamp)
+    //   1.5.78 속도 계층: stopGo 재가속은 중간(0.54~0.68 × cv) — 급정지 후 '팍'은 상대적으로 살리되 풀악셀은 아님
+    patPushMove(b, b.u + dir * dist, patSeedRange(b.st, 0.54, 0.68), tune.dashRamp * 0.85, tune.stopRamp)
   }
   function patStair(b) {
     var tune = b.tune
@@ -1136,7 +1144,8 @@ global.FishingCore = (function () {
       var room = dir > 0 ? b.hi - b.u : b.u - b.lo
       var step = patSeedRange(b.st, 0.05, 0.10) * patW(b)
       if (step > room) break
-      patPushMove(b, b.u + dir * step, patSeedRange(b.st, 0.52, 0.82), 0.035, 0.045)
+      //   1.5.78 속도 계층: 계단 한 칸은 느림(0.32~0.44 × cv)
+      patPushMove(b, b.u + dir * step, patSeedRange(b.st, 0.32, 0.44), 0.035, 0.045)
       patPushHold(b, patSeedRange(b.st, 0.05, 0.13) * tune.holdScale)
     }
   }
@@ -1188,8 +1197,9 @@ global.FishingCore = (function () {
     for (i = 0; i < legs; i++) {
       if (amp > space) amp = space
       var target = i % 2 === 0 ? center + amp : center - amp
-      var frac = 0.60 + 0.05 * i
-      if (frac > 0.90) frac = 0.90
+      //   1.5.78 속도 계층: 파동 지그재그는 중간(0.48~0.68 × cv) — 진폭은 점점 커지되 속도는 풀악셀을 밟지 않는다
+      var frac = 0.48 + 0.035 * i
+      if (frac > 0.68) frac = 0.68
       patPushMove(b, target, frac, 0.05, 0.06)
       patPushHold(b, patSeedRange(b.st, 0.02, 0.05) * b.tune.holdScale)
       amp = amp * growth
@@ -1201,12 +1211,13 @@ global.FishingCore = (function () {
       patPrepMove(b, patAtRange(b, 0.12, 0.32), patSeedRange(b.st, 0.52, 0.68), 0.10, 0.10)
       patPrepHold(b, patSeedRange(b.st, 0.04, 0.09) * tune.holdScale)
     }
-    patPushMove(b, patAtRange(b, 0.92, 1.00), patSeedRange(b.st, 0.90, 0.95), tune.dashRamp, tune.stopRamp)
+    //   1.5.78 속도 계층: 벽톡은 중간 상단(0.60~0.70 · 복귀 0.52~0.64 × cv) — 톡 치는 리듬은 유지, 풀악셀은 아님
+    patPushMove(b, patAtRange(b, 0.92, 1.00), patSeedRange(b.st, 0.60, 0.70), tune.dashRamp, tune.stopRamp)
     patPushHold(b, patSeedRange(b.st, 0.08, 0.16) * tune.holdScale)
     var back = patSeedRange(b.st, 0.14, 0.24) * patW(b)
-    patPushMove(b, b.u - back, patSeedRange(b.st, 0.84, 0.93), tune.dashRamp * 0.80, tune.stopRamp)
+    patPushMove(b, b.u - back, patSeedRange(b.st, 0.52, 0.64), tune.dashRamp * 0.80, tune.stopRamp)
     patPushHold(b, patSeedRange(b.st, 0.04, 0.10) * tune.holdScale)
-    patPushMove(b, patAtRange(b, 0.92, 1.00), patSeedRange(b.st, 0.90, 0.95), tune.dashRamp * 0.80, tune.stopRamp)
+    patPushMove(b, patAtRange(b, 0.92, 1.00), patSeedRange(b.st, 0.60, 0.70), tune.dashRamp * 0.80, tune.stopRamp)
     patPushHold(b, patSeedRange(b.st, 0.06, 0.14) * tune.holdScale)
   }
   function patDashStopReturn(b) {
@@ -1217,7 +1228,8 @@ global.FishingCore = (function () {
     }
     patPushMove(b, patAtRange(b, 0.86, 1.00), patSeedRange(b.st, 0.90, 0.95), tune.dashRamp, tune.stopRamp)
     patPushHold(b, patSeedRange(b.st, 0.12, 0.26) * tune.holdScale)
-    var retFrac = b.level >= 4 ? patSeedRange(b.st, 0.78, 0.94) : patSeedRange(b.st, 0.70, 0.90)
+    //   1.5.78 속도 계층: 질주는 풀악셀 유지 · 왼쪽 복귀는 중간(0.54~0.68 × cv)
+    var retFrac = b.level >= 4 ? patSeedRange(b.st, 0.60, 0.68) : patSeedRange(b.st, 0.54, 0.66)
     patPushMove(b, patAtRange(b, 0.00, 0.30), retFrac, tune.dashRamp * 1.10, tune.stopRamp)
     patPushHold(b, patSeedRange(b.st, 0.05, 0.12) * tune.holdScale)
   }
@@ -1231,7 +1243,8 @@ global.FishingCore = (function () {
     var mid = patAtRange(b, 0.42, 0.58)
     if (mid - b.u < 0.15 * W) mid = b.u + 0.22 * W
     if (mid > patAt(b, 0.62)) mid = patAt(b, 0.62)
-    patPushMove(b, mid, patSeedRange(b.st, 0.90, 0.95), tune.dashRamp, tune.stopRamp)
+    //   1.5.78 속도 계층: 중앙까지는 중간(0.56~0.68) · 왼쪽 페이크 후 마지막 우측 급발진만 풀악셀
+    patPushMove(b, mid, patSeedRange(b.st, 0.56, 0.68), tune.dashRamp, tune.stopRamp)
     patPushHold(b, patSeedRange(b.st, 0.06, 0.14) * tune.holdScale)
     var retreat = patSeedRange(b.st, 0.06, 0.13) * W
     patPushMove(b, b.u - retreat, patSeedRange(b.st, 0.42, 0.62), 0.06, tune.stopRamp)
