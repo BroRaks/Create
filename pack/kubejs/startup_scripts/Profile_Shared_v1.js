@@ -3,6 +3,7 @@
 // 색상표, 해금 방식, 조건 타입을 여기서만 수정하세요. (수정 후에는 게임을 "재시작"해야 적용됩니다)
 // ※ 서버와 접속하는 모든 클라이언트의 kubejs/startup_scripts 에 같은 파일이 있어야 합니다.
 global.ProfileShared = (function () {
+  // 유저 채팅·닉네임 색 (프로필 화면 '색깔' 줄 · 8색) — 2026-12-30 기준 그대로 유지
   var CHAT_COLORS = [
     { id: 'white', label: '흰색', hex: 0xFFFFFF },
     { id: 'yellow', label: '노랑', hex: 0xFFFF55 },
@@ -13,6 +14,49 @@ global.ProfileShared = (function () {
     { id: 'dark_purple', label: '보라', hex: 0xAA00AA },
     { id: 'gray', label: '회색', hex: 0xAAAAAA }
   ]
+
+  // 칭호 색 팔레트 (2026-12-30 확장 — 총 28색 · 7×4 격자)
+  //   · 앞 8색은 CHAT_COLORS 와 id·label·hex 가 100% 같다 (기존 저장 칭호 색 하위 호환)
+  //   · 9번째 red 는 예전 '사냥꾼' 등 칭호 전용 색 (hex 0xFF5555) — 그대로 유지
+  //   · 그 뒤 새 색 19종: 다크 글래스 채팅창(어두운 배경)과 양피지 /프로필 관리 화면 양쪽에서
+  //     모두 읽히도록 너무 어두운 색(차콜 등)은 피하고 밝기 중간~밝은 톤으로 골랐다.
+  //   · Profile_Server_v18 · Profile_Client_v31 · Chat_Server_v1 · Chat_Client_v1 이 모두 이 표를 본다.
+  //   · 추가/변경할 때는 기존 id 를 절대 바꾸지 말고 끝에 덧붙인다.
+  var TITLE_COLORS = [
+    // ── 기존 8색 (CHAT_COLORS 와 동일) ──
+    { id: 'white', label: '흰색', hex: 0xFFFFFF },
+    { id: 'yellow', label: '노랑', hex: 0xFFFF55 },
+    { id: 'green', label: '연두', hex: 0x55FF55 },
+    { id: 'aqua', label: '하늘', hex: 0x55FFFF },
+    { id: 'light_purple', label: '분홍', hex: 0xFF55FF },
+    { id: 'gold', label: '주황', hex: 0xFFAA00 },
+    { id: 'dark_purple', label: '보라', hex: 0xAA00AA },
+    { id: 'gray', label: '회색', hex: 0xAAAAAA },
+    // ── 예전 칭호 전용 (유지) ──
+    { id: 'red', label: '빨강', hex: 0xFF5555 },
+    // ── 확장 19색 ──
+    { id: 'rose', label: '로즈', hex: 0xFF7EB6 },
+    { id: 'coral', label: '코랄', hex: 0xFF8066 },
+    { id: 'peach', label: '복숭아', hex: 0xFFB88A },
+    { id: 'crimson', label: '크림슨', hex: 0xD93A50 },
+    { id: 'amber', label: '앰버', hex: 0xFFC34D },
+    { id: 'champagne', label: '샴페인', hex: 0xF2DFA0 },
+    { id: 'lime', label: '라임', hex: 0xB8F55A },
+    { id: 'mint', label: '민트', hex: 0x7DFFC8 },
+    { id: 'emerald', label: '에메랄드', hex: 0x38D98C },
+    { id: 'teal', label: '틸', hex: 0x2EC4B6 },
+    { id: 'cyan', label: '시안', hex: 0x66E0FF },
+    { id: 'sky', label: '스카이', hex: 0x86C5FF },
+    { id: 'cobalt', label: '코발트', hex: 0x5B8DEF },
+    { id: 'indigo', label: '인디고', hex: 0x8B84FF },
+    { id: 'violet', label: '바이올렛', hex: 0xB77CFF },
+    { id: 'lavender', label: '라벤더', hex: 0xCDB8FF },
+    { id: 'silver', label: '실버', hex: 0xD6DCE5 },
+    { id: 'slate', label: '슬레이트', hex: 0xA3B4C9 },
+    { id: 'ice', label: '아이스', hex: 0xBDEBFF }
+  ]
+  var TITLE_COLOR_HEX = {}
+  TITLE_COLORS.forEach(function (c) { TITLE_COLOR_HEX[c.id] = c.hex })
 
   // 유저 색상표에는 없지만 "칭호 자체 색"으로는 쓸 수 있는 색 (기존 '사냥꾼' 호환용)
   var LEGACY_TITLE_COLORS = ['red']
@@ -118,6 +162,8 @@ global.ProfileShared = (function () {
   return {
     VERSION: 1,
     CHAT_COLORS: CHAT_COLORS,
+    TITLE_COLORS: TITLE_COLORS,
+    TITLE_COLOR_HEX: TITLE_COLOR_HEX,
     LEGACY_TITLE_COLORS: LEGACY_TITLE_COLORS,
     MODES: MODES,
     COND_TYPES: COND_TYPES

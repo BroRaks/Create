@@ -489,8 +489,20 @@
       case 'light_purple': return (0xFFFF55FF | 0)
       case 'yellow': return (0xFFFFFF55 | 0)
       case 'white': return (0xFFFFFFFF | 0)
-      default: return 0
     }
+    // 확장 칭호 팔레트 (startup Profile_Shared_v1.js TITLE_COLORS · 28색) — 바닐라 16색 밖의 hex 색
+    var tk = String(name || '')
+    if (tk && SHARED) {
+      if (SHARED.TITLE_COLOR_HEX && Object.prototype.hasOwnProperty.call(SHARED.TITLE_COLOR_HEX, tk)) {
+        return (0xFF000000 | (SHARED.TITLE_COLOR_HEX[tk] | 0)) | 0
+      }
+      if (SHARED.TITLE_COLORS) {
+        for (var ti = 0; ti < SHARED.TITLE_COLORS.length; ti++) {
+          if (SHARED.TITLE_COLORS[ti].id === tk) return (0xFF000000 | (SHARED.TITLE_COLORS[ti].hex | 0)) | 0
+        }
+      }
+    }
+    return 0
   }
   function colorInt(id) {
     var cid = String(id || 'white')

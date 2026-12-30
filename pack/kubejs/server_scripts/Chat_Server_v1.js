@@ -40,6 +40,9 @@
   var PS = global.ProfileShared
 
   var CHAT_COLORS = (PS && PS.CHAT_COLORS) ? PS.CHAT_COLORS : []
+  // 칭호 색 팔레트 (28색) — startup Profile_Shared_v1.js TITLE_COLORS 가 원본
+  var TITLE_COLORS = (PS && PS.TITLE_COLORS) ? PS.TITLE_COLORS : CHAT_COLORS
+  var TITLE_COLOR_HEX = (PS && PS.TITLE_COLOR_HEX) ? PS.TITLE_COLOR_HEX : {}
   var MARK_PARTY = 'chat:party'
   var MARK_WHISPER = 'chat:whisper'
   var CS = global.ChatShared          // 콘 팩 · 토큰 (startup Chat_Shared_v1.js)
@@ -115,6 +118,24 @@
   }
 
   // 칭호·닉네임 색 (Profile_Shared 의 색 이름표와 같은 규칙)
+  function titleColorHex(id) {
+    var k = String(id === undefined || id === null ? '' : id)
+    if (!k) return -1
+    if (Object.prototype.hasOwnProperty.call(TITLE_COLOR_HEX, k)) return TITLE_COLOR_HEX[k] | 0
+    for (var i = 0; i < TITLE_COLORS.length; i++) if (TITLE_COLORS[i].id === k) return TITLE_COLORS[i].hex | 0
+    return -1
+  }
+  // Style.withColor 오버로드가 겹쳐 Rhino 가 모호해할 수 있어 int 시그니처를 먼저 명시한다
+  var STYLE_WITH_COLOR_INT = 'withColor(int)'
+  function compWithHex(comp, hx) {
+    if (!StyleCls) return null
+    var none = StyleCls.EMPTY
+    var st = null
+    try { st = none[STYLE_WITH_COLOR_INT](hx | 0) } catch (e1) { st = null }
+    if (!st) { try { st = none.withColor(hx | 0) } catch (e2) { st = null } }
+    if (!st) return null
+    try { return comp.withStyle(st) } catch (e3) { return null }
+  }
   function applyColor(comp, colorId) {
     switch (String(colorId || 'white')) {
       case 'black': return comp.black()
@@ -132,8 +153,15 @@
       case 'red': return comp.red()
       case 'light_purple': return comp.lightPurple()
       case 'yellow': return comp.yellow()
-      default: return comp.white()
+      case 'white': return comp.white()
     }
+    // 확장 팔레트(신규 hex 색) — 바닐라 16색 밖의 색은 Style.withColor(RGB) 로 입힌다
+    var hx = titleColorHex(colorId)
+    if (hx >= 0) {
+      var colored = compWithHex(comp, hx)
+      if (colored) return colored
+    }
+    return comp.white()
   }
 
   function chatColorOf(p) {
@@ -318,6 +346,7 @@
   function isTitleColorId(id) {
     var k = String(id || '')
     if (!k) return false
+    if (titleColorHex(k) >= 0) return true
     for (var i = 0; i < CHAT_COLORS.length; i++) if (CHAT_COLORS[i].id === k) return true
     if (PS && PS.LEGACY_TITLE_COLORS && PS.LEGACY_TITLE_COLORS.indexOf(k) >= 0) return true
     return false

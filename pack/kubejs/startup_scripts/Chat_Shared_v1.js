@@ -19,9 +19,10 @@ global.ChatShared = (function () {
   // ── 칭호 색 규칙 (등급제 폐지 · 2026-12-30) ──────────────────
   //   profile_titles 8번째 칸 = color2 (보조 색, 선택)
   //     · 비어 있음('' · 없음 · 예전 등급 문자열) → color1 단색 기본 칭호 (그라데이션·쉬머 없음)
-  //     · 유효한 색 id(white/yellow/green/aqua/light_purple/gold/dark_purple/gray/red) →
-  //         color1 ↔ color2 가로 그라데이션 + 1.8초 주기 흰빛 쉬머 스윕 (반짝이는 칭호)
+  //     · 유효한 색 id → color1 ↔ color2 가로 그라데이션 + 1.8초 주기 흰빛 쉬머 스윕 (반짝이는 칭호)
   //   등급별 고정 팔레트·등급 아이콘은 쓰지 않는다.
+  //   · 칭호 색 팔레트(28색 · id/한글 이름/hex)는 startup Profile_Shared_v1.js 의 TITLE_COLORS 가 원본이다.
+  //     (기존 8색 + red 유지 + 확장 19색 · 2026-12-30) — 서버·클라 모두 그 표를 본다.
 
   // ── chat_chb/icons.png 48x48 셀 번호 ─────────────────────────
   //   셀 12~16(medal·wand·crown·sparkle·starFour)은 예전 등급 아이콘 자리 — 이제 쓰지 않는다 (아틀라스는 그대로)

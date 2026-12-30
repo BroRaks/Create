@@ -52,6 +52,9 @@
   try { McStyle = Java.loadClass('net.minecraft.network.chat.Style') } catch (e2) {}
 
   var CHAT_COLORS = SHARED.CHAT_COLORS
+  // 칭호 색 팔레트 (28색) — Profile_Shared_v1.js TITLE_COLORS 가 원본
+  var TITLE_COLORS = SHARED.TITLE_COLORS || CHAT_COLORS
+  var TITLE_COLOR_HEX = SHARED.TITLE_COLOR_HEX || {}
   var COND_DEFS = {}
   SHARED.COND_TYPES.forEach(c => { COND_DEFS[c.id] = c })
   var MODE_IDS = SHARED.MODES.map(m => m.id)
@@ -110,7 +113,28 @@
   }
 
   function isChatColor(id) { return CHAT_COLORS.some(c => c.id === id) }
-  function isTitleColor(id) { return isChatColor(id) || SHARED.LEGACY_TITLE_COLORS.indexOf(id) >= 0 }
+  function titleColorHex(id) {
+    var k = String(id === undefined || id === null ? '' : id)
+    if (!k) return -1
+    if (Object.prototype.hasOwnProperty.call(TITLE_COLOR_HEX, k)) return TITLE_COLOR_HEX[k] | 0
+    for (var i = 0; i < TITLE_COLORS.length; i++) if (TITLE_COLORS[i].id === k) return TITLE_COLORS[i].hex | 0
+    return -1
+  }
+  function isTitleColor(id) {
+    if (titleColorHex(id) >= 0) return true
+    return isChatColor(id) || SHARED.LEGACY_TITLE_COLORS.indexOf(id) >= 0
+  }
+
+  // Style.withColor 오버로드(ChatFormatting·TextColor·int)가 겹쳐 Rhino 가 모호해할 수 있어
+  // int 시그니처를 먼저 명시하고, 안 되면 일반 호출로 폴백한다 (Party_Server_v2 와 같은 처리)
+  var STYLE_WITH_COLOR_INT = 'withColor(int)'
+  function styleWithHex(hex) {
+    if (!McStyle) return null
+    var none = McStyle.EMPTY
+    try { return none[STYLE_WITH_COLOR_INT](hex | 0) } catch (e1) {}
+    try { return none.withColor(hex | 0) } catch (e2) {}
+    return null
+  }
 
   // 칭호 정의가 정한 고정 색 (칭호가 없거나 '없음'이면 '')
   function fixedTitleColor(server, title) {
@@ -136,8 +160,17 @@
       case 'red': return textComp.red()
       case 'light_purple': return textComp.lightPurple()
       case 'yellow': return textComp.yellow()
-      default: return textComp.white()
+      case 'white': return textComp.white()
     }
+    // 확장 팔레트(신규 hex 색) — 바닐라 16색 밖의 색은 Style.withColor(RGB) 로 입힌다
+    var hx = titleColorHex(colorId)
+    if (hx >= 0) {
+      var hxStyle = styleWithHex(hx)
+      if (hxStyle) {
+        try { return textComp.withStyle(hxStyle) } catch (eHx) {}
+      }
+    }
+    return textComp.white()
   }
 
   function matchId(actualId, targetId) {

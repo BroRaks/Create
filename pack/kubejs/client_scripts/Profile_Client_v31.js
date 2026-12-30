@@ -29,6 +29,9 @@
 //     profile_titles 8번째 칸 color2 로 저장·전송되고(빈 값 = 단색 기본 · 예전 등급 문자열은 빈 값 폴백),
 //     색2 없음 → color1 단색 기본 / 색2 있음 → color1 ↔ color2 반짝이는 칭호(채팅 그라데이션 + 1.8초 쉬머).
 //     목록 타일·미리보기는 '기본(단색)' / '반짝임'(두 색)으로 구분해 보여 준다. 유저 화면의 칭호 색 직접 선택은 되살리지 않는다.
+//   · 칭호 색 팔레트 확장 (2026-12-30): 기존 8색 + 빨강 유지 + 새 색 19종 = 28색 (Profile_Shared_v1.js TITLE_COLORS).
+//     색1·색2 버튼을 누르면 7×4 견본 격자 팝업이 열린다 — 타일 한 번 클릭으로 지정, 색2 는 [없음·단색 기본],
+//     Esc·바깥 클릭·× 로 닫힌다. 팝업이 열린 동안 입력칸(EditBox)은 숨기고 팝업 클릭만 받는다.
 //   · 텍스처가 없거나 못 읽으면 모든 부품이 fill 그리기로 자동 폴백한다.
 
 (() => {
@@ -45,11 +48,17 @@
   try { McInventoryScreen = Java.loadClass('net.minecraft.client.gui.screens.inventory.InventoryScreen') } catch (eInv) { McInventoryScreen = null }
 
   var CHAT_COLORS = SHARED.CHAT_COLORS
+  // 칭호 색 팔레트 (2026-12-30 확장 — 28색 · 7×4 격자) — startup Profile_Shared_v1.js TITLE_COLORS 가 원본
+  var TITLE_COLORS = (SHARED.TITLE_COLORS && SHARED.TITLE_COLORS.length) ? SHARED.TITLE_COLORS : CHAT_COLORS
   var MODES = SHARED.MODES
   var COND_TYPES = SHARED.COND_TYPES
-  var TITLE_COLOR_IDS = CHAT_COLORS.map(function (c) { return c.id }).concat(SHARED.LEGACY_TITLE_COLORS)
+  var TITLE_COLOR_IDS = TITLE_COLORS.map(function (c) { return c.id })
+  if (SHARED.LEGACY_TITLE_COLORS) {
+    SHARED.LEGACY_TITLE_COLORS.forEach(function (id) { if (TITLE_COLOR_IDS.indexOf(id) < 0) TITLE_COLOR_IDS.push(id) })
+  }
   var COLOR_LABELS = { red: '빨강' }
   CHAT_COLORS.forEach(function (c) { COLOR_LABELS[c.id] = c.label })
+  TITLE_COLORS.forEach(function (c) { COLOR_LABELS[c.id] = c.label })
 
   // 관리 화면이 열려 있을 때 서버가 보내는 갱신 데이터를 받는 콜백
   var manageRefresh = null
@@ -58,11 +67,23 @@
   // 색 도우미
   // ═══════════════════════════════════════════════════════════════
   function colorHex(colorId) {
-    for (var i = 0; i < CHAT_COLORS.length; i++) {
-      if (CHAT_COLORS[i].id === colorId) return CHAT_COLORS[i].hex
+    var k = String(colorId === undefined || colorId === null ? '' : colorId)
+    for (var t = 0; t < TITLE_COLORS.length; t++) {
+      if (TITLE_COLORS[t].id === k) return TITLE_COLORS[t].hex
     }
-    if (colorId === 'red') return 0xFF5555
+    for (var i = 0; i < CHAT_COLORS.length; i++) {
+      if (CHAT_COLORS[i].id === k) return CHAT_COLORS[i].hex
+    }
+    if (k === 'red') return 0xFF5555
     return 0xFFAA00
+  }
+
+  // '#RRGGBB' 표기 (팔레트 팝업 툴팁용)
+  function colorHexText(colorId) {
+    var h = (colorHex(colorId) | 0) & 0xFFFFFF
+    var s = h.toString(16).toUpperCase()
+    while (s.length < 6) s = '0' + s
+    return '#' + s
   }
 
   function colorInt(colorId) {
@@ -2501,6 +2522,133 @@
     var hoverTip = null
     var MG = { s: 1, x: 0, y: 0 }
 
+    // ── 색1·색2 견본 격자 팝업 (2026-12-30 · 확장 팔레트 28색 = 7×4) ──
+    //   paletteWhich: '' 닫힘 · 'c1' 색1 고르기 · 'c2' 색2 고르기
+    //   팝업은 관리 창 로컬 좌표(348×310) 안에 들어가서 작은 해상도에서도 창과 함께 축소된다.
+    var PAL_C = 7
+    var PAL_R = 4
+    var PAL_TW = 44
+    var PAL_TH = 40
+    var PAL_GAP = 2
+    var PAL_W = PAL_C * PAL_TW + (PAL_C - 1) * PAL_GAP + 16
+    var PAL_H = 36 + PAL_R * PAL_TH + (PAL_R - 1) * PAL_GAP + 8 + 16 + 8
+    var PAL_X = Math.floor((MU_W - PAL_W) / 2)
+    var PAL_Y = Math.floor((MU_H - PAL_H) / 2)
+    var paletteWhich = ''
+    var paletteAreas = []
+    var paletteRect = null
+    var manageScreenRef = null
+
+    function hideWidgetsForPopup() {
+      var boxes = [newTitleBox, newCondTargetBox, newCondCountBox, newIconBox, newDescBox, targetNickBox, userFilterBox]
+      for (var i = 0; i < boxes.length; i++) {
+        if (boxes[i]) { try { boxes[i].visible = false } catch (e) { } }
+      }
+      // 입력칸 포커스도 뺏아 팝업 중 타자를 쳐도 숨긴 입력칸에 글자가 들어가지 않게
+      try { if (manageScreenRef) manageScreenRef.setFocused(null) } catch (eF) { }
+    }
+
+    function openPalette(which) {
+      paletteWhich = which
+      hoverTip = null
+      hideWidgetsForPopup()
+    }
+
+    function closePalette() {
+      if (!paletteWhich) return
+      paletteWhich = ''
+      paletteAreas = []
+      refreshTabWidgets()
+    }
+
+    // 견본 타일 한 칸 — 색 칸(위) + 한글 이름(아래). 고른 색은 세이지 바탕 + 오프화이트 이름
+    function drawPaletteTile(g, font, x, y, col, sel, hov) {
+      var colInt = colorInt(col.id)
+      drawBtn(g, font, x, y, PAL_TW, PAL_TH, '', { kind: sel ? 'gold' : 'wood', hovered: hov, selected: sel })
+      var sx = x + 3
+      var sy = y + 3
+      var sw = PAL_TW - 6
+      var shh = 22
+      fillRect(g, sx, sy, sw, shh, colInt)
+      fillRect(g, sx + 1, sy + 1, sw - 2, 1, withAlpha(0xFFFFFFFF, 64))
+      fillRect(g, sx + 1, sy + shh - 2, sw - 2, 1, withAlpha(0xFF000000, 44))
+      boxBorder(g, sx, sy, sw, shh, deepInk(colorHex(col.id)))
+      if (sel) boxBorder(g, sx - 1, sy - 1, sw + 2, shh + 2, TH.offwhite)
+      else if (hov) boxBorder(g, sx - 1, sy - 1, sw + 2, shh + 2, TH.inkGold)
+      var lbl = fitText(font, col.label, PAL_TW - 2)
+      drawCenterStr(g, font, lbl, x + Math.floor(PAL_TW / 2), y + 28, sel ? TH.offwhite : inkSafe(colInt), false)
+    }
+
+    // 팔레트 팝업 — 관리 창 위에 어둡게 깔고 가운데 판을 그린다
+    function drawPalette(g, font, mx, my) {
+      paletteAreas = []
+      var which = paletteWhich
+      var isC2 = (which === 'c2')
+      var cur = isC2 ? newTitleColor2 : newTitleColor
+      fillRect(g, 0, 0, MU_W, MU_H, withAlpha((0xFF17140F | 0), 168))
+      try { txNineScale(g, 'frame', N9.shadow, PAL_X - 5, PAL_Y - 4, PAL_W + 10, PAL_H + 12) } catch (e0) { }
+      drawPanel(g, PAL_X, PAL_Y, PAL_W, PAL_H, 'win')
+      drawPanel(g, PAL_X + 4, PAL_Y + 4, PAL_W - 8, PAL_H - 8, 'card')
+      paletteRect = { x: PAL_X, y: PAL_Y, w: PAL_W, h: PAL_H }
+
+      drawPlate(g, font, PAL_X + 8, PAL_Y + 6, 136, 16, isC2 ? '색2 고르기 · 반짝임 색' : '색1 고르기 · 기본 색')
+      var curTxt = isC2 ? ('지금: ' + (cur ? titleColorLabel(cur) : '없음 (단색 기본)')) : ('지금: ' + titleColorLabel(cur))
+      drawRightStr(g, font, fitText(font, curTxt, 108), PAL_X + PAL_W - 26, PAL_Y + 10, TH.inkSoft, false)
+
+      var cs = 12
+      var cxx = PAL_X + PAL_W - 19
+      var cyy = PAL_Y + 8
+      var closeHov = hit(mx, my, cxx, cyy, cs, cs)
+      drawClose(g, cxx, cyy, cs, closeHov)
+      if (closeHov) hoverTip = [{ text: '닫기 (Esc)', color: TH.inkGold }]
+      paletteAreas.push({ x: cxx, y: cyy, w: cs, h: cs, fn: function () { closePalette() } })
+
+      var sub = isC2
+        ? '색1 ↔ 고른 색 가로 그라데이션 + 1.8초 흰빛 쉬머 · 아래 [없음] = 단색 기본'
+        : '한 번 클릭하면 바로 적용돼요 · 칭호관리에서 칭호별 고정 색'
+      drawStr(g, font, fitText(font, sub, PAL_W - 16), PAL_X + 8, PAL_Y + 25, TH.inkFaint, false)
+
+      var gx0 = PAL_X + 8
+      var gy0 = PAL_Y + 36
+      var limit = PAL_C * PAL_R
+      for (var i = 0; i < TITLE_COLORS.length && i < limit; i++) {
+        var col = TITLE_COLORS[i]
+        var tx = gx0 + (i % PAL_C) * (PAL_TW + PAL_GAP)
+        var ty = gy0 + Math.floor(i / PAL_C) * (PAL_TH + PAL_GAP)
+        var sel = (cur === col.id)
+        var hov = hit(mx, my, tx, ty, PAL_TW, PAL_TH)
+        drawPaletteTile(g, font, tx, ty, col, sel, hov)
+        if (hov) {
+          hoverTip = [
+            { text: (isC2 ? '색2' : '색1') + ' · ' + col.label + '  ' + colorHexText(col.id), color: inkSafe(colorInt(col.id)) },
+            { text: sel ? '지금 고른 색이에요' : ('클릭: ' + (isC2 ? '색2(반짝임 색)' : '색1(기본 색)') + '으로 지정'), color: TH.inkSoft }
+          ]
+        }
+        paletteAreas.push({
+          x: tx, y: ty, w: PAL_TW, h: PAL_TH,
+          fn: (function (id) {
+            return function () {
+              if (paletteWhich === 'c2') newTitleColor2 = id
+              else newTitleColor = id
+              closePalette()
+            }
+          })(col.id)
+        })
+      }
+
+      var by = gy0 + PAL_R * PAL_TH + (PAL_R - 1) * PAL_GAP + 8
+      if (isC2) {
+        var nw = 150
+        var nx = PAL_X + Math.floor((PAL_W - nw) / 2)
+        var nhov = hit(mx, my, nx, by, nw, 16)
+        drawBtn(g, font, nx, by, nw, 16, '없음 · 단색 기본', { kind: cur ? 'wood' : 'gold', hovered: nhov, selected: !cur, color: cur ? null : TH.ink, shadow: false })
+        if (nhov) hoverTip = [{ text: '색2 없음 — 단색 기본 칭호(쉬머 없음)로 되돌려요', color: TH.inkGold }]
+        paletteAreas.push({ x: nx, y: by, w: nw, h: 16, fn: function () { newTitleColor2 = ''; closePalette() } })
+      } else {
+        drawCenterStr(g, font, '견본 ' + TITLE_COLORS.length + '색 · 7×4 · Esc 또는 바깥 클릭으로 닫기', PAL_X + Math.floor(PAL_W / 2), by + 4, TH.inkFaint, false)
+      }
+    }
+
     function titleByName(name) {
       for (var i = 0; i < titles.length; i++) if (titles[i].name === name) return titles[i]
       return null
@@ -2674,6 +2822,7 @@
       return new JavaAdapter(McScreen, {
         init() {
           this.super$init()
+          manageScreenRef = this
           var G = geom(this.width, this.height)
           MG = G
           function put(box, lx, ly, lw, lh) {
@@ -2768,6 +2917,7 @@
         },
 
         mouseScrolled(mx, my, sx, sy) {
+          if (paletteWhich) return false
           if (!listRect) return false
           var lmx = (mx - MG.x) / MG.s
           var lmy = (my - MG.y) / MG.s
@@ -2785,10 +2935,28 @@
 
         removed() {
           manageRefresh = null
+          manageScreenRef = null
           try { this.super$removed() } catch (e) { }
         },
 
         mouseClicked(mx, my, button) {
+          // 색 견본 격자 팝업이 열려 있으면 팝업만 받는다 (바깥 클릭 = 닫기)
+          if (paletteWhich) {
+            if (button !== 0) return true
+            if (this.super$mouseClicked(mx, my, button)) return true
+            var plx = (mx - MG.x) / MG.s
+            var ply = (my - MG.y) / MG.s
+            for (var pi = paletteAreas.length - 1; pi >= 0; pi--) {
+              var pa = paletteAreas[pi]
+              if (hit(plx, ply, pa.x, pa.y, pa.w, pa.h)) {
+                pa.fn()
+                return true
+              }
+            }
+            if (paletteRect && hit(plx, ply, paletteRect.x, paletteRect.y, paletteRect.w, paletteRect.h)) return true
+            closePalette()
+            return true
+          }
           if (this.super$mouseClicked(mx, my, button)) return true
           if (button !== 0) return false
           var lmx = (mx - MG.x) / MG.s
@@ -2801,6 +2969,14 @@
             }
           }
           return false
+        },
+
+        keyPressed(keyCode, scanCode, modifiers) {
+          if (paletteWhich) {
+            if (keyCode === 256 || keyCode === 1) closePalette()
+            return true
+          }
+          try { return this.super$keyPressed(keyCode, scanCode, modifiers) } catch (eK) { return false }
         },
 
         isPauseScreen() {
@@ -2836,6 +3012,12 @@
 
       if (activeTab === 'titles') drawManageTitles(g, font, mx, my, px, py, cx)
       else drawManageUsers(g, font, mx, my, px, py, cx)
+
+      // 색 견본 격자 팝업이 열려 있으면 맨 위에 그린다 (뒤 화면 툴팁·클릭은 막힌다)
+      if (paletteWhich && activeTab === 'titles') {
+        hoverTip = null
+        drawPalette(g, font, mx, my)
+      }
     }
 
     function drawManageTitles(g, font, mx, my, px, py, cx) {
@@ -2910,44 +3092,38 @@
       }
 
       // 색 줄 — 색1(기본 색) + 색2(반짝임 색 · 없음 = 단색 기본). 5등급 칩은 없앴다
+      //   버튼을 누르면 아래 색 견본 격자 팝업(28색 · 7×4)이 열려 한 번의 클릭으로 고른다.
       drawStr(g, font, '색1', cx + 4, py + 98, TH.ink, false)
       var c1x = cx + 28
       var c1y = py + 94
-      var c1Hov = hit(mx, my, c1x, c1y, 60, 16)
+      var c1Hov = hit(mx, my, c1x, c1y, 60, 16) && !paletteWhich
       drawColorCycleBtn(g, font, c1x, c1y, 60, 16, newTitleColor, false, c1Hov)
       if (c1Hov) {
         hoverTip = [
           { text: '색1 (기본 색) · ' + titleColorLabel(newTitleColor), color: TH.inkGold },
           { text: newTitleColor2 ? '색2와 함께 반짝이는 칭호가 돼요' : '이 색 하나면 단색 기본 칭호예요', color: TH.inkSoft },
-          { text: '클릭: 다음 색', color: TH.inkFaint }
+          { text: '클릭: 색 견본 ' + TITLE_COLOR_IDS.length + '색 중에서 고르기', color: TH.inkFaint }
         ]
       }
       clickAreas.push({
         x: c1x, y: c1y, w: 60, h: 16,
-        fn: function () {
-          var idx = TITLE_COLOR_IDS.indexOf(newTitleColor)
-          newTitleColor = TITLE_COLOR_IDS[(idx + 1) % TITLE_COLOR_IDS.length]
-        }
+        fn: function () { openPalette('c1') }
       })
 
       drawStr(g, font, '색2', cx + 94, py + 98, TH.ink, false)
       var c2x = cx + 118
-      var c2Hov = hit(mx, my, c2x, c1y, 74, 16)
+      var c2Hov = hit(mx, my, c2x, c1y, 74, 16) && !paletteWhich
       drawColorCycleBtn(g, font, c2x, c1y, 74, 16, newTitleColor2, true, c2Hov)
       if (c2Hov) {
         hoverTip = [
           { text: '색2 (반짝임 색) · ' + (newTitleColor2 ? titleColorLabel(newTitleColor2) : '없음'), color: newTitleColor2 ? deepInk(colorHex(newTitleColor2)) : TH.inkGold },
           { text: newTitleColor2 ? '색1 ↔ 색2 그라데이션 + 흰빛 쉬머 (반짝이는 칭호)' : '없음 = 단색 기본 칭호 (쉬머 없음)', color: TH.inkSoft },
-          { text: '클릭: 다음 색', color: TH.inkFaint }
+          { text: '클릭: 색 견본 ' + TITLE_COLOR_IDS.length + '색 중에서 고르기', color: TH.inkFaint }
         ]
       }
       clickAreas.push({
         x: c2x, y: c1y, w: 74, h: 16,
-        fn: function () {
-          if (!newTitleColor2) { newTitleColor2 = TITLE_COLOR_IDS[0]; return }
-          var i2 = TITLE_COLOR_IDS.indexOf(newTitleColor2)
-          newTitleColor2 = TITLE_COLOR_IDS[(i2 + 1) % TITLE_COLOR_IDS.length]
-        }
+        fn: function () { openPalette('c2') }
       })
 
       var noneX = cx + 196
