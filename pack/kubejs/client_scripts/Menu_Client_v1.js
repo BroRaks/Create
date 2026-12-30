@@ -813,7 +813,7 @@
   }
 
   var HEAD_ICON = { menu: 'gear', stats: 'crest', skill: 'skill', codex: 'book', rules: 'book', keys: 'check', jobreset: 'crest', advance: 'crest' }
-  var HEAD_TITLE = { menu: '메뉴', stats: '능력치', skill: '스킬', codex: '도감', rules: '서버 안내', keys: '조작 안내', jobreset: '직업 선택', advance: '전직' }
+  var HEAD_TITLE = { menu: '메뉴', stats: '내 정보', skill: '스킬', codex: '도감', rules: '서버 안내', keys: '조작 안내', jobreset: '직업 선택', advance: '전직' }
   var HEAD_SUB = {
     menu: '· 서버 메뉴와 설정',
     stats: '· RPG 레벨 · 스탯 · 전투력 (RRPG 전용)',
@@ -837,7 +837,12 @@
     } else if (!txIcon(g, icon, WX + 12, 10, 18)) fillRect(g, WX + 15, 13, 12, 12, C.sage)
     drawTextScaled(g, font, title, WX + 36, 8, 1.8, C.ink, false)
     var tw = strW(font, title) * 1.8
-    drawStr(g, font, sub, Math.round(WX + 36 + tw + 8), 16, C.inkSoft, false)
+    if (kind === 'stats') {
+      // 2026-12-30 「내 정보」 — 머리띠 오른쪽에 하위 탭 3개 (능력치 · 상세 정보 · 스탯 분배)
+      drawStatsSubTabs(g, font, Math.round(WX + 36 + tw + 14), 9, mx, my, pushClick)
+    } else {
+      drawStr(g, font, sub, Math.round(WX + 36 + tw + 8), 16, C.inkSoft, false)
+    }
 
     // 닫기 (오른쪽 위)
     var cx = WX + WW - 26
@@ -1628,7 +1633,7 @@
     if (pushClick && info.can) pushClick(oX, btnY, btnW, btnH, 'reset:confirm:' + info.kind)
   }
 
-  function drawStatsBody(g, font, mx, my, realClick) {
+  function drawAllocBody(g, font, mx, my, realClick) {
     var LX = 60, LY = 46, LW = 298, LH = 258
     var RX = 364, RY = 46, RW = 230, RH = 76
     var AY = 126, AH = 134
@@ -1915,6 +1920,585 @@
     if (allocConfirmOpen && st) drawAllocModal(g, font, st, mx, my, realClick)
     // ── 초기화 확인 모달 (맨 위 레이어) ──
     else if (rpgResetModal && st) drawResetModal(g, font, st, mx, my, realClick)
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 9-1. 「내 정보」 — 능력치 · 상세 정보 (2026-12-30 리뉴얼)
+  //   형락님 참고 사진(1000030634 · 1000030636) 구성:
+  //     ① 능력치   : 왼쪽 닉네임·직업·칭호 + 캐릭터 미리보기 + 장착 6칸 + Lv·경험치 바
+  //                  오른쪽 위 전투력 / 생존력 카드(같은 레벨 기준 대비 %) · 아래 공격 / 생존 / 기타 2열 표
+  //     ② 상세 정보: 왼쪽 출처별 분해표(능력치 | 장비 | 패시브/세트 | 합계)
+  //                  오른쪽 「같은 레벨 대비」 5각형 레이더(내 장비 vs 평균) + 5지표 %
+  //   · 수치는 서버 rpg:detail 스냅샷(global.RpgDetail.cli.state) — 없으면 기존 클라 값으로 임시 표시.
+  //   · 기존 스탯 분배·직업 선택·초기화권·전직 창은 「스탯 분배」 하위 탭(drawAllocBody)으로 그대로 보존.
+  // ══════════════════════════════════════════════════════════════
+  var McInvScreen = null
+  try { McInvScreen = Java.loadClass('net.minecraft.client.gui.screens.inventory.InventoryScreen') } catch (eInv0) { McInvScreen = null }
+  var McEquipSlot = null
+  try { McEquipSlot = Java.loadClass('net.minecraft.world.entity.EquipmentSlot') } catch (eEq0) { McEquipSlot = null }
+
+  var STATS_SUBTABS = [
+    { id: 'ability', label: '능력치' },
+    { id: 'detail', label: '상세 정보' },
+    { id: 'alloc', label: '스탯 분배' }
+  ]
+  var statsSub = 'ability'
+
+  function drawStatsSubTabs(g, font, x, y, mx, my, pushClick) {
+    var sx = x
+    for (var i = 0; i < STATS_SUBTABS.length; i++) {
+      var tb = STATS_SUBTABS[i]
+      var sw = strW(font, tb.label) + 18
+      var on = (tb.id === statsSub)
+      var hov = !on && hit(mx, my, sx, y, sw, 19)
+      if (on) {
+        roundRect(g, sx, y, sw, 19, 4, C.sage, C.sageDk)
+        fillRect(g, sx + 3, y + 1, sw - 6, 1, (0x66FFF7E8 | 0))
+      } else if (!txNine(g, 'frame', hov ? 'wellHot' : 'well', sx, y, sw, 19)) {
+        roundRect(g, sx, y, sw, 19, 4, hov ? C.paperHi : C.paper, hov ? C.sage : C.line)
+      }
+      drawCenterStr(g, font, tb.label, sx + Math.round(sw / 2), y + 5, on ? C.cream : (hov ? C.ink : C.inkSoft), false)
+      if (pushClick) pushClick(sx, y, sw, 19, 'stsub:' + tb.id)
+      sx += sw + 3
+    }
+  }
+
+  // 서버 능력치 상세 스냅샷 (client_scripts/RpgDetail_Client_v1.js 가 채운다)
+  function rpgDetail() {
+    try {
+      var RD = (typeof global !== 'undefined' && global) ? global.RpgDetail : null
+      if (RD && RD.cli && typeof RD.cli.state === 'function') return RD.cli.state()
+    } catch (e0) {}
+    return null
+  }
+  function rpgDetailShared() {
+    try { return (typeof global !== 'undefined' && global) ? global.RpgDetail : null } catch (e0) { return null }
+  }
+  var detailLastReq = 0
+  function requestDetail(force) {
+    var now = nowMs()
+    if (!force && now - detailLastReq < 1200) return
+    detailLastReq = now
+    try {
+      var RD = rpgDetailShared()
+      if (RD && RD.cli && typeof RD.cli.request === 'function') RD.cli.request()
+    } catch (e1) {}
+  }
+
+  // ── 숫자 표기 ──────────────────────────────────────────────────
+  function fmtDec(v, dec) {
+    var n = Number(v)
+    if (!isFinite(n) || isNaN(n)) return '—'
+    var d = dec === undefined ? 1 : dec
+    var s = n.toFixed(d)
+    if (d > 0 && s.indexOf('.') >= 0) s = s.replace(/0+$/, '').replace(/\.$/, '')
+    if (s === '-0') s = '0'
+    return s
+  }
+  function fmtSignedVal(v, dec, unit) {
+    var n = Number(v)
+    if (!isFinite(n) || isNaN(n)) return '—'
+    if (Math.abs(n) < 0.05) return '—'
+    return (n > 0 ? '+' : '') + fmtDec(n, dec) + String(unit || '')
+  }
+  function fmtStatTotal(v, row) {
+    var n = Number(v)
+    if (!isFinite(n) || isNaN(n)) return '—'
+    var u = String(row && row.unit ? row.unit : '')
+    var d = row && row.dec !== undefined ? row.dec : 1
+    if (d === 0) return fmtComma(Math.round(n)) + u
+    return fmtDec(n, d) + u
+  }
+  function fmtPlainPct(v, dec) {
+    var n = Number(v)
+    if (!isFinite(n) || isNaN(n)) return '—'
+    return fmtDec(n, dec === undefined ? 1 : dec) + '%'
+  }
+  function fmtSignedPct(v, dec) {
+    var n = Number(v)
+    if (!isFinite(n) || isNaN(n)) return '—'
+    if (Math.abs(n) < 0.05) return '—'
+    return (n > 0 ? '+' : '') + fmtDec(n, dec === undefined ? 1 : dec) + '%'
+  }
+
+  // ── 능력치 값 모음 (서버 상세 스냅샷 우선 · 없으면 기존 클라 값) ─────────
+  function abilityInfo(st) {
+    var RD = rpgDetailShared()
+    var D = rpgDetail()
+    var level = st ? Math.max(0, Math.floor(Number(st.level) || 0)) : (D ? D.level : 0)
+    var jobId = st ? String(st.job || '') : (D ? String(D.job || '') : '')
+    var info = {
+      haveD: !!D, inRpg: D ? !!D.inRrpg : !!(st && st.inRrpg), level: level, jobId: jobId,
+      nick: (D && D.nick) ? String(D.nick) : playerName(),
+      title: (D && D.title) ? String(D.title) : '없음',
+      advId: D ? String(D.adv || '') : (st ? String(st.adv || '') : ''),
+      exp: st ? (Number(st.exp) || 0) : 0, need: st ? (Number(st.need) || 0) : 0,
+      atk: NaN, ranged: NaN, critC: NaN, critD: NaN, cdr: NaN, aspd: NaN,
+      hp: NaN, def: NaN, dr: NaN, kb: NaN, mana: NaN, manaMax: NaN, mreg: NaN, move: NaN, dodge: NaN,
+      critMult: NaN, bl: null, power: NaN, basePower: 0, powerPct: -1, surv: NaN, baseSurv: 0, survPct: -1
+    }
+    if (D) {
+      info.atk = D.atk; info.ranged = D.ranged; info.critC = D.critC; info.critD = D.critD
+      info.cdr = D.cdr; info.aspd = D.aspd; info.hp = D.hp; info.def = D.def; info.dr = D.dr; info.kb = D.kb
+      info.mana = D.mana; info.manaMax = D.manaMax; info.mreg = D.mreg; info.move = D.move; info.dodge = D.dodge
+      info.critMult = D.critMult
+    } else if (st && st.inRrpg && RD) {
+      // 상세 스냅샷이 오기 전 잠깐 — 기존 클라 계산으로 자리만 채운다
+      var GSd = (typeof global !== 'undefined' && global) ? global.RpgGearStats : null
+      var atk0 = attrNum('ATTACK_DAMAGE')
+      if ((isNaN(atk0) || !isFinite(atk0)) && GSd && GSd.cli && typeof GSd.cli.attack === 'function') atk0 = Number(GSd.cli.attack())
+      var def0 = NaN
+      if (GSd && GSd.cli && typeof GSd.cli.defense === 'function') def0 = Number(GSd.cli.defense())
+      if (isNaN(def0) || !isFinite(def0)) def0 = attrNum('ARMOR')
+      var ef0 = statEffectsFor(st, statsPlain(st))
+      info.atk = atk0
+      info.def = def0
+      info.hp = attrNum('MAX_HEALTH')
+      info.critC = (Number(st.critChance) || 0) * 100
+      info.critD = (Number(st.critDmg) || 1.5) * 100
+      info.cdr = (Number(st.cdr) || 0) * 100
+      info.aspd = (Number(ef0.aspd) || 0) * 100
+      if (isFinite(def0) && def0 > 0) {
+        info.dr = RD.damageReductionOf(def0) * 100
+        info.kb = RD.knockbackOf(def0) * 100
+      }
+      info.mana = Number(st.mana) || 0
+      info.manaMax = Number(st.manaMax) || 0
+      info.mreg = Number(st.manaRegen) || 0
+      info.critMult = RD.critMultOf(info.critC, info.critD)
+    }
+    var bl = null
+    if (RD && typeof RD.baseline === 'function') bl = RD.baseline(level, jobId)
+    info.bl = bl
+    if (st && st.inRrpg) {
+      var cpH = combatPowerOf(st)
+      info.power = cpH ? cpH.total : NaN
+      if (RD && isFinite(Number(info.hp)) && isFinite(Number(info.def))) {
+        info.surv = RD.survivalOf(info.hp, info.def, (Number(info.dr) || 0) / 100, (Number(info.kb) || 0) / 100, info.manaMax)
+      }
+    }
+    if (bl) {
+      info.basePower = bl.power
+      info.baseSurv = bl.survival
+      info.powerPct = (st && st.inRrpg) ? RD.pctOf(info.power, bl.power) : -1
+      info.survPct = (st && st.inRrpg) ? RD.pctOf(info.surv, bl.survival) : -1
+    }
+    return info
+  }
+
+  // 같은 레벨 대비 5축 % — 공격력 · 치명타(기대 배율) · 마나 · 생명력 · 방어력 (기준 0 이하면 -1 → '—')
+  function radarPcts(info) {
+    var out = []
+    var RD = rpgDetailShared()
+    var bl = info.bl
+    var i
+    if (!bl || !info.inRpg || !RD) {
+      for (i = 0; i < 5; i++) out.push(-1)
+      return out
+    }
+    out.push(RD.pctOf(info.atk, bl.atk))
+    out.push(RD.pctOf(info.critMult, bl.critMult))
+    out.push(RD.pctOf(info.manaMax, bl.mana))
+    out.push(RD.pctOf(info.hp, bl.hp))
+    out.push(RD.pctOf(info.def, bl.def))
+    return out
+  }
+
+  // ── 장착 칸 · 캐릭터 미리보기 ────────────────────────────────────
+  function stackEmptyOf(st) {
+    if (!st) return true
+    try { if (typeof st.isEmpty === 'function' && st.isEmpty()) return true } catch (e0) {}
+    var id = ''
+    try { id = String(st.id === undefined || st.id === null ? '' : st.id) } catch (e1) { id = '' }
+    if (!id) { try { id = String(st.getItem ? st.getItem() : '') } catch (e2) { id = '' } }
+    return (!id || id === 'minecraft:air' || id === 'air')
+  }
+  function equipStackOf(slotName) {
+    if (!mc || !mc.player) return null
+    var s = String(slotName || '')
+    // 다른 화면(RpgGearStats_Client wornStackOf · RpgFastBow_Client)과 같은 방식 — 플레이어 장비 속성 먼저
+    try {
+      if (s === 'HEAD') return mc.player.headArmorItem
+      if (s === 'CHEST') return mc.player.chestArmorItem
+      if (s === 'LEGS') return mc.player.legsArmorItem
+      if (s === 'FEET') return mc.player.feetArmorItem
+      if (s === 'MAINHAND') return mc.player.mainHandItem
+      if (s === 'OFFHAND') return mc.player.offHandItem
+    } catch (e1) {}
+    try {
+      if (McEquipSlot && typeof mc.player.getItemBySlot === 'function') {
+        var slot = McEquipSlot[s]
+        if (slot !== undefined && slot !== null) return mc.player.getItemBySlot(slot)
+      }
+    } catch (e0) {}
+    return null
+  }
+  function drawPreviewFallback(g, cx, by) {
+    // 캐릭터 미리보기를 그리지 못했을 때 자리에 남는 실루엣 (빈 상자 금지)
+    fillRect(g, cx - 11, by - 62, 22, 22, C.sageDeep)
+    fillRect(g, cx - 12, by - 40, 24, 26, C.sage)
+    fillRect(g, cx - 18, by - 38, 6, 18, C.sageDk)
+    fillRect(g, cx + 12, by - 38, 6, 18, C.sageDk)
+    fillRect(g, cx - 11, by - 14, 10, 14, C.sageDk)
+    fillRect(g, cx + 1, by - 14, 10, 14, C.sageDk)
+  }
+  // 바닐라 인벤토리 미리보기(renderEntityInInventoryFollowsMouse)를 그대로 쓴다 — Life_Client 와 같은 방식
+  function drawPlayerPreview(g, x, y, w, h, mx, my) {
+    var drew = false
+    var pushed = false
+    try {
+      if (mc && mc.player && McInvScreen && typeof McInvScreen.renderEntityInInventoryFollowsMouse === 'function') {
+        var sc = Math.round(h * 0.36)
+        if (sc < 16) sc = 16
+        g.pose().pushPose()
+        pushed = true
+        g.pose().translate(0, 0, 100)
+        McInvScreen.renderEntityInInventoryFollowsMouse(g, x + 2, y + 2, x + w - 2, y + h, sc, 0.0625, mx, my, mc.player)
+        drew = true
+      }
+    } catch (ePv) { drew = false }
+    if (pushed) { try { g.pose().popPose() } catch (ePv2) {} }
+    if (!drew) drawPreviewFallback(g, x + Math.round(w / 2), y + h - 6)
+  }
+
+  // ── 선 · 다각형 (레이더) ─────────────────────────────────────────
+  function drawLine(g, x1, y1, x2, y2, col) {
+    var ax = Math.round(x1), ay = Math.round(y1), bx = Math.round(x2), by = Math.round(y2)
+    var dx = Math.abs(bx - ax), dy = Math.abs(by - ay)
+    var sx = ax < bx ? 1 : -1, sy = ay < by ? 1 : -1
+    var err = dx - dy
+    var guard = 0
+    while (guard < 400) {
+      guard++
+      fillRect(g, ax, ay, 1, 1, col)
+      if (ax === bx && ay === by) break
+      var e2 = err * 2
+      if (e2 > -dy) { err -= dy; ax += sx }
+      if (e2 < dx) { err += dx; ay += sy }
+    }
+  }
+  function pentPointOf(cx, cy, r, i) {
+    var rad = (-90 + 72 * i) * Math.PI / 180
+    return { x: cx + r * Math.cos(rad), y: cy + r * Math.sin(rad) }
+  }
+  function pentPointsOf(cx, cy, r) {
+    var pts = []
+    for (var i = 0; i < 5; i++) pts.push(pentPointOf(cx, cy, r, i))
+    return pts
+  }
+  function strokePoly(g, pts, col) {
+    for (var i = 0; i < pts.length; i++) {
+      var pa = pts[i], pb = pts[(i + 1) % pts.length]
+      drawLine(g, pa.x, pa.y, pb.x, pb.y, col)
+    }
+  }
+  // 볼록 다각형 채우기 — 가로 스캔라인 (레이더 오각형 전용)
+  function fillPoly(g, pts, col) {
+    var n = pts.length
+    if (n < 3) return
+    var minY = pts[0].y, maxY = pts[0].y
+    var i
+    for (i = 1; i < n; i++) {
+      if (pts[i].y < minY) minY = pts[i].y
+      if (pts[i].y > maxY) maxY = pts[i].y
+    }
+    var y0 = Math.ceil(minY), y1 = Math.floor(maxY)
+    var y
+    for (y = y0; y <= y1; y++) {
+      var xa = NaN, xb = NaN
+      var yy = y + 0.5
+      for (i = 0; i < n; i++) {
+        var p1 = pts[i], p2 = pts[(i + 1) % n]
+        if ((p1.y <= yy && p2.y > yy) || (p2.y <= yy && p1.y > yy)) {
+          var tt = (yy - p1.y) / (p2.y - p1.y)
+          var xx = p1.x + tt * (p2.x - p1.x)
+          if (isNaN(xa)) xa = xx
+          else if (isNaN(xb)) xb = xx
+        }
+      }
+      if (!isNaN(xa) && !isNaN(xb)) {
+        var lx = Math.min(xa, xb), rx = Math.max(xa, xb)
+        var wpx = Math.max(1, Math.round(rx) - Math.round(lx))
+        fillRect(g, Math.round(lx), y, wpx, 1, col)
+      }
+    }
+  }
+
+  // ── 능력치 탭 — 왼쪽 정보 카드 · 전투력/생존력 카드 · 공격/생존/기타 표 ────────
+  function drawCombatCard(g, font, x, y, w, h, label, value, pct, hov) {
+    roundRect(g, x, y, w, h, 5, hov ? C.sage : C.sageDeep, hov ? C.sageHi : C.sageDk)
+    fillRect(g, x + 4, y + 1, w - 8, 1, (0x66FFF7E0 | 0))
+    fillRect(g, x + 4, y + h - 2, w - 8, 1, (0x33000000 | 0))
+    drawStr(g, font, label, x + 11, y + 8, C.sageLight, false)
+    var ratioTxt = (pct !== undefined && pct !== null && pct >= 0) ? ('기준의 ' + pct + '%') : '기준 —'
+    drawRightStr(g, font, ratioTxt, x + w - 12, y + 8, (0xFFFFE08A | 0), false)
+    drawTextScaled(g, font, String(value), x + 11, y + 22, 1.9, C.cream, false)
+    drawRightStr(g, font, '›', x + w - 14, y + 27, (0xCCFFF7E0 | 0), false)
+  }
+
+  // 한 묶음(공격·생존·기타) — 제목 + 밑줄 + 2열 행. 다음 y 를 돌려준다.
+  function drawInfoSection(g, font, x1, x2, colW, y, title, rows) {
+    drawStr(g, font, title, x1, y, C.sageDeep, false)
+    fillRect(g, x1, y + 11, colW * 2 - 6, 1, (0x556E6654 | 0))
+    var ry = y + 15
+    for (var i = 0; i < rows.length; i++) {
+      var row = rows[i]
+      drawStr(g, font, row[0], x1, ry, C.inkSoft, false)
+      drawRightStr(g, font, row[1], x1 + colW - 12, ry, C.ink, false)
+      if (row.length > 2 && row[2]) {
+        drawStr(g, font, row[2], x2, ry, C.inkSoft, false)
+        drawRightStr(g, font, row[3], x2 + colW - 6, ry, C.ink, false)
+      }
+      ry += 15
+    }
+    return ry
+  }
+
+  function drawStatsAbilityBody(g, font, mx, my, pushClick, st) {
+    requestDetail(false)
+    var info = abilityInfo(st)
+    var on = info.inRpg
+    var LX = 56, LY = 42, LW = 186, LH = 262
+    if (!txNine(g, 'frame', 'card', LX, LY, LW, LH)) roundRect(g, LX, LY, LW, LH, 6, C.card, C.line)
+
+    // ── 왼쪽 — 닉네임 · 직업 · 칭호 ──
+    var curJob = rpgJobById(info.jobId)
+    var advDef = info.advId ? rpgAdvById(info.advId) : null
+    var jobTxt = curJob ? (curJob.label + (advDef && advDef.job === curJob.id ? ' · ' + advDef.label : '')) : '무직'
+    var jw = Math.max(24, strW(font, jobTxt) + 12)
+    var jx = LX + LW - 8 - jw
+    drawTextScaled(g, font, fit(font, info.nick, jx - LX - 14), LX + 10, LY + 7, 1.12, C.ink, false)
+    if (!txNine(g, 'frame', 'well', jx, LY + 6, jw, 14)) roundRect(g, jx, LY + 6, jw, 14, 3, C.paper, C.line)
+    drawCenterStr(g, font, jobTxt, jx + Math.round(jw / 2), LY + 9, C.sageDeep, false)
+    var hasTitle = !!(info.title && info.title !== '없음')
+    var titleTxt = hasTitle ? ('[' + info.title + ']') : '칭호 없음'
+    drawStr(g, font, fit(font, titleTxt, LW - 20), LX + 10, LY + 24, hasTitle ? C.sageDeep : C.inkFaint, false)
+
+    // ── 캐릭터 미리보기 상자 ──
+    var pvX = LX + 10, pvY = LY + 38, pvW = LW - 20, pvH = 140
+    if (!txNine(g, 'frame', 'well', pvX, pvY, pvW, pvH)) roundRect(g, pvX, pvY, pvW, pvH, 4, C.paperDk, C.line)
+    fillRect(g, pvX + 2, pvY + 2, pvW - 4, pvH - 4, (0x33506B3E | 0))
+    drawPlayerPreview(g, pvX + 2, pvY + 4, pvW - 4, pvH - 8, mx, my)
+
+    // ── 장착 6칸 (투구 · 갑옷 · 바지 · 신발 · 주무기 · 보조손) ──
+    var eqDefs = [
+      { slot: 'HEAD', icon: 'armor_helmet', kind: 'icon' },
+      { slot: 'CHEST', icon: 'armor_chest', kind: 'icon' },
+      { slot: 'LEGS', icon: 'armor_leggings', kind: 'icon' },
+      { slot: 'FEET', icon: 'armor_boots', kind: 'icon' },
+      { slot: 'MAINHAND', icon: 'atk', kind: 'stat' },
+      { slot: 'OFFHAND', icon: 'armor_shield', kind: 'icon' }
+    ]
+    var ecell = 24, egap = 2
+    var eqX0 = LX + Math.round((LW - (eqDefs.length * ecell + (eqDefs.length - 1) * egap)) / 2)
+    var eqY = LY + 184
+    for (var ei = 0; ei < eqDefs.length; ei++) {
+      var ed = eqDefs[ei]
+      var ex = eqX0 + ei * (ecell + egap)
+      roundRect(g, ex, eqY, ecell, ecell, 3, C.paper, C.line)
+      fillRect(g, ex + 1, eqY + 1, ecell - 2, ecell - 2, (0x14506B3E | 0))
+      var stk = equipStackOf(ed.slot)
+      var isEmpty = stackEmptyOf(stk)
+      if (!isEmpty) {
+        try { g.renderItem(stk, ex + 4, eqY + 4) } catch (eRi) { isEmpty = true }
+      }
+      if (isEmpty) {
+        var iconOk = false
+        if (ed.kind === 'stat') iconOk = txStatIcon(g, ed.icon, ex + 5, eqY + 5, 14)
+        else iconOk = txIcon(g, ed.icon, ex + 5, eqY + 5, 14)
+        if (!iconOk) fillRect(g, ex + 8, eqY + 8, 8, 8, C.paperDk)
+        // 빈 칸 — 유령 아이콘을 양피지로 살짝 덮어 비어 있음을 표시
+        fillRect(g, ex + 1, eqY + 1, ecell - 2, ecell - 2, (0x99CFC4AE | 0))
+      }
+    }
+
+    // ── Lv · 경험치 바 ──
+    var maxLvA = 100
+    try {
+      var RCapA = global.RpgLevel
+      if (RCapA && RCapA.MAX_LEVEL) maxLvA = Number(RCapA.MAX_LEVEL) || 100
+    } catch (eCapA) {}
+    var maxedA = info.level >= maxLvA
+    var lvTxt = 'Lv.' + info.level + (maxedA ? ' MAX' : '')
+    drawTextScaled(g, font, lvTxt, LX + 10, LY + 210, 1.3, C.ink, false)
+    var expPct = 0
+    if (maxedA) expPct = 100
+    else if (info.need > 0) expPct = Math.max(0, Math.min(100, Math.floor(info.exp / info.need * 100)))
+    drawRightStr(g, font, maxedA ? 'MAX' : (expPct + '%'), LX + LW - 10, LY + 214, C.sageDeep, false)
+    var bxA = LX + 10, byA = LY + 234, bwA = LW - 20, bhA = 7
+    roundRect(g, bxA, byA, bwA, bhA, 3, C.paperDk, C.line)
+    if (expPct > 0) {
+      var fwA = Math.max(3, Math.round((bwA - 2) * expPct / 100))
+      fillRect(g, bxA + 1, byA + 1, fwA, bhA - 2, C.sage)
+      fillRect(g, bxA + 1, byA + 1, fwA, 2, C.sageHi)
+    }
+
+    // ── 오른쪽 위 — 전투력 · 생존력 카드 (같은 레벨 기준 대비 %) ──
+    var cw2 = 172, ch2 = 52, cgap = 8
+    var c1x = 248, c2x = c1x + cw2 + cgap, cy2 = 42
+    var p1Hov = hit(mx, my, c1x, cy2, cw2, ch2)
+    var p2Hov = hit(mx, my, c2x, cy2, cw2, ch2)
+    drawCombatCard(g, font, c1x, cy2, cw2, ch2, '전투력', on ? fmtComma(info.power) : '—', info.powerPct, p1Hov)
+    drawCombatCard(g, font, c2x, cy2, cw2, ch2, '생존력', on ? fmtComma(info.surv) : '—', info.survPct, p2Hov)
+    if (pushClick) {
+      pushClick(c1x, cy2, cw2, ch2, 'stsub:detail')
+      pushClick(c2x, cy2, cw2, ch2, 'stsub:detail')
+    }
+
+    // ── 오른쪽 아래 — 공격 / 생존 / 기타 2열 표 ──
+    var BX = 248, BY = 100, BW = 352, BH = 204
+    if (!txNine(g, 'frame', 'card', BX, BY, BW, BH)) roundRect(g, BX, BY, BW, BH, 6, C.card, C.line)
+    var colW = 166, x1 = BX + 10, x2 = x1 + colW
+    var yS = BY + 10
+    yS = drawInfoSection(g, font, x1, x2, colW, yS, '공격', [
+      ['공격력', on ? fmtDec(info.atk, 1) : '—', '원거리 공격력', (on && info.ranged > 0) ? fmtDec(info.ranged, 1) : '—'],
+      ['치명타 확률', on ? fmtPlainPct(info.critC, 1) : '—', '치명타 피해', on ? fmtPlainPct(info.critD, 0) : '—'],
+      ['쿨타임 감소', on ? fmtPlainPct(info.cdr, 1) : '—', '공격 속도', (on && info.aspd > 0) ? fmtSignedPct(info.aspd, 1) : '—']
+    ])
+    yS += 6
+    yS = drawInfoSection(g, font, x1, x2, colW, yS, '생존', [
+      ['생명력', on ? fmtDec(info.hp, 1) : '—', '방어력', on ? fmtDec(info.def, 1) : '—'],
+      ['받는 피해 감소', (on && info.dr > 0) ? fmtPlainPct(info.dr, 0) : '—', '넉백 저항', (on && info.kb > 0) ? fmtPlainPct(info.kb, 1) : '—']
+    ])
+    yS += 6
+    yS = drawInfoSection(g, font, x1, x2, colW, yS, '기타', [
+      ['마나', (on && info.manaMax > 0) ? (fmtComma(info.mana) + ' / ' + fmtComma(info.manaMax)) : '—', '마나 회복', (on && info.mreg > 0) ? (fmtDec(info.mreg, 2) + '/초') : '—'],
+      ['이동 속도', (on && info.move > 0) ? fmtSignedPct(info.move, 1) : '—', '구르기 재충전', (on && info.dodge > 0) ? fmtSignedPct(info.dodge, 0) : '—']
+    ])
+    // 안내 + 상세 정보 바로가기
+    drawStr(g, font, fit(font, on ? '기준 = 같은 레벨 권장 장비 · 스탯' : 'RRPG 차원에서만 적용돼요', 240), x1, BY + BH - 24, C.inkFaint, false)
+    var lx2 = BX + BW - 10 - 66, ly2 = BY + BH - 27, lw2 = 66, lh2 = 16
+    var lHov = hit(mx, my, lx2, ly2, lw2, lh2)
+    if (!txNine(g, 'frame', lHov ? 'wellHot' : 'well', lx2, ly2, lw2, lh2)) roundRect(g, lx2, ly2, lw2, lh2, 4, lHov ? C.paperHi : C.paper, lHov ? C.sage : C.line)
+    drawCenterStr(g, font, '상세 정보 ›', lx2 + Math.round(lw2 / 2), ly2 + 4, lHov ? C.ink : C.sageDeep, false)
+    if (pushClick) pushClick(lx2, ly2, lw2, lh2, 'stsub:detail')
+  }
+
+  // ── 상세 정보 탭 — 출처별 분해표 · 같은 레벨 대비 레이더 ────────────────
+  function drawStatsDetailBody(g, font, mx, my, pushClick, st) {
+    requestDetail(false)
+    var D = rpgDetail()
+    var info = abilityInfo(st)
+    var RD = rpgDetailShared()
+    var on = !!(D && D.inRrpg)
+
+    // ── 왼쪽 — 출처별 분해표 ──
+    var TX = 56, TY = 42, TW = 326, TH = 262
+    if (!txNine(g, 'frame', 'card', TX, TY, TW, TH)) roundRect(g, TX, TY, TW, TH, 6, C.card, C.line)
+    var colAx = 175, colGx = 222, colPx = 282, colTx = 346
+    var hdrY = TY + 7
+    drawCenterStr(g, font, '능력치', colAx, hdrY, C.inkSoft, false)
+    drawCenterStr(g, font, '장비', colGx, hdrY, C.inkSoft, false)
+    drawCenterStr(g, font, '패시브/세트', colPx, hdrY, C.inkSoft, false)
+    drawCenterStr(g, font, '합계', colTx, hdrY, C.sageDeep, false)
+    fillRect(g, TX + 8, TY + 19, TW - 16, 1, (0xAA6E6654 | 0))
+
+    var rowsAll = (RD && RD.ROWS) ? RD.ROWS : []
+    var groupsAll = (RD && RD.GROUPS) ? RD.GROUPS : ['공격', '생존', '기타']
+    var yT = TY + 24
+    var rowIdx = 0
+    for (var gi = 0; gi < groupsAll.length; gi++) {
+      var grp = groupsAll[gi]
+      drawSectionTitle(g, font, 64, yT, grp, 310)
+      yT += 16
+      for (var ri = 0; ri < rowsAll.length; ri++) {
+        var row = rowsAll[ri]
+        if (row.grp !== grp) continue
+        if (rowIdx % 2 === 0) fillRect(g, 62, yT - 2, 314, 14, (0x0E506B3E | 0))
+        drawStr(g, font, row.label, 64, yT, C.ink, false)
+        var va = on ? Number(D[row.id + '_a']) : NaN
+        var vg = on ? Number(D[row.id + '_g']) : NaN
+        var vp = on ? Number(D[row.id + '_p']) : NaN
+        var vt = on ? Number(D[row.id + '_t']) : NaN
+        drawRightStr(g, font, fmtSignedVal(va, row.dec, row.unit), 196, yT, C.inkSoft, false)
+        drawRightStr(g, font, fmtSignedVal(vg, row.dec, row.unit), 244, yT, C.inkSoft, false)
+        drawRightStr(g, font, fmtSignedVal(vp, row.dec, row.unit), 314, yT, C.inkSoft, false)
+        drawRightStr(g, font, fmtStatTotal(vt, row), 372, yT, C.sageDeep, false)
+        yT += 15
+        rowIdx++
+      }
+      yT += 4
+    }
+    var footTxt = on ? '장비 = 기본값 + 무기 · 방어구 · 장신구' : (D ? '생활 월드 — RRPG 능력치는 RRPG 차원에서만 적용돼요' : '능력치 불러오는 중…')
+    drawStr(g, font, fit(font, footTxt, TW - 16), 64, TY + TH - 14, C.inkFaint, false)
+
+    // ── 오른쪽 — 같은 레벨 대비 레이더 ──
+    var PX = 388, PY = 42, PW = 212, PH = 262
+    if (!txNine(g, 'frame', 'card', PX, PY, PW, PH)) roundRect(g, PX, PY, PW, PH, 6, C.card, C.line)
+    roundRect(g, PX + 2, PY + 2, PW - 4, 17, 4, C.sageDeep, C.sageDk)
+    fillRect(g, PX + 6, PY + 3, PW - 12, 1, (0x55FFF7E0 | 0))
+    drawStr(g, font, '같은 레벨 대비', PX + 10, PY + 6, C.cream, false)
+
+    // 범례 — 내 장비(금) · 평균(회색 100% 오각형)
+    var lgy = PY + 24
+    fillRect(g, PX + 10, lgy + 1, 7, 7, (0xFFB8893C | 0))
+    boxBorder(g, PX + 10, lgy + 1, 7, 7, (0xFF7A5B1E | 0))
+    drawStr(g, font, '내 장비', PX + 21, lgy, C.inkSoft, false)
+    fillRect(g, PX + 68, lgy + 1, 7, 7, (0xFF8A8577 | 0))
+    boxBorder(g, PX + 68, lgy + 1, 7, 7, (0xFF5E594E | 0))
+    drawStr(g, font, '평균', PX + 79, lgy, C.inkSoft, false)
+    drawRightStr(g, font, '권장 기준', PX + PW - 10, lgy, C.inkFaint, false)
+
+    var cxm = PX + 106, cym = PY + 130
+    var rOut = 62
+    var rMax = (RD && RD.RADAR_MAX_PCT) ? Number(RD.RADAR_MAX_PCT) : 150
+    var r100 = rOut * 100 / rMax
+    // 격자 — 50% · 100%(평균) · 150%(바깥)
+    strokePoly(g, pentPointsOf(cxm, cym, rOut * 0.5), (0x336E6654 | 0))
+    strokePoly(g, pentPointsOf(cxm, cym, rOut), (0x886E6654 | 0))
+    var axPtsOut = pentPointsOf(cxm, cym, rOut)
+    for (var si = 0; si < axPtsOut.length; si++) drawLine(g, cxm, cym, axPtsOut[si].x, axPtsOut[si].y, (0x336E6654 | 0))
+    // 평균 — 기준 100% 오각형
+    var avgPts = pentPointsOf(cxm, cym, r100)
+    fillPoly(g, avgPts, (0x558A8577 | 0))
+    strokePoly(g, avgPts, (0xFF6E695C | 0))
+    // 내 장비 — 축마다 기준 대비 %
+    var pcts = radarPcts(info)
+    if (on) {
+      var myPts = []
+      for (var pi = 0; pi < 5; pi++) {
+        var pv = pcts[pi] < 0 ? 0 : pcts[pi]
+        var frac = pv / rMax
+        if (frac < 0.03) frac = 0.03
+        if (frac > 1) frac = 1
+        myPts.push(pentPointOf(cxm, cym, rOut * frac, pi))
+      }
+      fillPoly(g, myPts, (0x66C9A85A | 0))
+      strokePoly(g, myPts, (0xFF8A6220 | 0))
+      for (var di = 0; di < myPts.length; di++) fillRect(g, Math.round(myPts[di].x) - 1, Math.round(myPts[di].y) - 1, 2, 2, (0xFF8A6220 | 0))
+    }
+    // 축 이름
+    drawCenterStr(g, font, '공격력', cxm, cym - rOut - 16, C.inkSoft, false)
+    drawStr(g, font, '치명타', cxm + rOut - 3, cym - 25, C.inkSoft, false)
+    drawStr(g, font, '마나', cxm + Math.round(rOut * 0.59) + 6, cym + Math.round(rOut * 0.81) + 1, C.inkSoft, false)
+    drawRightStr(g, font, '생명력', cxm - Math.round(rOut * 0.59) - 6, cym + Math.round(rOut * 0.81) + 1, C.inkSoft, false)
+    drawRightStr(g, font, '방어력', cxm - rOut + 1, cym - 25, C.inkSoft, false)
+
+    // 5지표 % — 공격력 · 치명타 · 마나 · 생명력 · 방어력
+    fillRect(g, PX + 10, PY + 193, PW - 20, 1, (0x446E6654 | 0))
+    var axLabels = ['공격력', '치명타', '마나', '생명력', '방어력']
+    var mty = PY + 199
+    for (var mi = 0; mi < axLabels.length; mi++) {
+      var mp = pcts[mi]
+      drawStr(g, font, axLabels[mi], PX + 12, mty, C.inkSoft, false)
+      var mTxt = mp >= 0 ? (mp + '%') : '—'
+      var mCol = mp < 0 ? C.inkFaint : (mp >= 100 ? (0xFF2E7D32 | 0) : (mp >= 70 ? C.ink : C.red))
+      drawRightStr(g, font, mTxt, PX + PW - 20, mty, mCol, false)
+      drawStr(g, font, '›', PX + PW - 15, mty, C.inkFaint, false)
+      mty += 12
+    }
+  }
+
+  // 「내 정보」 맨 몸 — 하위 탭 분기 (능력치 · 상세 정보 · 기존 스탯 분배)
+  function drawStatsBody(g, font, mx, my, realClick) {
+    var stD = rpgState()
+    if (!stD) {
+      var nowD = nowMs()
+      if (nowD - rpgLastSyncReq > 2000) { rpgLastSyncReq = nowD; rpgRequest('sync', '') }
+    }
+    if (statsSub === 'detail') { drawStatsDetailBody(g, font, mx, my, realClick, stD); return }
+    if (statsSub === 'alloc') { drawAllocBody(g, font, mx, my, realClick); return }
+    drawStatsAbilityBody(g, font, mx, my, realClick, stD)
   }
 
   // ══════════════════════════════════════════════════════════════
@@ -2470,6 +3054,7 @@
     if (kd !== 'stats') pendingClear()
     if (kd === 'advance') rpgAdvConfirmId = ''
     if (kd === 'stats') rpgResetModal = ''
+    if (kd === 'stats') { statsSub = 'ability'; requestDetail(true) }
     if (kd === 'stats' && reuseScreenFor(kd)) allocConfirmOpen = false
     if (kd === 'stats' || kd === 'jobreset' || kd === 'advance') { try { rpgRequest('sync', '') } catch (eSync) {} }
     if (kd !== 'menu' && kd !== 'stats' && kd !== 'skill' && kd !== 'codex' && kd !== 'rules' && kd !== 'keys' && kd !== 'jobreset' && kd !== 'advance') kd = 'menu'
@@ -2546,6 +3131,13 @@
               return true
             }
             if (act === 'back') { playSfxSet('tab'); openScreen('menu'); return true }
+            if (act.indexOf('stsub:') === 0) {
+              playSfxSet('tab')
+              var subPick = act.substring(6)
+              if (subPick === 'ability' || subPick === 'detail' || subPick === 'alloc') statsSub = subPick
+              if (statsSub !== 'alloc') requestDetail(true)
+              return true
+            }
             if (act.indexOf('tab:') === 0) {
               playSfxSet('tab')
               try { if (MC && typeof MC.markTabSwitch === 'function') MC.markTabSwitch() } catch (eTm) {}
