@@ -1,5 +1,5 @@
 // kubejs/server_scripts/RpgDamageNum_Server_v1.js
-// 💥 RRPG 플로팅 메이플 스타일 데미지 숫자 — 피해량 수집 · 분류 · 전송 (v2 · 2026-12-25)
+// 💥 RRPG 플로팅 데미지 숫자 — 피해량 수집 · 분류 · 전송 (v3 가독성 개선 · 2026-12-31)
 //   필요: startup_scripts/RpgSkill_Shared_v1.js (스킬 목록 · 차원 ID)
 //   받는 곳: client_scripts/RpgDamageNum_Client_v1.js (NetworkEvents.dataReceived 'raks:dmg_num')
 //   이전: RpgDamagePop_Server_v1.js(2026-12-22 · 글씨 팝업, 'rpg:dmg_pop')를 픽셀 숫자로 대체
@@ -8,6 +8,11 @@
 //   · RRPG 차원(kubejs:rrpg · kubejs:rrpg_boss)에서 플레이어가 적(LivingEntity, 플레이어 제외)에게 입힌
 //     실제 최종 피해량을 KubeJS EntityEvents.afterHurt(= NeoForge LivingDamageEvent$Post ·
 //     방어력·저항·결계 감소가 끝난 getNewDamage) 로 읽는다.
+//   · 2026-12-31 형락님 [16번 데미지 숫자 가독성 개선] — 숫자 종류를 5가지로 보낸다:
+//       k:'n' 일반 공격(흰/크림) · k:'c' 치명타(골드/오렌지 · 1.40배 · '!') · k:'s' 스킬/마법(하늘/보라)
+//       k:'g' 회복(에메랄드 초록 '+', LivingHealEvent · 본인에게만 · 2 이상만 · 120ms 합산) ·
+//       k:'p' 본인 피격(부드러운 빨강 '-', 피해를 받은 본인에게만)
+//       패킷에 cr:1 이면 스킬 치명타(스킬 숫자 1.30배 + '!' + 하늘 버스트).
 //   · 같은 타격이 '일반 / 치명타 / 스킬' 중 무엇인지 가린다.
 //       · 스킬: RpgSkill_Server_v1.js 가 스킬을 발동하면 persistentData 의
 //               raks_skill_cd_<스킬id> 가 새 시각으로 바뀐다. 피해는 그보다 먼저 같은 틱에
@@ -42,6 +47,14 @@
   var SIDE_MAX = 0.95         // 수평 랜덤 분산 최대 반지름(블록) — 좌우로 팡팡 흩어짐
   var BODY_Y_MIN = 0.45       // 몹 키 대비 숫자 높이 최소 배율 — 몸통
   var BODY_Y_MAX = 0.65       // 몹 키 대비 숫자 높이 최대 배율 — 가슴 (머리 위 이름표보다 아래)
+  var HP_Y_K = 0.72           // 플레이어 키 대비 회복(+)·본인 피격(-) 숫자 높이 — 가슴~어깨
+  var HP_SIDE_MIN = 0.25      // 플레이어 숫자 수평 분산 최소 반지름(블록)
+  var HP_SIDE_MAX = 0.75      // 플레이어 숫자 수평 분산 최대 반지름(블록)
+  var MIN_HEAL = 2            // 이보다 작은 회복(자연 재생 1 등)은 숫자를 띄우지 않는다
+  var HEAL_COALESCE_MS = 120  // 이 안에 다시 회복되면 한 숫자로 합산
+  var HEAL_FLUSH_MS = 70      // 회복이 멈추면 이만큼 기다렸다가 보낸다
+  var HEAL_MAX_WAIT_MS = 320  // 계속 회복돼도 이만큼 지나면 한 번 보낸다
+  var HEAL_CLS = 'net.neoforged.neoforge.event.entity.living.LivingHealEvent'
   var K_JOB = 'raks_job'
   var K_CD_PREFIX = 'raks_skill_cd_'
   var SEND_RADIUS = 32
@@ -52,6 +65,7 @@
   var CAST_RECENT = {}    // uuid → { id, at } 방금 발동한 스킬
   var PRE_HI = {}         // 대상id|공격자uuid → { v, at } HIGHEST 에서 잡은 beforeHurt 전 피해
   var ROGUE_CRIT = {}     // 대상id|공격자uuid → { at } 도적 ×1.5 치명타 표시
+  var HEAL_ACC = {}       // uuid → { amount, at, first, x, y, z, e, player } 회복 합산 대기
   var WARNED = {}
   function warnOnce(key, err) {
     if (WARNED[key]) return
@@ -255,8 +269,10 @@
     try { target = event.getEntity() } catch (e0) {}
     if (!target) { try { target = event.entity } catch (e0b) {} }
     if (!target) return
-    if (isPlayerLike(target)) return
-    try { if (typeof target.isPlayer === 'function' && target.isPlayer()) return } catch (e1) {}
+    // 2026-12-31: 플레이어가 피해를 받으면 본인에게만 빨간 '-' (k:'p') 숫자를 보낸다
+    var targetIsPlayer = isPlayerLike(target)
+    if (!targetIsPlayer) { try { if (typeof target.isPlayer === 'function' && target.isPlayer()) targetIsPlayer = true } catch (e1) {} }
+    if (targetIsPlayer) { onPlayerHurt(event, target); return }
     try { source = event.getSource() } catch (e2) {}
     if (!source) { try { source = event.source } catch (e2b) {} }
     if (!source) return
@@ -309,9 +325,102 @@
       dmg: dmg,
       melee: melee,
       cy: tpos.y + h * 0.55,
-      crit: (markedCrit || rogueCrit || vanillaCrit)
+      crit: (markedCrit || rogueCrit || vanillaCrit),
+      fixedKind: ''
     })
     if (PENDING.length > 240) PENDING.shift()
+  }
+
+  // ── 본인 피격(p) — 플레이어가 RRPG 차원에서 피해를 받으면 그 플레이어에게만 빨간 '-' 숫자 ──
+  function onPlayerHurt(event, target) {
+    if (!target) return
+    if (entityDimId(target) !== DIM) return
+    var dmg = NaN
+    try { dmg = Number(event.getDamage()) } catch (e0) {}
+    if (!isFinite(dmg) || !(dmg > 0.01)) return
+    var uid = uuidStr(target)
+    if (!uid) return
+    try { if (typeof target.sendData !== 'function') return } catch (e1) { return }
+    var tpos = posOf(target)
+    if (!tpos) return
+    var h = 1.8
+    try { var bh = Number(target.getBbHeight()); if (isFinite(bh) && bh > 1.0 && bh < 4) h = bh } catch (e2) {}
+    var ang = Math.random() * Math.PI * 2
+    var rad = HP_SIDE_MIN + Math.random() * (HP_SIDE_MAX - HP_SIDE_MIN)
+    var now = Date.now()
+    PENDING.push({
+      at: now,
+      uuid: uid,
+      player: target,
+      targetId: entityIdNum(target),
+      x: tpos.x + Math.cos(ang) * rad,
+      y: tpos.y + h * HP_Y_K,
+      z: tpos.z + Math.sin(ang) * rad,
+      dmg: dmg,
+      melee: false,
+      cy: tpos.y + h * 0.55,
+      crit: false,
+      fixedKind: 'p'
+    })
+    if (PENDING.length > 240) PENDING.shift()
+  }
+
+  // ── 회복(g) — RRPG 차원 플레이어가 2 이상 회복하면 초록 '+' 숫자 (본인에게만 · 120ms 합산) ──
+  function flushHeal(acc, now) {
+    if (!acc) return
+    if (!(acc.amount >= MIN_HEAL)) return
+    var h = 1.8
+    try { var bh = Number(acc.player.getBbHeight()); if (isFinite(bh) && bh > 1.0 && bh < 4) h = bh } catch (e0) {}
+    PENDING.push({
+      at: now,
+      uuid: acc.uid,
+      player: acc.player,
+      targetId: acc.e,
+      x: acc.x,
+      y: acc.y,
+      z: acc.z,
+      dmg: acc.amount,
+      melee: false,
+      cy: acc.y,
+      crit: false,
+      fixedKind: 'g'
+    })
+    if (PENDING.length > 240) PENDING.shift()
+  }
+  function onHeal(event) {
+    var target = null
+    try { target = event.getEntity() } catch (e0) {}
+    if (!target) { try { target = event.entity } catch (e0b) {} }
+    if (!target) return
+    try { if (typeof event.isCanceled === 'function' && event.isCanceled()) return } catch (e1) {}
+    var amt = NaN
+    try { amt = Number(event.getAmount()) } catch (e2) {}
+    if (!isFinite(amt) || !(amt >= MIN_HEAL)) return
+    var isP = isPlayerLike(target)
+    if (!isP) { try { if (typeof target.isPlayer === 'function' && target.isPlayer()) isP = true } catch (e3) {} }
+    if (!isP) return
+    if (entityDimId(target) !== DIM) return
+    var uid = uuidStr(target)
+    if (!uid) return
+    try { if (typeof target.sendData !== 'function') return } catch (e4) { return }
+    var tpos = posOf(target)
+    if (!tpos) return
+    var now = Date.now()
+    var acc = HEAL_ACC[uid]
+    if (acc && (now - acc.at) <= HEAL_COALESCE_MS) {
+      acc.amount += amt
+      acc.at = now
+      return
+    }
+    if (acc) { flushHeal(acc, now); delete HEAL_ACC[uid] }
+    var h = 1.8
+    try { var bh = Number(target.getBbHeight()); if (isFinite(bh) && bh > 1.0 && bh < 4) h = bh } catch (e5) {}
+    var ang = Math.random() * Math.PI * 2
+    var rad = HP_SIDE_MIN + Math.random() * (HP_SIDE_MAX - HP_SIDE_MIN)
+    HEAL_ACC[uid] = {
+      uid: uid, player: target, e: entityIdNum(target), amount: amt, at: now, first: now,
+      x: tpos.x + Math.cos(ang) * rad, y: tpos.y + h * HP_Y_K - 0.12, z: tpos.z + Math.sin(ang) * rad
+    }
   }
 
   // ── 서버 틱 — 쿨타임 변화 감지(스킬 분류) · 대기 피해 전송 ──────────
@@ -351,6 +460,14 @@
         if (!found) delete PREV_CD[k]
       }
     }
+    // 1.5) 회복 합산 — 잠시 멈추거나 최대 대기 시간이 지나면 PENDING 으로 보낸다
+    for (k in HEAL_ACC) {
+      var ha = HEAL_ACC[k]
+      if (ha && ((now - ha.at) >= HEAL_FLUSH_MS || (now - ha.first) >= HEAL_MAX_WAIT_MS)) {
+        flushHeal(ha, now)
+        delete HEAL_ACC[k]
+      }
+    }
     // 2) 이전 틱에 들어온 피해 분류 · 전송
     if (PENDING.length === 0) return
     var keep = []
@@ -358,30 +475,35 @@
       var e = PENDING[i]
       if (now - e.at < 40) { keep.push(e); continue }
       var cast = CAST_RECENT[e.uuid]
-      var isSkill = !!cast && (now - cast.at <= 160) && (e.at >= cast.at - 140)
-      var kind = isSkill ? 's' : (e.crit ? 'c' : 'n')
+      var isSkill = !e.fixedKind && !!cast && (now - cast.at <= 160) && (e.at >= cast.at - 140)
+      var kind = e.fixedKind ? e.fixedKind : (isSkill ? 's' : (e.crit ? 'c' : 'n'))
       var skillId = isSkill ? cast.id : ''
+      var critFlag = (e.crit && !e.fixedKind) ? 1 : 0
       // 일반 타격/치명타 이펙트 — RpgSkillFx_Server_v1.js 가 있을 때만 (없으면 조용히 건너뜀)
-      if (!isSkill && e.player && S.fxSrv && typeof S.fxSrv.combat === 'function') {
+      //   회복(g)/본인 피격(p) 숫자는 전투 이펙트를 부르지 않는다
+      if (!e.fixedKind && !isSkill && e.player && S.fxSrv && typeof S.fxSrv.combat === 'function') {
         try {
           S.fxSrv.combat(e.player, {
             crit: !!e.crit, melee: !!e.melee,
             x: e.x, y: e.cy, z: e.z
           })
         } catch (eFx) { warnOnce('fxCombat', eFx) }
-      } else if (isSkill && e.crit && e.player && S.fxSrv && typeof S.fxSrv.combat === 'function') {
+      } else if (!e.fixedKind && isSkill && e.crit && e.player && S.fxSrv && typeof S.fxSrv.combat === 'function') {
         // 2026-12-24: 스킬 치명타도 문구 대신 치명타 스파크·링·사운드로 구분 (같은 플레이어 260ms 쿨은 RpgSkillFx 가 막는다)
         try {
           S.fxSrv.combat(e.player, { crit: true, melee: false, x: e.x, y: e.cy, z: e.z })
         } catch (eFx2) { warnOnce('fxCombatSkill', eFx2) }
       }
       var d = Math.max(1, Math.round(Number(e.dmg) || 0))
+      var selfOnly = (e.fixedKind === 'g' || e.fixedKind === 'p')
       for (j = 0; j < players.length; j++) {
         q = players[j]
         if (!q || !isPlayerLike(q)) continue
         if (entityDimId(q) !== DIM) continue
         var isAtt = (q === e.player) || (uuidStr(q) === e.uuid)
-        if (!isAtt) {
+        if (selfOnly) {
+          if (!isAtt) continue   // 회복·본인 피격은 본인에게만
+        } else if (!isAtt) {
           qpos = posOf(q)
           if (!qpos) continue
           var dx = qpos.x - e.x, dy = qpos.y - e.y, dz = qpos.z - e.z
@@ -395,7 +517,8 @@
             d: d,
             k: kind,
             s: skillId,
-            e: e.targetId
+            e: e.targetId,
+            cr: critFlag
           })
         } catch (eSend) { warnOnce('send', eSend) }
       }
@@ -422,6 +545,13 @@
     })
   } catch (eReg3) { console.error(TAG + ' LivingDamageEvent$Pre(LOWEST) 등록 실패: ' + eReg3) }
 
+  // ── 회복(LivingHealEvent · LOWEST) — 다른 처리 뒤 최종 회복량을 읽는다 ──
+  try {
+    NativeEvents.onEvent('LOWEST', HEAL_CLS, function (event) {
+      safe('heal', function () { onHeal(event) })
+    })
+  } catch (eReg5) { console.error(TAG + ' LivingHealEvent 등록 실패: ' + eReg5) }
+
   try {
     ServerEvents.tick(function (event) {
       tickCount++
@@ -431,5 +561,5 @@
     })
   } catch (eReg4) { console.error(TAG + ' ServerEvents.tick 등록 실패: ' + eReg4) }
 
-  console.info(TAG + '서버 v2 준비 완료 (afterHurt 최종 피해 · 일반/치명타/스킬 분류 · 몸통 높이 0.45~0.65h + 수평 0.45~0.95블록 분산 · raks:dmg_num 32블록 RRPG 전송)')
+  console.info(TAG + '서버 v3 준비 완료 (afterHurt 최종 피해 · 일반/치명타/스킬/회복/피격 5종 분류 · 몸통 높이 0.45~0.65h + 수평 0.45~0.95블록 분산 · raks:dmg_num 32블록 RRPG 전송)')
 })()

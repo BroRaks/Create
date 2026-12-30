@@ -1,38 +1,36 @@
 // kubejs/client_scripts/RpgDamageNum_Client_v1.js
-// 💥 RRPG 메이플 스타일 플로팅 데미지 숫자 — 클라이언트 렌더 (v2 · 2026-12-25)
+// 💥 RRPG 플로팅 데미지 숫자 — 클라이언트 렌더 (v3 가독성 개선 · 2026-12-31)
 //   필요: server_scripts/RpgDamageNum_Server_v1.js (raks:dmg_num)
-//         assets/kubejs/textures/gui/dmg_maple_normal.png · dmg_maple_crit.png · dmg_maple_burst.png
+//         assets/kubejs/textures/gui/dmg_maple_normal.png · crit.png · skill.png · heal.png · hurt.png
+//         assets/kubejs/textures/gui/dmg_maple_burst.png · dmg_maple_burst_skill.png
 //   참고: RRPG_NavPing_Client_v1.js 의 검증된 3D→2D 카메라 투영(camBasis · readCamera · FOV)을 같은 식으로 쓴다.
 //
 // ── 무엇을 하나 ──────────────────────────────────────────────────
-//   · 서버가 보낸 { x, y, z, d, k:'n'|'c'|'s', s:스킬id, e:대상id } 를 받아
+//   · 서버가 보낸 { x, y, z, d, k:'n'|'c'|'s'|'g'|'p', s:스킬id, e:대상id, cr:치명타(0/1) } 를 받아
 //     RRPG 차원(kubejs:rrpg · kubejs:rrpg_boss)에서만, 화면(Screen)·F1 숨김 상태가 아닐 때 그린다.
-//   · 2026-12-25 형락님 제보("데미지 뜨는 게 이름표에 가려서 잘 안 보임" · "데미지 스타일 메이플꺼 똑같이 글씨체도"):
-//       ① 자리 — 서버가 몹 몸통~가슴 높이(키의 0.45~0.65배) · 좌우 0.45~0.95블록 랜덤으로 보내므로
-//          머리 위 이름표/체력바와 겹치지 않는다. 같은 대상 연타는 아래 STACK_OFF 로 더 흩뿌린다.
-//       ② 최상단 레이어 — 이름표(RpgLevel_Client) · HUD 들도 RenderGuiEvent$Post 의 LOWEST 를 쓴다.
-//          KubeJS 는 같은 우선순위 리스너를 스크립트 로드 순서(알파벳)대로 부르므로, 로드 때 등록하면
-//          RpgDamageNum(알파벳 D)이 RpgLevel(L)보다 먼저 그려져 이름표에 덮인다.
-//          → 리스너 등록을 첫 클라이언트 틱으로 미뤄(TOP_DEFER) 모든 로드-시점 리스너 뒤에 붙인다.
-//            그래서 이름표 · 보스바 · 돈 HUD · 채팅 카드 위, 화면 맨 마지막에 숫자가 그려진다.
-//       ③ 메이플 스타일 글씨체 — 마크 픽셀 5×8 글리프(g.fill) 대신, 메이플스토리 폰트(Maplestory Bold)로
-//          만든 스프라이트 아틀라스(assets/kubejs/textures/gui/dmg_maple_*.png)를 g.blit 로 그린다.
-//            · 일반 타격 : 둥글고 굵은 숫자 · 주황→황금 그라데이션 · 위쪽 밝은 노랑/흰 광택 ·
-//                          두꺼운 다크 브라운 라운드 외곽선 + 드롭 섀도
-//            · 치명타   : 1.40배 크게 · 핑크/화이트 코어→마젠타→네온 퍼플 · 흰 링 + 짙은 보라 이중 외곽선 ·
-//                          팡! 터지는 12갈래 스타버스트(dmg_maple_burst.png)가 190ms 번쩍임
-//            · 스킬 피해 : 일반과 같은 주황·황금 숫자 (치명타일 때만 보라)
-//   · 모션: 전체 포물선 아크(일반 28px · 치명타 36px) + 가로 흐름, 자릿수마다
-//           팝인 지연(DIGIT_POP_STAGGER) · 물결(WAVE_STAGGER/WAVE_DUR/WAVE_AMP) · 짝/홀 계단 높이(STEP)로
-//           메이플처럼 자릿수가 엇갈리며 팡팡 뜬다. 0.85초(치명타 1.0초) 끝 38% 구간 페이드아웃
-//           (페이드아웃은 RenderSystem.setShaderColor(1,1,1,alpha) 로 blit 알파를 낮춘다).
-//   · 크기 — 일반 숫자 칸 높이 34 GUI px(잉크 ≈24px) · 치명타 1.40배(47.6px) · 스타버스트 126px 고정
-//     (거리 무관). 2026-12-25 형락님 "3인칭일때 데미지뜨는 UI가 너무크다" → 3인칭(뒤/앞)에서만
-//     THIRD_PERSON_SCALE 0.70배로 줄인다 (일반 23.8px · 치명타 33.3px · 스타버스트 88.2px).
-//     1인칭은 기존 크기 그대로. 시점 판정 실패 시 기존 크기(1.0)로 그린다.
-//   · 같은 대상을 0.28초 안에 여러 번 때리면 좌우/위 오프셋을 돌려 가며 겹치지 않게 띄운다.
-//     동시 최대 48개, 만료된 것은 틱마다 정리. 생활 월드에서는 그리지 않고 차원을 나가면 목록을 비운다.
-//   · 새 단축키 · 새 아이템 없음.
+//   · 2026-12-31 형락님 [16번 데미지 숫자 가독성 개선] — 유형별 색/크기/모션을 확실히 갈라 눈에 바로 들어오게:
+//       · 일반 공격 (n) : 흰/크림 아틀라스 (dmg_maple_normal) · 1.00배(34px) · 0.85초
+//       · 치명타    (c) : 선명한 골드/오렌지 (dmg_maple_crit) · 1.40배(47.6px) · 끝에 '!' 강조 ·
+//                         골드 스타버스트(dmg_maple_burst) · 톡 튀는 팝인(0.5→1.35→1.0) · 1.0초
+//       · 스킬/마법 (s) : 하늘/보라 (dmg_maple_skill) · 1.06배(36px) · 0.9초
+//                         스킬 치명타(s + cr:1)는 하늘/보라 1.30배 + '!' + 하늘 버스트(dmg_maple_burst_skill)
+//       · 회복      (g) : 에메랄드 초록 '+' (dmg_maple_heal) · 0.94배(32px) · 0.9초
+//       · 본인 피격 (p) : 부드러운 빨강 '-' (dmg_maple_hurt) · 0.96배(32.6px) · 0.8초
+//   · 읽기 쉬움 — 모든 아틀라스에 두꺼운 다크 외곽선 + 드롭섀도가 들어 있고, 그 위에 렌더 때
+//     숫자 한 겹을 더 어두운 색(0.06,0.05,0.09 · 알파 0.6)으로 (+2, +2.7px) 뒤에 깔아(그림자 패스)
+//     밝은 설원·사막·용암 위에서도 또렷하다. 글씨 색(텍스처)은 그대로 두고 알파 페이드만
+//     RenderSystem.setShaderColor 로 낮춘다.
+//   · 자리 — 서버가 몹 몸통~가슴 높이(키의 0.45~0.65배) · 좌우 0.45~0.95블록 랜덤으로 보내므로
+//     머리 위 이름표/체력바와 겹치지 않는다. 회복·본인 피격은 플레이어 몸 높이 0.72배에 뜬다.
+//   · 겹침 분산 — 같은 대상을 0.32초 안에 여러 번 때리면 9칸 오프셋(STACK_OFF)을 돌려 가며
+//     좌우/위로 흩뿌린다. 전체 포물선 아크 + 가로 흐름 + 자릿수 팝 지연/물결/계단 + 끝 38% 페이드.
+//   · 최대 동시 표시 48개. 넘치면 우선순위가 낮은 것부터(일반 → 스킬/회복/피격 → 치명타) 가장 오래된 것을
+//     밀어낸다. 광역 사냥에서도 프레임 드랍 없이 상한이 지켜진다.
+//   · 최상단 레이어 — 이름표(RpgLevel_Client)·HUD 들도 RenderGuiEvent$Post 의 LOWEST 를 쓴다.
+//     KubeJS 는 같은 우선순위 리스너를 스크립트 로드 순서(알파벳)대로 부르므로, 리스너 등록을
+//     첫 클라이언트 틱으로 미뤄(TOP_DEFER) 모든 로드-시점 리스너 뒤에 붙인다 → 화면 맨 마지막에 그려진다.
+//   · 3인칭(뒤/앞)에서만 THIRD_PERSON_SCALE 0.70배로 줄인다 (1인칭은 기존 크기).
+//   · 생활 월드에서는 그리지 않고 차원을 나가면 목록을 비운다. 새 단축키 · 새 아이템 없음.
 //
 //   Rhino 규칙: var 만 · 화살표 함수/템플릿 금지 · 블록 안 var 금지 · global 새 키 대입 금지.
 (function () {
@@ -50,18 +48,34 @@
   // ══════════════════════════════════════════════════════════════
   var TEX_BASE = 'kubejs:textures/gui/'
   var ATLAS_NORMAL = { file: 'dmg_maple_normal.png', w: 658, h: 80, rl: null, ok: -1, retryAt: 0 }
-  var ATLAS_CRIT = { file: 'dmg_maple_crit.png', w: 658, h: 80, rl: null, ok: -1, retryAt: 0 }
+  var ATLAS_CRIT = { file: 'dmg_maple_crit.png', w: 697, h: 80, rl: null, ok: -1, retryAt: 0 }
+  var ATLAS_SKILL = { file: 'dmg_maple_skill.png', w: 697, h: 80, rl: null, ok: -1, retryAt: 0 }
+  var ATLAS_HEAL = { file: 'dmg_maple_heal.png', w: 720, h: 80, rl: null, ok: -1, retryAt: 0 }
+  var ATLAS_HURT = { file: 'dmg_maple_hurt.png', w: 719, h: 80, rl: null, ok: -1, retryAt: 0 }
+  var ATLASES = [ATLAS_NORMAL, ATLAS_CRIT, ATLAS_SKILL, ATLAS_HEAL, ATLAS_HURT]
   var BURST = { file: 'dmg_maple_burst.png', w: 128, h: 128, rl: null, ok: -1, retryAt: 0 }
+  var BURST_SKILL = { file: 'dmg_maple_burst_skill.png', w: 128, h: 128, rl: null, ok: -1, retryAt: 0 }
+  var BURSTS = [null, BURST, BURST_SKILL]
   var UV_H = 80              // 아틀라스 글리프 칸 높이(texture px)
   var DIGIT_H = 34           // 일반 숫자 칸 높이 (GUI px · 잉크 ≈ 24px · 1인칭 기준)
   var CRIT_SCALE = 1.40      // 치명타 1.40배 크게
-  var THIRD_PERSON_SCALE = 0.70  // 3인칭 크기 배율 (일반 34→23.8px · 치명타 47.6→33.3px · 스타버스트 126→88.2px)
-  var GLYPH_UV = {           // 숫자별 [u(아틀라스 x), w(칸 폭), adv(다음 칸까지 전진)] — texture px
+  var SKILL_SCALE = 1.06     // 스킬/마법 살짝 크게
+  var SKILL_CRIT_SCALE = 1.30 // 스킬 치명타
+  var HEAL_SCALE = 0.94      // 회복
+  var HURT_SCALE = 0.96      // 본인 피격
+  var THIRD_PERSON_SCALE = 0.70  // 3인칭 크기 배율
+  var GLYPH_DIGITS = {      // 숫자별 [u(아틀라스 x), w(칸 폭), adv(다음 칸까지 전진)] — 5종 아틀라스 공통
     '0': [0, 70, 56], '1': [72, 52, 38], '2': [126, 65, 51], '3': [193, 65, 51], '4': [260, 69, 55],
     '5': [331, 61, 47], '6': [394, 65, 51], '7': [461, 60, 46], '8': [523, 68, 54], '9': [593, 65, 51]
   }
+  var GLYPH_BANG = [660, 37, 27]    // '!' — dmg_maple_crit · dmg_maple_skill 아틀라스 끝
+  var GLYPH_PLUS = [660, 60, 48]    // '+' — dmg_maple_heal 아틀라스 끝
+  var GLYPH_MINUS = [660, 59, 47]   // '-' — dmg_maple_hurt 아틀라스 끝
   var DUR = 850              // 일반 표시 시간(ms)
   var DUR_CRIT = 1000        // 치명타 표시 시간(ms)
+  var DUR_SKILL = 900        // 스킬 표시 시간(ms)
+  var DUR_HEAL = 900         // 회복 표시 시간(ms)
+  var DUR_HURT = 800         // 본인 피격 표시 시간(ms)
   var POP_N_DUR = 130        // 일반 팝인 시간(ms)
   var POP_C_DUR = 200        // 치명타 팝인 시간(ms)
   var POP_N_START = 0.6      // 일반 팝인 시작 배율
@@ -73,21 +87,39 @@
   var WAVE_DUR = 210         // 자릿수 물결 한 번 길이(ms)
   var WAVE_AMP_N = 7         // 일반 자릿수 물결 높이(px)
   var WAVE_AMP_C = 10        // 치명타 자릿수 물결 높이(px)
+  var WAVE_AMP_S = 8         // 스킬
+  var WAVE_AMP_G = 6         // 회복
+  var WAVE_AMP_H = 6         // 본인 피격
   var STEP_N = 2             // 일반 짝/홀 자릿수 계단 높이(px)
   var STEP_C = 3             // 치명타 짝/홀 자릿수 계단 높이(px)
+  var STEP_S = 2
+  var STEP_G = 2
+  var STEP_H = 2
   var ARC_N = 28             // 일반 포물선 최고 높이(px)
   var ARC_C = 36             // 치명타 포물선 최고 높이(px)
+  var ARC_S = 30             // 스킬
+  var ARC_G = 26             // 회복
+  var ARC_H = 22             // 본인 피격
   var DRIFT_N = 14           // 가로 흐름 최대(px)
+  var DRIFT_C = 18
+  var DRIFT_S = 16
+  var DRIFT_G = 10
+  var DRIFT_H = 10
   var FADE_START = 0.62      // 이 비율부터 페이드아웃 시작
   var BURST_DUR = 190        // 치명타 스타버스트 번쩍임(ms)
   var BURST_START = 0.55     // 스타버스트 시작 배율
   var BURST_PEAK = 1.35      // 스타버스트 최대 배율
   var BURST_SIZE = 126       // 스타버스트 크기 (GUI px, 배율 1 기준)
+  var SHADOW_ALPHA = 0.6     // 그림자 패스 알파 배수 (밝은 바탕 대비를 위한 어두운 한 겹)
+  var SHADOW_DX = 2          // 그림자 패스 오프셋(px)
+  var SHADOW_DY = 2.7
+  var BANG_RAISE = 2         // '!' 를 숫자 중심보다 살짝 위로(px)
   var MAX_POPUPS = 48
-  var STACK_WINDOW = 280
+  var STACK_WINDOW = 320
   var STACK_OFF = [
-    [0, 0], [-10, -4], [10, -4], [-18, -8], [18, -8], [0, -12]
+    [0, 0], [-46, -6], [46, -6], [-80, -14], [80, -14], [0, -30], [-32, -24], [32, -24], [0, -48]
   ]
+  var PRIO_NORMAL = 1, PRIO_OTHER = 2, PRIO_SKILL = 3, PRIO_CRIT = 4
 
   var mc = null
   try { mc = Java.loadClass('net.minecraft.client.Minecraft').getInstance() } catch (e0) { mc = null }
@@ -137,6 +169,32 @@
     if (s.length > 8) s = s.substring(0, 8)
     return s
   }
+  function parseKind(k) {
+    if (k === 'c' || k === 's' || k === 'g' || k === 'p') return k
+    return 'n'
+  }
+  function glyphFor(ch) {
+    if (ch === '!') return GLYPH_BANG
+    if (ch === '+') return GLYPH_PLUS
+    if (ch === '-') return GLYPH_MINUS
+    return GLYPH_DIGITS[ch] || GLYPH_DIGITS['0']
+  }
+  function priorityOf(p) { return Number(p && p.prio) || PRIO_NORMAL }
+  // 상한을 넘으면 우선순위가 가장 낮은(일반 → 스킬/회복/피격 → 치명타) 것 중 가장 오래된 것을 뺀다
+  function pushPopup(p) {
+    var i, pr, low, idx
+    if (POPUPS.length >= MAX_POPUPS) {
+      low = 99
+      idx = -1
+      for (i = 0; i < POPUPS.length; i++) {
+        pr = priorityOf(POPUPS[i])
+        if (pr < low) { low = pr; idx = i }
+      }
+      if (idx >= 0) POPUPS.splice(idx, 1)
+      else POPUPS.shift()
+    }
+    POPUPS.push(p)
+  }
   function onPacket(event) {
     try {
       var d = null
@@ -146,27 +204,57 @@
       if (!isFinite(x) || !isFinite(y) || !isFinite(z)) return
       if (!(dmg > 0)) return
       if (Math.abs(x) > 30000000 || Math.abs(z) > 30000000) return
-      var kind = dataStr(d, 'k')
-      if (kind !== 'c' && kind !== 's') kind = 'n'
+      var kind = parseKind(dataStr(d, 'k'))
       var skillId = dataStr(d, 's')
       var entId = Math.floor(dataNum(d, 'e', -1))
+      var crFlag = dataNum(d, 'cr', 0) >= 0.5
       var now = Date.now()
-      // 겹침 오프셋 — 같은 대상에 0.28초 안에 또 들어오면 다음 순번
+      // 겹침 오프셋 — 같은 대상에 0.32초 안에 또 들어오면 다음 순번
       var skey = entId >= 0 ? ('e' + entId) : (Math.round(x * 2) + '|' + Math.round(z * 2))
       var prevStack = LAST_STACK[skey]
       var n = 0
       if (prevStack && now - prevStack.at < STACK_WINDOW) n = prevStack.n + 1
       LAST_STACK[skey] = { at: now, n: n }
       var off = STACK_OFF[n % STACK_OFF.length]
-      var text = digitTextOf(dmg)
-      var isCrit = kind === 'c'
-      var seed = (entId + 3) * 131 + text.length * 17 + Math.round(dmg * 10) + (now % 100003)
-      POPUPS.push({
-        x: x, y: y, z: z, dmg: Math.round(dmg), text: text, kind: kind, skillId: skillId,
-        entId: entId, at: now, dur: isCrit ? DUR_CRIT : DUR, isCrit: isCrit,
-        offX: off[0], offY: off[1], vx: (hash01(seed) * 2 - 1) * DRIFT_N
+      var digits = digitTextOf(dmg)
+      var text = digits, atkid = 0, baseScale = 1, dur = DUR, arc = ARC_N
+      var waveAmp = WAVE_AMP_N, step = STEP_N, drift = DRIFT_N, burstId = 0, prio = PRIO_NORMAL
+      var critLike = false
+      if (kind === 'g') {
+        // 회복 — 에메랄드 초록 '+'
+        text = '+' + digits; atkid = 3; baseScale = HEAL_SCALE; dur = DUR_HEAL; arc = ARC_G
+        waveAmp = WAVE_AMP_G; step = STEP_G; drift = DRIFT_G; burstId = 0; prio = PRIO_OTHER
+      } else if (kind === 'p') {
+        // 본인 피격 — 부드러운 빨강 '-'
+        text = '-' + digits; atkid = 4; baseScale = HURT_SCALE; dur = DUR_HURT; arc = ARC_H
+        waveAmp = WAVE_AMP_H; step = STEP_H; drift = DRIFT_H; burstId = 0; prio = PRIO_OTHER
+      } else if (kind === 'c') {
+        // 치명타 — 골드/오렌지 1.40배 + '!' + 골드 스타버스트
+        text = digits + '!'; atkid = 1; baseScale = CRIT_SCALE; dur = DUR_CRIT; arc = ARC_C
+        waveAmp = WAVE_AMP_C; step = STEP_C; drift = DRIFT_C; burstId = 1; prio = PRIO_CRIT
+        critLike = true
+      } else if (kind === 's') {
+        // 스킬/마법 — 하늘/보라 (치명타면 1.30배 + '!' + 하늘 버스트)
+        atkid = 2
+        if (crFlag) {
+          text = digits + '!'; baseScale = SKILL_CRIT_SCALE; dur = DUR_CRIT; arc = ARC_C
+          waveAmp = WAVE_AMP_C; step = STEP_C; drift = DRIFT_C; burstId = 2; prio = PRIO_CRIT
+          critLike = true
+        } else {
+          text = digits; baseScale = SKILL_SCALE; dur = DUR_SKILL; arc = ARC_S
+          waveAmp = WAVE_AMP_S; step = STEP_S; drift = DRIFT_S; burstId = 0; prio = PRIO_SKILL
+        }
+      } else {
+        // 일반 공격 — 흰/크림
+        text = digits
+      }
+      var seed = (entId + 3) * 131 + digits.length * 17 + Math.round(dmg * 10) + (now % 100003)
+      pushPopup({
+        x: x, y: y, z: z, dmg: Math.round(dmg), digits: digits, text: text, kind: kind, skillId: skillId,
+        entId: entId, at: now, dur: dur, atkid: atkid, baseScale: baseScale, critLike: critLike,
+        arc: arc, waveAmp: waveAmp, step: step, burstId: burstId, prio: prio,
+        offX: off[0], offY: off[1], vx: (hash01(seed) * 2 - 1) * drift
       })
-      if (POPUPS.length > MAX_POPUPS) POPUPS.shift()
       if (Object.keys(LAST_STACK).length > 120) {
         var k
         for (k in LAST_STACK) { if (now - LAST_STACK[k].at > STACK_WINDOW) delete LAST_STACK[k] }
@@ -302,7 +390,7 @@
     } catch (e2) {}
     return out
   }
-  // 시점 배율 — 3인칭(뒤/앞)이면 THIRD_PERSON_SCALE, 1인칭·판정 실패면 1.0 (기존 크기)
+  // 시점 배율 — 3인칭(뒤/앞)이면 THIRD_PERSON_SCALE, 1인칭·판정 실패면 1.0
   function viewScale() {
     try {
       var opt = mc.options
@@ -370,10 +458,10 @@
     return out
   }
   // 순수 계산 — QA 단위 검사용: 팝인 곡선 (1 = 원래 크기)
-  function popCurveOf(age, isCrit) {
-    var popDur = isCrit ? POP_C_DUR : POP_N_DUR
-    var s0 = isCrit ? POP_C_START : POP_N_START
-    var sp = isCrit ? POP_C_PEAK : POP_N_PEAK
+  function popCurveOf(age, critLike) {
+    var popDur = critLike ? POP_C_DUR : POP_N_DUR
+    var s0 = critLike ? POP_C_START : POP_N_START
+    var sp = critLike ? POP_C_PEAK : POP_N_PEAK
     var a = Number(age)
     if (!(a > 0)) return s0
     if (a >= popDur) return 1
@@ -381,8 +469,9 @@
     if (u < 0.55) return s0 + (sp - s0) * (1 - Math.pow(1 - u / 0.55, 2))
     return sp + (1 - sp) * (1 - Math.pow(1 - (u - 0.55) / 0.45, 2))
   }
-  // 순수 계산 — QA 단위 검사용: 팝업 하나의 시간 상태 (전체 배율 · 알파 · 포물선 오프셋)
-  function popupState(ageMs, durMs, isCrit, vx) {
+  // 순수 계산 — QA 단위 검사용: 팝업 하나의 시간 상태 (전체 팝업 배율 · 알파 · 포물선 오프셋)
+  //   arc 를 넣지 않으면 일반(ARC_N)으로 본다
+  function popupState(ageMs, durMs, critLike, vx, arc) {
     var age = Number(ageMs)
     var dur = Number(durMs)
     var out = { t: 0, alpha: 1, scale: 1, pop: 1, dx: 0, dy: 0 }
@@ -390,10 +479,9 @@
     var t = age / dur
     if (t > 1) t = 1
     out.t = t
-    out.pop = popCurveOf(age, isCrit)
-    out.scale = (isCrit ? CRIT_SCALE : 1) * out.pop
-    var arc = isCrit ? ARC_C : ARC_N
-    out.dy = -4 * arc * t * (1 - t)
+    out.pop = popCurveOf(age, critLike)
+    var arcH = isFinite(Number(arc)) ? Number(arc) : ARC_N
+    out.dy = -4 * arcH * t * (1 - t)
     out.dx = (Number(vx) || 0) * t
     var alpha = 1
     if (t > FADE_START) alpha = 1 - (t - FADE_START) / (1 - FADE_START)
@@ -403,19 +491,19 @@
     return out
   }
   // 자릿수 i 의 팝 배율 — 자릿수마다 DIGIT_POP_STAGGER 씩 늦게 톡톡 튄다
-  function digitPop(i, age, isCrit) {
+  function digitPop(i, age, critLike) {
     var a2 = Number(age) - Number(i) * DIGIT_POP_STAGGER
     if (a2 < 0) a2 = 0
-    return popCurveOf(a2, isCrit)
+    return popCurveOf(a2, critLike)
   }
   // 자릿수 i 의 세로 물결 + 계단 오프셋 (GUI px · 위가 음수)
-  function digitWave(i, age, isCrit) {
-    var amp = isCrit ? WAVE_AMP_C : WAVE_AMP_N
-    var step = isCrit ? STEP_C : STEP_N
+  function digitWave(i, age, critLike, amp, step) {
+    var a = isFinite(Number(amp)) ? Number(amp) : (critLike ? WAVE_AMP_C : WAVE_AMP_N)
+    var st = isFinite(Number(step)) ? Number(step) : (critLike ? STEP_C : STEP_N)
     var w = (Number(age) - Number(i) * WAVE_STAGGER) / WAVE_DUR
     var wv = 0
-    if (w > 0 && w < 1) wv = -amp * Math.sin(Math.PI * w)
-    return wv + (((Number(i) & 1) === 1) ? -step : 0)
+    if (w > 0 && w < 1) wv = -a * Math.sin(Math.PI * w)
+    return wv + (((Number(i) & 1) === 1) ? -st : 0)
   }
   // 치명타 스타버스트 상태
   function burstState(age) {
@@ -430,13 +518,13 @@
   }
 
   // ══════════════════════════════════════════════════════════════
-  // 3) 텍스처 blit (알파 페이드 = RenderSystem.setShaderColor)
+  // 3) 텍스처 blit (알파 페이드 · 그림자 색 = RenderSystem.setShaderColor)
   // ══════════════════════════════════════════════════════════════
   //   NeoForge 1.21.1 RenderGuiEvent$Post 는 앞선 GUI 레이어가 남긴 GL 상태를 물려받아
   //   GL_BLEND 가 꺼져 있을 수 있다 (RpgHud_Client_v1.js 1.5.39 인게임 사고 · 같은 방어).
-  //   → blit 전에 enableBlend + defaultBlendFunc + setShaderColor(1,1,1,alpha) 를 명시하고,
+  //   → blit 전에 enableBlend + defaultBlendFunc + setShaderColor(r,g,b,alpha) 를 명시하고,
   //     끝나면 원래 셰이더 색으로 되돌린다.
-  function colorBegin(alpha) {
+  function colorBegin(alpha, tr, tg, tb) {
     var prev = null
     if (!RenderSysCls) return prev
     try {
@@ -448,7 +536,10 @@
     var a = Number(alpha)
     if (!(a >= 0)) a = 0
     if (a > 1) a = 1
-    try { RenderSysCls.setShaderColor(1, 1, 1, a) } catch (e3) { logOnce('shaderColor', e3) }
+    var r = (tr === undefined || tr === null) ? 1 : Number(tr)
+    var g2 = (tg === undefined || tg === null) ? 1 : Number(tg)
+    var b = (tb === undefined || tb === null) ? 1 : Number(tb)
+    try { RenderSysCls.setShaderColor(r, g2, b, a) } catch (e3) { logOnce('shaderColor', e3) }
     return prev
   }
   function colorEnd(prev) {
@@ -488,7 +579,7 @@
     info.retryAt = now
     return ok
   }
-  function blitTex(g, rl, x, y, w, h, u, v, uw, vh, tw, th, alpha) {
+  function blitTex(g, rl, x, y, w, h, u, v, uw, vh, tw, th, alpha, tr, tg, tb) {
     var a = Number(alpha)
     if (!(a > 0.004)) return false
     if (a > 1) a = 1
@@ -497,7 +588,7 @@
     var w0 = Math.round(w), h0 = Math.round(h)
     if (!(w0 > 0)) w0 = 1
     if (!(h0 > 0)) h0 = 1
-    var prev = colorBegin(a)
+    var prev = colorBegin(a, tr, tg, tb)
     var ok = false
     try {
       try {
@@ -509,49 +600,62 @@
   }
 
   // ══════════════════════════════════════════════════════════════
-  // 4) 메이플 스타일 숫자 그리기
+  // 4) 데미지 숫자 그리기 — 스타일별 아틀라스 · 그림자 패스 · 자릿수 모션
   // ══════════════════════════════════════════════════════════════
-  function drawBurst(g, cx, cy, age, alpha, vScale) {
+  function drawBurst(g, p, cx, cy, age, alpha, vScale) {
+    if (!p.burstId) return
     var bs = burstState(age)
     if (!bs.show) return
-    if (!texReady(BURST)) return
-    var rl = rlOf(BURST)
+    var info = BURSTS[p.burstId]
+    if (!info) return
+    if (!texReady(info)) return
+    var rl = rlOf(info)
     if (!rl) return
     var s = BURST_SIZE * bs.scale * (vScale || 1)
-    blitTex(g, rl, cx - s / 2, cy - s / 2, s, s, 0, 0, BURST.w, BURST.h, BURST.w, BURST.h, alpha * bs.alpha)
+    blitTex(g, rl, cx - s / 2, cy - s / 2, s, s, 0, 0, info.w, info.h, info.w, info.h, alpha * bs.alpha)
   }
-  function drawNumber(g, p, cx, cy, age, alpha, vScale) {
+  // 한 겹 그리기 — 그림자 패스(shadow=true)와 본 글자 패스가 같은 위치 식을 쓴다
+  function blitGlyphPass(g, rl, info, p, cx, cy, age, alpha, vScale, shadow) {
     var text = p.text
     var n = text.length
-    if (n <= 0 || alpha <= 0.004) return
-    var isCrit = p.isCrit
-    var at = isCrit ? ATLAS_CRIT : ATLAS_NORMAL
-    if (!texReady(at)) return
-    var rl = rlOf(at)
-    if (!rl) return
-    var baseScale = (isCrit ? CRIT_SCALE : 1) * (vScale || 1)
+    var i, ch, gl, pop, hi, kk, wi, slotCx, dy
+    var baseScale = p.baseScale * (vScale || 1)
     var hNom = DIGIT_H * baseScale
     var k = hNom / UV_H
-    var i, ch, gl
     var total = 0
     for (i = 0; i < n; i++) {
-      ch = text.charAt(i)
-      gl = GLYPH_UV[ch] || GLYPH_UV['0']
+      gl = glyphFor(text.charAt(i))
       total += (i === n - 1) ? gl[1] : gl[2]
     }
     var xCur = cx - (total * k) / 2
+    if (shadow) { xCur += SHADOW_DX; cy += SHADOW_DY }
+    var aOut = shadow ? (alpha * SHADOW_ALPHA) : alpha
     for (i = 0; i < n; i++) {
       ch = text.charAt(i)
-      gl = GLYPH_UV[ch] || GLYPH_UV['0']
-      var pop = digitPop(i, age, isCrit)
-      var hi = hNom * pop
-      var kk = hi / UV_H
-      var wi = gl[1] * kk
-      var slotCx = xCur + (gl[1] * k) / 2
-      var dy = digitWave(i, age, isCrit) * (vScale || 1)
-      blitTex(g, rl, slotCx - wi / 2, cy + dy - hi / 2, wi, hi, gl[0], 0, gl[1], UV_H, at.w, at.h, alpha)
+      gl = glyphFor(ch)
+      pop = digitPop(i, age, p.critLike)
+      hi = hNom * pop
+      kk = hi / UV_H
+      wi = gl[1] * kk
+      slotCx = xCur + (gl[1] * k) / 2
+      dy = digitWave(i, age, p.critLike, p.waveAmp, p.step) * (vScale || 1)
+      if (ch === '!') dy -= BANG_RAISE * (vScale || 1)
+      if (shadow) blitTex(g, rl, slotCx - wi / 2, cy + dy - hi / 2, wi, hi, gl[0], 0, gl[1], UV_H, info.w, info.h, aOut, 0.06, 0.05, 0.09)
+      else blitTex(g, rl, slotCx - wi / 2, cy + dy - hi / 2, wi, hi, gl[0], 0, gl[1], UV_H, info.w, info.h, aOut)
       xCur += gl[2] * k
     }
+  }
+  function drawNumber(g, p, cx, cy, age, alpha, vScale) {
+    if (alpha <= 0.004) return
+    var info = ATLASES[p.atkid]
+    if (!info) return
+    if (!texReady(info)) return
+    var rl = rlOf(info)
+    if (!rl) return
+    // ① 어두운 그림자 한 겹 — 밝은 설원·사막·용암 위에서도 또렷하게
+    blitGlyphPass(g, rl, info, p, cx, cy, age, alpha, vScale, true)
+    // ② 본 글자 (스타일 색 텍스처 그대로 · 셰이더 알파만 페이드)
+    blitGlyphPass(g, rl, info, p, cx, cy, age, alpha, vScale, false)
   }
 
   // ══════════════════════════════════════════════════════════════
@@ -569,13 +673,13 @@
       p = POPUPS[i]
       age = now - p.at
       if (age < 0 || age >= p.dur) continue
-      st = popupState(age, p.dur, p.isCrit, p.vx)
+      st = popupState(age, p.dur, p.critLike, p.vx, p.arc)
       if (st.alpha <= 0.01) continue
       v = projectPoint(p.x, p.y, p.z, cam.x, cam.y, cam.z, cam.yaw, cam.pitch, cam.fov, w, h)
       if (!v.visible) continue
       cx = v.x + st.dx + p.offX
       cy = v.y + st.dy + p.offY
-      if (p.isCrit) drawBurst(g, cx, cy, age, st.alpha, vScale)
+      if (p.burstId) drawBurst(g, p, cx, cy, age, st.alpha, vScale)
       drawNumber(g, p, cx, cy, age, st.alpha, vScale)
       drawn++
     }
@@ -595,8 +699,7 @@
     drawPopups(g, now)
   }
 
-  // ★ 최상단 레이어 (2026-12-25) — 등록을 첫 클라이언트 틱으로 미룬다.
-  //   KubeJS 는 (RenderGuiEvent$Post · LOWEST) 리스너 하나에 스크립트별 콜백을 로드 순서(알파벳)로 담는다.
+  // ★ 최상단 레이어 — 등록을 첫 클라이언트 틱으로 미룬다 (TOP_DEFER).
   //   로드 때 등록하면 RpgDamageNum(D) 이 RpgLevel(L · 몬스터 이름표)보다 먼저 그려져 이름표에 덮인다.
   //   첫 틱은 모든 클라 스크립트가 로드된 뒤이므로, 그때 등록하면 리스트 맨 끝 = 화면 맨 마지막에 그려진다.
   var TOP_DEFER = true
@@ -636,5 +739,5 @@
   } catch (eTick) {}
   if (!tickHookOK) registerHudNow()
 
-  console.info(TAG + '클라 v2 준비 완료 (메이플 스타일 아틀라스 숫자 · 일반 주황→황금 / 치명타 1.40배 보라·스타버스트 · 자릿수 물결 · 최상단 레이어)')
+  console.info(TAG + '클라 v3 준비 완료 (가독성 개선 — 일반 크림 / 치명타 골드+! 1.40배 / 스킬 하늘·보라 / 회복 초록+ / 피격 빨강- · 다크 그림자 패스 · 겹침 9칸 · 우선순위 상한 48)')
 })()
