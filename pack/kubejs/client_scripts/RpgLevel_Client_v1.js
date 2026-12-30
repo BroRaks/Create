@@ -21,6 +21,8 @@
 //   · 2026-12-26: 자체 몹 위 이름표+체력바 그리기 OFF (MOB_HEALTHBAR_ENABLED=false) — 형락님
 //     "우리 체력바 일단 빼고 Kubejsrpg처럼 체력바 모드 넣어보자" → HealthBars 모드(Fuzs)로 대체.
 //     레벨·경험치·스탯·rpg:mobs/rpg:state 수신·R.cli 는 100% 그대로. 다시 켜려면 플래그만 true.
+//   · 2026-12-30: 기존 HealthBars 모드 체력바(이름·체력 수치·에메랄드 캡슐)는 그대로 두고,
+//     그 바 바로 아래에 [갑옷 아이콘] 방어력 (감소%) 한 줄만 덧그린다 (onArmorHud · 모드 좌표 그대로 복제).
 //
 //   Rhino 규칙: var 만 · 화살표 함수/템플릿 금지 · 8자리 색은 |0 · drawString 시그니처 명시.
 (function () {
@@ -677,6 +679,241 @@
     }
   }
 
+  // ══════════════════════════════════════════════════════════════
+  //  2026-12-30 — 기존 머리 위 체력바(HealthBars 모드 C안)에 방어력 한 줄 추가
+  //   · 지금 몹 위 체력바는 HealthBars 모드(Fuzs)가 그린다(우리 JS 이름표는 OFF).
+  //     → 모드가 바를 그리는 엔티티·위치·배율을 그대로 따라가서, 바 바로 아래(2로컬px)에
+  //       [갑옷 아이콘] 방어력 (감소%) 한 줄만 덧그린다. 바·이름·체력 수치는 모드가 그대로 그린다.
+  //   · 모드 좌표 (healthbars-client.toml + InLevelRenderingHandler 바이트코드 실측):
+  //       origin = 엔티티 + EntityAttachment.NAME_TAG + (0, 0.5, 0) → 카메라 회전 → scale(0.025 × renderScale, -…)
+  //       renderScale = render_scale(0.5) × (1 + clamp((dist² − r²/4) / (2r²), 0, 2))  (r = player.entityInteractionRange)
+  //       체력바: x=0 중심 · 로컬 y = lineHeight(-3) + 8 = 5 .. 10 (높이 5)
+  //       → 방어력 줄은 로컬 y = 12 .. 21 (바 아래 2 간격 · 글자 9px)
+  //   · 표시 조건도 모드와 같게: 살아있고 · 만피가 아니고(hide_at_full_health) · 16블록 안(은신 8) ·
+  //     4블록 안이거나 플레이어 눈↔몹 눈 시야선이 막히지 않음 · 제외 목록(마을주민·NPC·허수아비·갑옷거치대) 아님
+  //   · 방어력 = Attributes.ARMOR 실제 값(몹 자체 방어력 + RpgLevel_Server 레벨 보정) → 없으면 레벨 보정값
+  //     감소% = 바닐라 방어 공식의 상한 = 방어×4% (최대 80%)  (CombatRules.getDamageAfterAbsorb: g ≤ min(방어, 20) → g/25)
+  // ══════════════════════════════════════════════════════════════
+  var HB_BAR_Y = 5                 // 모드 체력바 로컬 y 시작 (lineHeight -3 + 8)
+  var HB_BAR_H = 5                 // 모드 체력바 높이 (182×5 스프라이트)
+  var HB_ARMOR_LINE_Y = HB_BAR_Y + HB_BAR_H + 2   // = 12 — 바 아래 2 간격
+  var HB_MOD_RENDER_SCALE = 0.5    // config [level] render_scale
+  var HB_MOD_MAX_DIST = 16         // config [level] max_render_distance
+  var HB_UNIT = 0.025              // 모드 poseStack.scale(0.025 × renderScale)
+  // 플레이어는 RRPG 방어식(def/(def+25))이라 몹 Attributes.ARMOR 와 다름 — 다른 플레이어 이름표에는 그리지 않는다
+  var HB_EXCLUDED = { 'minecraft:player': 1, 'minecraft:armor_stand': 1, 'minecraft:villager': 1, 'raks_mobs:town_npc': 1, 'raks_mobs:training_dummy': 1 }
+  var HB_ATTR_CLS = null
+  var hbAttrTried = false
+  function entityTypeId(ent) {
+    try {
+      if (!hbAttrTried) {
+        hbAttrTried = true
+        try { HB_ATTR_CLS = Java.loadClass('net.minecraft.core.registries.BuiltInRegistries') } catch (e0) { HB_ATTR_CLS = null }
+      }
+      if (HB_ATTR_CLS && typeof ent.getType === 'function') {
+        var key = HB_ATTR_CLS.ENTITY_TYPE.getKey(ent.getType())
+        if (key) return String(key)
+      }
+    } catch (e1) {}
+    return ''
+  }
+  var HB_ATTACH_CLS = null
+  var hbAttachTried = false
+  function nameTagAnchor(ent, pt) {
+    try {
+      if (!hbAttachTried) {
+        hbAttachTried = true
+        try { HB_ATTACH_CLS = Java.loadClass('net.minecraft.world.entity.EntityAttachment') } catch (e0) { HB_ATTACH_CLS = null }
+      }
+      if (!HB_ATTACH_CLS || typeof ent.getAttachments !== 'function') return null
+      var a = ent.getAttachments().getNullable(HB_ATTACH_CLS.NAME_TAG, 0, ent.getViewYRot(pt))
+      if (!a) return null
+      var ax = vecX(a), ay = vecY(a), az = vecZ(a)
+      if (!isFinite(ax) || !isFinite(ay) || !isFinite(az)) return null
+      return { x: ax, y: ay + 0.5, z: az }
+    } catch (e1) { return null }
+  }
+  function renderPosOf(ent, pt) {
+    var cx = NaN, cy = NaN, cz = NaN
+    try { cx = Number(ent.getX()); cy = Number(ent.getY()); cz = Number(ent.getZ()) } catch (e0) { return null }
+    if (!isFinite(cx) || !isFinite(cy) || !isFinite(cz)) return null
+    var ox = cx, oy = cy, oz = cz
+    try {
+      var px = Number(ent.xo), py = Number(ent.yo), pz = Number(ent.zo)
+      if (isFinite(px) && isFinite(py) && isFinite(pz)) { ox = px; oy = py; oz = pz }
+    } catch (e1) {}
+    return { x: ox + (cx - ox) * pt, y: oy + (cy - oy) * pt, z: oz + (cz - oz) * pt }
+  }
+  var HB_CLIP_CLS = null
+  var HB_VEC3_CLS = null
+  var hbClipTried = false
+  // 모드의 가림 검사(pickVisual → ClipContext VISUAL) 와 같은 규칙 — 시야선이 블록에 막히면 false
+  function armorRayClear(ent, pt, eye) {
+    try {
+      if (!hbClipTried) {
+        hbClipTried = true
+        try { HB_CLIP_CLS = Java.loadClass('net.minecraft.world.level.ClipContext') } catch (e0) { HB_CLIP_CLS = null }
+        try { HB_VEC3_CLS = Java.loadClass('net.minecraft.world.phys.Vec3') } catch (e1) { HB_VEC3_CLS = null }
+      }
+      if (!HB_CLIP_CLS || !HB_VEC3_CLS || !eye || !mc.level || typeof mc.level.clip !== 'function') return true
+      var eep = ent.getEyePosition(pt)
+      var tx = vecX(eep), ty = vecY(eep), tz = vecZ(eep)
+      if (!isFinite(tx) || !isFinite(ty) || !isFinite(tz)) return true
+      var from = new HB_VEC3_CLS(eye.x, eye.y, eye.z)
+      var to = new HB_VEC3_CLS(tx, ty, tz)
+      var ctx = new HB_CLIP_CLS(from, to, HB_CLIP_CLS.Block.VISUAL, HB_CLIP_CLS.Fluid.NONE, mc.player)
+      var hit = mc.level.clip(ctx)
+      if (!hit) return true
+      var type = ''
+      try { type = String(hit.getType()) } catch (e2) {}
+      return type === 'MISS'
+    } catch (e3) { return true }
+  }
+  var armorVisCache = {}
+  var armorVisPrunedAt = 0
+  function armorVisible(ent, key, pt, eye, now) {
+    var c = armorVisCache[key]
+    if (c && (now - c.at) < 150) return c.v
+    var v = armorRayClear(ent, pt, eye)
+    armorVisCache[key] = { at: now, v: v }
+    return v
+  }
+  function pruneArmorVis(now) {
+    if ((now - armorVisPrunedAt) < 5000) return
+    armorVisPrunedAt = now
+    var n = 0, k
+    for (k in armorVisCache) n++
+    if (n > 256) armorVisCache = {}
+  }
+  function playerEyeOf(pt) {
+    try {
+      var p = mc.player
+      if (p && typeof p.getEyePosition === 'function') {
+        var ep = p.getEyePosition(pt)
+        var x = vecX(ep), y = vecY(ep), z = vecZ(ep)
+        if (isFinite(x) && isFinite(y) && isFinite(z)) return { x: x, y: y, z: z }
+      }
+    } catch (e0) {}
+    return null
+  }
+  // 방어력 줄 — 모드 로컬 좌표계 그대로: 바 아래 가운데 [9×9 갑옷 아이콘] 수치 (감소%)
+  function drawArmorLine(g, font, sx, sy, scale, defVal) {
+    var text = fmtDef(defVal) + ' (' + fmtDefPct(defVal) + '%)'
+    var tw = strWidth(font, text)
+    var totalW = ARMOR_ICON_W + 3 + tw
+    try {
+      g.pose().pushPose()
+      g.pose().translate(Math.round(sx), Math.round(sy), 0)
+      g.pose().scale(scale, scale, 1)
+      var x0 = -Math.round(totalW / 2)
+      drawArmorIcon(g, x0, HB_ARMOR_LINE_Y)
+      drawStr(g, font, text, x0 + ARMOR_ICON_W + 3, HB_ARMOR_LINE_Y, C.hpText, true)
+      g.pose().popPose()
+    } catch (e) {
+      try { g.pose().popPose() } catch (e2) {}
+      logOnce('armorLine', e)
+    }
+  }
+  function onArmorHud(event) {
+    if (!mc.player || !mc.level) return
+    try { if (mc.screen != null) return } catch (eS) {}
+    try { if (mc.options && mc.options.hideGui) return } catch (eH) {}
+    var g = null
+    try { g = event.getGuiGraphics() } catch (e0) {}
+    if (!g) { try { g = event.guiGraphics } catch (e1) {} }
+    if (!g) return
+    var font = null
+    try { font = mc.font } catch (eF) {}
+    if (!font) return
+    var pt = partialTickOf(event)
+    var size = screenSize(g)
+    var cam = readCamera(pt)
+    if (!isFinite(cam.x) || !isFinite(cam.y) || !isFinite(cam.z)) return
+    var basis = camBasis(cam.yaw, cam.pitch)
+    var tanH = Math.tan(cam.fov * DEG / 2)
+    var aspect = size.w / size.h
+    var entities = null
+    try { entities = mc.level.entitiesForRendering() } catch (eE) { return }
+    if (!entities) return
+    var it = null
+    try { it = entities.iterator() } catch (eI) { return }
+    var now = Date.now()
+    pruneArmorVis(now)
+    var range = 3.0
+    try { if (mc.player && typeof mc.player.entityInteractionRange === 'function') range = Number(mc.player.entityInteractionRange()) } catch (eR) {}
+    if (!isFinite(range) || !(range > 0)) range = 3.0
+    var eye = playerEyeOf(pt)
+    var guard = 0
+    var drawn = 0
+    while (it.hasNext() && guard < 1024 && drawn < 48) {
+      guard++
+      var ent = it.next()
+      if (!ent || ent === mc.player) continue
+      if (typeof ent.getHealth !== 'function' || typeof ent.getMaxHealth !== 'function' || typeof ent.getAttributeValue !== 'function') continue
+      var ex = NaN, ey = NaN, ez = NaN
+      try { ex = Number(ent.getX()); ey = Number(ent.getY()); ez = Number(ent.getZ()) } catch (eP) {}
+      if (!isFinite(ex) || !isFinite(ey) || !isFinite(ez)) continue
+      var ddx = ex - cam.x, ddy = ey - cam.y, ddz = ez - cam.z
+      var distSqr = ddx * ddx + ddy * ddy + ddz * ddz
+      var maxDist = HB_MOD_MAX_DIST
+      try { if (typeof ent.isDiscrete === 'function' && ent.isDiscrete()) maxDist = Math.floor(maxDist / 2) } catch (eD) {}
+      if (distSqr >= maxDist * maxDist) continue
+      try { if (typeof ent.isAlive === 'function' && !ent.isAlive()) continue } catch (eA) {}
+      try { if (typeof ent.isInvisible === 'function' && ent.isInvisible()) continue } catch (eInv) {}
+      var typeId = entityTypeId(ent)
+      if (typeId && HB_EXCLUDED[typeId]) continue
+      var hp = NaN, maxHp = NaN
+      try { hp = Number(ent.getHealth()); maxHp = Number(ent.getMaxHealth()) } catch (eHp) { continue }
+      if (!isFinite(hp) || !isFinite(maxHp) || !(maxHp > 0)) continue
+      if (!(hp > 0) || hp >= maxHp - 0.0001) continue   // 만피면 HealthBars 모드가 바를 숨긴다 (hide_at_full_health)
+      var entId = NaN
+      try { entId = Number(ent.getId()) } catch (eId) {}
+      var idKey = isFinite(entId) ? String(Math.floor(entId)) : ''
+      // 모드의 시야 판정 — 4블록(maxDist/4) 안은 즉시, 그 밖은 플레이어 눈 → 몹 눈 시야선 검사
+      var nearR = maxDist / 4
+      if (distSqr >= nearR * nearR) {
+        if (!idKey) continue
+        if (!armorVisible(ent, idKey, pt, eye, now)) continue
+      }
+      var anchor = nameTagAnchor(ent, pt)
+      if (!anchor) continue
+      var rp = renderPosOf(ent, pt)
+      if (!rp) continue
+      var wx = rp.x + anchor.x, wy = rp.y + anchor.y, wz = rp.z + anchor.z
+      var dx = wx - cam.x, dy = wy - cam.y, dz = wz - cam.z
+      var zr = dx * basis.fx + dy * basis.fy + dz * basis.fz
+      if (!(zr > 0.1)) continue
+      var xr = dx * basis.rx + dy * basis.ry + dz * basis.rz
+      var yr = dx * basis.ux + dy * basis.uy + dz * basis.uz
+      var ndcX = (xr / zr) / (tanH * aspect)
+      var ndcY = (yr / zr) / tanH
+      if (ndcX < -1.15 || ndcX > 1.15 || ndcY < -1.15 || ndcY > 1.15) continue
+      var sx = size.w / 2 + ndcX * (size.w / 2)
+      var sy = size.h / 2 - ndcY * (size.h / 2)
+      // 모드 renderScale — 0.5 × (1 + clamp((dist² − r²/4) / (2r²), 0, 2))
+      var tt = (distSqr - range * range / 4) / (2 * range * range)
+      if (!(tt > 0)) tt = 0
+      if (tt > 2) tt = 2
+      var renderScale = HB_MOD_RENDER_SCALE * (1 + tt)
+      var pxPerLocal = (size.h / 2) * HB_UNIT * renderScale / (tanH * zr)
+      if (!(pxPerLocal > 0.05)) continue
+      // 방어력 = 몹 Attributes.ARMOR 실값(+ 레벨 보정) — 보스는 속성 그대로
+      var mobLv = 0
+      if (idKey && mobLevels[idKey]) mobLv = Number(mobLevels[idKey]) || 0
+      var bossLike = isFinite(maxHp) && maxHp >= 250
+      if (!bossLike) {
+        try {
+          var tg = ent.getTags()
+          if (tg && typeof tg.contains === 'function' &&
+            (tg.contains('rrpg_boss') || tg.contains('rrpg_boss_spore') || tg.contains('rrpg_boss_add') || tg.contains('rrpg_boss_minion'))) bossLike = true
+        } catch (eTg) {}
+      }
+      var defVal = defenseOf(ent, mobLv, bossLike)
+      drawArmorLine(g, font, sx, sy, pxPerLocal, defVal)
+      drawn++
+    }
+  }
+
   var occCache = {}
   function onHud(event) {
     if (!MOB_HEALTHBAR_ENABLED) return // 2026-12-26: 자체 몹 체력바 OFF (HealthBars 모드가 그린다)
@@ -841,11 +1078,13 @@
   try {
     NativeEvents.onEvent('LOWEST', 'net.neoforged.neoforge.client.event.RenderGuiEvent$Post', function (event) {
       try { onHud(event) } catch (e) { logOnce('hud', e) }
+      try { onArmorHud(event) } catch (eA) { logOnce('armorHud', eA) }
     })
   } catch (e1) {
     try {
       NativeEvents.onEvent('net.neoforged.neoforge.client.event.RenderGuiEvent$Post', function (event) {
         try { onHud(event) } catch (e) { logOnce('hud', e) }
+        try { onArmorHud(event) } catch (eA) { logOnce('armorHud', eA) }
       })
     } catch (e2) {
       console.error(TAG + 'RenderGuiEvent$Post 등록 실패: ' + e2)
