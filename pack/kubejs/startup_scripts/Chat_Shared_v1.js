@@ -6,7 +6,7 @@
 //   클라(Chat_Client_v1.js)는 ChatShared.cli.*, 서버(Chat_Server_v1.js)는 ChatShared.srv.* 속성만 채운다.
 //
 // 담긴 것
-//   · GRADES        — 반짝이는 칭호 5등급(common·rare·legendary·mythic·event): 그라데이션 stops · 강조색 · 아이콘
+//   · 칭호 2색 규칙 — 2026-12-30 등급제 폐지: 색2 없음 = color1 단색 기본(쉬머 없음) · 색2 있음 = color1↔color2 그라데이션 + 흰빛 쉬머
 //   · PACKS         — 이모티콘(콘) 팩 목록. 새 팩은 여기 1줄 + textures/gui/chat_con/<id>/ 에 48x48 PNG
 //   · 콘 토큰       — 본문 속 보이지 않는 글자 \uE100<pack>:<idx>\uE101 (서버 stripCodes 가 지우지 않는 사설 영역)
 //   · 기본 설정값   — raks_chat_prefs.json · 닫힘 오버레이 유지/페이드 시간
@@ -16,52 +16,19 @@
 global.ChatShared = (function () {
   var VERSION = 1
 
-  // ── 등급표 (시안 포스터 SHIMMER TITLE 과 같은 색) ──────────────
-  //   stops: [[위치 0..1, [r,g,b]], ...] — 글자 가로 방향으로 보간
-  //   iconIdx: chat_chb/icons.png 셀 번호 (48x48)
-  var GRADES = {
-    common: {
-      key: 'common', name: '일반', icon: 'medal', iconIdx: 12,
-      stops: [[0, [222, 230, 240]], [1, [152, 166, 186]]],
-      col: [190, 202, 218], hi: [255, 255, 255]
-    },
-    rare: {
-      key: 'rare', name: '희귀', icon: 'wand', iconIdx: 13,
-      stops: [[0, [116, 218, 255]], [1, [86, 132, 255]]],
-      col: [110, 190, 255], hi: [224, 249, 255]
-    },
-    legendary: {
-      key: 'legendary', name: '전설', icon: 'crown', iconIdx: 14,
-      stops: [[0, [255, 194, 90]], [1, [255, 90, 54]]],
-      col: [255, 156, 78], hi: [255, 244, 204]
-    },
-    mythic: {
-      key: 'mythic', name: '신화', icon: 'sparkle', iconIdx: 15,
-      stops: [[0, [255, 120, 222]], [0.5, [184, 114, 255]], [1, [255, 214, 110]]],
-      col: [236, 140, 255], hi: [255, 255, 255]
-    },
-    event: {
-      key: 'event', name: '이벤트', icon: 'starFour', iconIdx: 16,
-      stops: [[0, [64, 244, 184]], [1, [255, 228, 110]]],
-      col: [120, 242, 196], hi: [255, 255, 255]
-    }
-  }
-  var GRADE_ORDER = ['common', 'rare', 'legendary', 'mythic', 'event']
-
-  // 등급 이름 정규화 — 'legend' 는 'legendary' 별칭, 모르는 값·빈 칸은 common 폴백
-  function normGrade(g) {
-    var s = String(g === undefined || g === null ? '' : g).replace(/^\s+|\s+$/g, '').toLowerCase()
-    if (s === 'legend') s = 'legendary'
-    if (s === 'rare') s = 'rare'
-    if (GRADES[s]) return s
-    return 'common'
-  }
+  // ── 칭호 색 규칙 (등급제 폐지 · 2026-12-30) ──────────────────
+  //   profile_titles 8번째 칸 = color2 (보조 색, 선택)
+  //     · 비어 있음('' · 없음 · 예전 등급 문자열) → color1 단색 기본 칭호 (그라데이션·쉬머 없음)
+  //     · 유효한 색 id(white/yellow/green/aqua/light_purple/gold/dark_purple/gray/red) →
+  //         color1 ↔ color2 가로 그라데이션 + 1.8초 주기 흰빛 쉬머 스윕 (반짝이는 칭호)
+  //   등급별 고정 팔레트·등급 아이콘은 쓰지 않는다.
 
   // ── chat_chb/icons.png 48x48 셀 번호 ─────────────────────────
+  //   셀 12~16(medal·wand·crown·sparkle·starFour)은 예전 등급 아이콘 자리 — 이제 쓰지 않는다 (아틀라스는 그대로)
   var ICON = {
     chat: 0, smiley: 1, frameCorners: 2, bell: 3, coins: 4, send: 5,
     caretLeft: 6, caretRight: 7, checkCircle: 8, lock: 9, sealCheck: 10, bag: 11,
-    medal: 12, wand: 13, crown: 14, sparkle: 15, starFour: 16, x: 17, warning: 18
+    x: 17, warning: 18
   }
   var ICON_CELL = 48
   var ICON_COUNT = 19
@@ -215,8 +182,8 @@ global.ChatShared = (function () {
     pack: 'dalbit_nyang'
   }
 
-  // ── 반짝이는 칭호 / 닫힘 오버레이 타이밍 ─────────────────────
-  var SHIMMER_MS = 1800      // 쉬머 주기 (1.8초)
+  // ── 반짝이는 칭호(2색) / 닫힘 오버레이 타이밍 ────────────────
+  var SHIMMER_MS = 1800      // 쉬머 주기 (1.8초) — color2 가 있는 칭호에만 적용
   var SHIMMER_REACH = 1.6    // 하이라이트 밴드 이동 범위 (-0.3 → 1.3)
   var SHIMMER_OFFSET = -0.3
   var SHIMMER_WIDTH = 0.16   // 밴드 폭 (가우시안 시그마)
@@ -236,9 +203,6 @@ global.ChatShared = (function () {
 
   return {
     VERSION: VERSION,
-    GRADES: GRADES,
-    GRADE_ORDER: GRADE_ORDER,
-    normGrade: normGrade,
     ICON: ICON,
     ICON_CELL: ICON_CELL,
     ICON_COUNT: ICON_COUNT,

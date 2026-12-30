@@ -11,10 +11,10 @@
 ### 파일
 | 파일 | 역할 |
 |---|---|
-| `startup_scripts/Chat_Shared_v1.js` | **신규** — `global.ChatShared`: 등급표 5종(common·rare·legendary·mythic·event) · 콘 팩 `PACKS` · 콘 토큰 · 기본 설정값 · 아이콘 셀 번호 · 패킷 이름. 게임 **재시작** 필요 |
+| `startup_scripts/Chat_Shared_v1.js` | **신규** — `global.ChatShared`: 칭호 2색 규칙(색2 없음=단색 기본 · 색2 있음=반짝임) · 콘 팩 `PACKS` · 콘 토큰 · 기본 설정값 · 아이콘 셀 번호 · 패킷 이름. 게임 **재시작** 필요 |
 | `client_scripts/Chat_Client_v1.js` | **재작성** — 자체 줄 모델 렌더러(바닐라 ChatComponent 미사용) · CH-B 열림 · 슬라이더/핸들 · 우클릭 메뉴(기존 유지) · 콘 팝업 · 닫힘 오버레이 · `HudEdit.register('chat_overlay')` |
-| `server_scripts/Chat_Server_v1.js` | **확장** — `chat:title_defs→chat:title_grades`, `chat:con_sync→chat:con_owned_res`, `chat:con`(보유 검증 후 토큰 발행 · `tab` = 전체/파티/귓속말), `chat:con_buy`(RaksWallet 차감) · `chat:who_res` 에 `grade` 추가 · 칭호 색은 관리자 정의 고정 색만 |
-| `server_scripts/Profile_Server_v18.js` | `profile_titles` **선택적 8번째 칸 `grade`**(없으면 common 폴백) · `profile:add_title/edit_title` 선택 grade · 수정 시 grade 없으면 기존 등급 유지 |
+| `server_scripts/Chat_Server_v1.js` | **확장** — `chat:title_defs→chat:title_grades`(`{칭호:"color1|color2"}`), `chat:con_sync→chat:con_owned_res`, `chat:con`(보유 검증 후 토큰 발행 · `tab` = 전체/파티/귓속말), `chat:con_buy`(RaksWallet 차감) · `chat:who_res` 에 `titleColor2` 추가(`grade` 제거) · 칭호 색은 관리자 정의 color1·color2만 |
+| `server_scripts/Profile_Server_v18.js` | `profile_titles` **8번째 칸 `color2`**(보조 색 · 선택): 빈 값·없음·예전 등급 문자열(common/rare/legendary/legend/mythic/event)은 `''` 폴백 = 단색 기본 · `profile:add_title/edit_title` `color` + `color2` 저장·검증 · `buildManagePayload` 8번째 칸 = color2 |
 | `assets/.../gui/chat_chb/{scrim,panel,icons}.png` | 좌하단 소프트 스크림 256×256 · 콘 팝업 9-slice 48×48 · 아이콘 아틀라스 48×48×19칸 (Phosphor MIT, `CREDITS.txt`) |
 | `assets/.../gui/chat_con/<pack>/*.png` | 콘 48×48 또는 48×48×N 세로 스프라이트시트. **팩 3종 45종**: `달빛 냥냥콘` 230,000원 · `기본 반응콘` 무료 · `판타지 모험콘` 120,000원 (모두 Noto Color Emoji OFL, `CREDITS.txt`) |
 | `assets/.../gui/chat_v1/*` · `chat_slate/*` | 우클릭 메뉴·프로필 카드 전용(기존 그대로) |
@@ -29,11 +29,14 @@
 - 우클릭 이름 히트박스는 렌더할 때 계산한 이름 칸 사각형(`openHits`) — 바닐라 `getClickedComponentStyleAt` 의존 제거.
 - 휠 스크롤(최신=0), 스크롤바(스크롤 중에만 시안 블루), `↓ 최신` 안내.
 
-### 반짝이는 칭호
-- 등급 팔레트(가로 방향 그라데이션 stops) + **1.8초 주기** 흰빛 하이라이트 밴드가 글자 위를 왼→오른쪽으로 스윕(`pos = -0.3 + phase*1.6`, σ=0.16, 흰빛 85%).
-- 글자 폭·위치(`t`)는 첫 레이아웃 때 한 번 계산해 `speaker._cells` 에 캐시, 프레임마다는 색 보간만.
-- **유저가 고르던 칭호 색(`profile_title_color`)은 읽지 않는다** — 관리자 칭호 정의(`profile_titles`)의 고정 색(두 번째 칸)과 등급(8번째 칸)만 사용. `chat:title_grades` 로 `{칭호:"등급|색"}` 동기화(접속·채팅창 열 때 5초 스로틀).
-- common 등급은 관리자 고정 색 → 72% 어둡게 그라데이션, 그 외 등급은 등급 팔레트. 등급 아이콘은 `chat_chb/icons.png` 5종.
+### 칭호 색 — 색 1개(단색 기본) / 색 2개(반짝임) (2026-12-30 등급제 폐지)
+- 5등급(일반·희귀·전설·신화·이벤트) 고정 팔레트·등급 아이콘은 없앴다. 칭호 색은 관리자 칭호 정의의 **color1·color2**만 쓴다.
+- **color2 없음(`''`)** → `color1` **단색 기본** 칭호: 모든 글자가 같은 `color1` 하나 (그라데이션·쉬머 없음).
+- **color2 있음**(white/yellow/green/aqua/light_purple/gold/dark_purple/gray/red) → `color1 ↔ color2` **가로 방향 그라데이션** + **1.8초 주기** 흰빛 하이라이트 밴드가 글자 위를 왼→오른쪽으로 스윕(`pos = -0.3 + phase*1.6`, σ=0.16, 흰빛 85%).
+- 글자 폭·보간 위치(`t`)는 첫 레이아웃 때 한 번 계산해 `speaker._cells` 에 캐시(`two/base/c2key/font`), 프레임마다는 색 계산만.
+- **유저가 고르던 칭호 색(`profile_title_color`)은 읽지 않는다** — `chat:title_grades` 로 `{칭호:"color1|color2"}` 동기화(접속·채팅창 열 때 5초 스로틀). 모르는 값(예전 등급 문자열 포함)은 color2 `''`(단색)로 폴백.
+- 표시 순서는 그대로: `[얼굴] → [칭호] → [닉네임] → [본문/콘(48px)]` (등급 아이콘 자리는 없어졌다).
+- `/프로필 관리` → 칭호관리 탭: `색1`(기본 색 순환) · `색2`(반짝임 색 순환 · `[없음]` = 단색) · 이름 옆 미리보기 판 · 목록 타일 배지 `기본(단색)` / `반짝임`(두 색 견본). 유저관리 타일은 스타일 띠(단색 한 줄 / 두 색 두 칸) · 툴팁 `스타일: 기본(단색)` / `스타일: 반짝임 (색1 ↔ 색2)` — 등급 배지·등급 색 띠·`등급:` 툴팁은 제거. 유저 화면의 칭호 색 직접 선택은 그대로 없다.
 
 ### 투명도 · 크기 · 설정
 - 상단 슬림 슬라이더(0~100% · 기본 35%): 스크림 blit 알파 = `opacityOpen/100` (글자·얼굴은 불투명 유지).
@@ -61,7 +64,7 @@
   - 공통 검증: 없는 팩/번호는 무시, 미보유 팩은 `[채팅] 아직 보유하지 않은 콘입니다…` 안내만, 모르는 `tab` 값은 전체(`all`)로 취급(권한 상승 없음), `party`+`target` 위조해도 파티 밖으로 안 감. 클라 팝업 표시는 표시용 — 권한은 서버 persistentData 만 신뢰.
 
 ### 닫힘(오버레이)
-- `RenderGuiEvent$Post` 에서 채팅 화면이 닫혀 있고 `hideGui` 가 아닐 때 그린다. **배경 0** · 얼굴 18px | `[등급 아이콘][칭호] 닉` 1줄 / 본문 2줄째(콘 48px, 이름 칸 24px 들여쓰기) · 시스템은 종 + 연회색 `#BEC6D4`.
+- `RenderGuiEvent$Post` 에서 채팅 화면이 닫혀 있고 `hideGui` 가 아닐 때 그린다. **배경 0** · 얼굴 18px | `[칭호] 닉` 1줄 / 본문 2줄째(콘 48px, 이름 칸 24px 들여쓰기) · 시스템은 종 + 연회색 `#BEC6D4`.
 - 최근 최대 6줄 · 6초 유지 후 0.6초 페이드아웃(셰이더 색 알파로 줄 전체를 페이드 — blit 틴트 알파도 같이 곱함).
 - `HudEdit.register('chat_overlay', {label:'채팅 닫힘 오버레이', bounds})` — 기본 좌하단(x=8 · 아래 40 여백 · 폭 300), HUD 편집(F12)에서 이동·배율, `hidden` 존중. 편집 중에는 최신 줄이 없으면 데모 미리보기.
 
@@ -73,18 +76,20 @@
 | 방향 | 채널 | 데이터 |
 |---|---|---|
 | C→S | `chat:title_defs` | `{}` |
-| S→C | `chat:title_grades` | `{ map: "{\"칭호\":\"등급\|고정색\"}" }` |
+| S→C | `chat:title_grades` | `{ map: "{\"칭호\":\"color1\|color2\"}" }` (color2 `''` = 단색 기본) |
 | C→S | `chat:con_sync` | `{}` |
 | S→C | `chat:con_owned_res` | `{ owned: "dalbit_nyang,basic_reaction,…" }` (무료 팩 포함) |
 | C→S | `chat:con` | `{ pack, idx, tab?, target? }` — `tab`: `'all'`·`'party'`·`'whisper'` · `target` 은 whisper 때 마지막 귓속말 상대 아이디 |
 | C→S | `chat:con_buy` | `{ pack }` |
-| S→C | `chat:who_res` | 기존 + `grade` (titleColor 는 관리자 고정 색) |
+| S→C | `chat:who_res` | 기존 + `titleColor2` (`titleColor` = color1 · `grade` 제거) |
 
 기존 `chat:who` · `chat:invite` · `chat:party_msg` · `chat:whisper_msg` · `chat:whisper_peer` 그대로.
 
 ### QA
 - `python3 audit_qa/run_all.py` (9/9 ALL PASS · `KJ_PACK` 대상)
-- `python3 test_chat_chb/run.py` — QuickJS 시뮬레이션: main 250 · restore 14 · server 90 검사 + PNG 48개 검사(팩 3종 45 + chat_chb 3)
+- `python3 test_chat_chb/run.py` — QuickJS 시뮬레이션: main 264 · restore 14 · server 99 검사 + PNG 48개 검사(팩 3종 45 + chat_chb 3)
+- `KJ_PACK=... python3 title_two_color_work/qa/client_run.py` — /프로필 관리 색1/색2 UI 53/53 PASS (단색 추가·2색 추가·색2 제거→단색·예전 grade 문자열 폴백·유저 색 선택 미부활)
+- `python3 title_two_color_work/qa/make_preview.py` → `/workspace/downloads/title_two_color_shimmer_preview.png` (프로필 색1/색2 UI + 채팅 단색 기본 vs 2색 반짝 타임라인)
 - `python3 test_chat_chb/build_preview.py` → `/workspace/downloads/chat_chb_applied_preview.png` (실제 draw op 재합성)
 - `python3 chat_con_pack_work/build_packs_preview.py` → `/workspace/downloads/chat_con_packs_preview.png` (팩 3종 헤더 1/3·2/3·3/3 + 파티/귓속말 탭 콘 전송 화면)
 

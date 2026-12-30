@@ -10,14 +10,14 @@
 //
 // 패킷
 //   C→S  chat:who      { name }            상대 정보 조회 (채팅 이름 우클릭)
-//   S→C  chat:who_res  { ok, self, name, nick, title, titleColor, nickColor, life, tier, skills,
-//                        play, party, partyN, same, canInvite, owned, ownedMax }   (self = 본인 조회)
+//   S→C  chat:who_res  { ok, self, name, nick, title, titleColor, titleColor2, nickColor, life, tier, skills,
+//                        play, party, partyN, same, canInvite, owned, ownedMax }   (self = 본인 조회 · titleColor=color1 · titleColor2=color2(없으면 ''))
 //   C→S  chat:invite   { name }            FTB Teams 파티 초대
 //   C→S  chat:party_msg{ msg }             파티에게만 보내는 채팅
 //   C→S  chat:whisper_msg{ msg }           마지막 귓속말 상대에게 보내는 채팅 (귓속말 탭 입력)
 //   S→C  chat:whisper_peer{ name, nick }   마지막 귓속말 상대 알림 (귓속말 탭 안내 표시용)
-//   C→S  chat:title_defs { }               관리자 칭호 정의(고정 색·등급) 요청
-//   S→C  chat:title_grades{ map }          { 칭호: "등급|고정색" } JSON 문자열
+//   C→S  chat:title_defs { }               관리자 칭호 정의(고정 색 color1·color2) 요청
+//   S→C  chat:title_grades{ map }          { 칭호: "color1|color2" } JSON 문자열 (color2 '' = 단색 기본)
 //   C→S  chat:con_sync   { }               보유 콘 팩 요청
 //   S→C  chat:con_owned_res{ owned }       보유 콘 팩 id 목록 ("a,b" · 무료 팩 포함)
 //   C→S  chat:con        { pack, idx, tab?, target? }
@@ -42,7 +42,7 @@
   var CHAT_COLORS = (PS && PS.CHAT_COLORS) ? PS.CHAT_COLORS : []
   var MARK_PARTY = 'chat:party'
   var MARK_WHISPER = 'chat:whisper'
-  var CS = global.ChatShared          // 등급표 · 콘 팩 · 토큰 (startup Chat_Shared_v1.js)
+  var CS = global.ChatShared          // 콘 팩 · 토큰 (startup Chat_Shared_v1.js)
 
   // ───────────────────────── 공용 ─────────────────────────
   function safe(label, fn) {
@@ -309,9 +309,19 @@
     return out
   }
 
-  // ───────────────────────── 관리자 칭호 정의 (고정 색 · 등급) ─────────────────────────
-  //   profile_titles 한 항목 = 이름|색|잠금|조건|아이콘|설명|히든[|등급]
-  //   8번째 칸 grade (common/rare/legendary/mythic/event · 없으면 common) — 유저가 고르던 칭호 색은 쓰지 않는다.
+  // ───────────────────────── 관리자 칭호 정의 (고정 색 color1 · color2) ─────────
+  //   profile_titles 한 항목 = 이름|color1|잠금|조건|아이콘|설명|히든[|color2]
+  //   8번째 칸 color2 (선택) — 없음·빈 칸·예전 등급 문자열(common/rare/… )은 ''(단색 기본)으로 본다.
+  //     · color2 '' → color1 단색 기본 칭호 (쉬머 없음)
+  //     · color2 있음 → color1 ↔ color2 그라데이션 + 1.8초 흰빛 쉬머 (반짝이는 칭호)
+  //   칭호 색은 항상 관리자 정의의 color1·color2 만 쓴다 (유저가 고르던 profile_title_color 는 무시).
+  function isTitleColorId(id) {
+    var k = String(id || '')
+    if (!k) return false
+    for (var i = 0; i < CHAT_COLORS.length; i++) if (CHAT_COLORS[i].id === k) return true
+    if (PS && PS.LEGACY_TITLE_COLORS && PS.LEGACY_TITLE_COLORS.indexOf(k) >= 0) return true
+    return false
+  }
   function readTitleDefs(server) {
     var out = {}
     try {
@@ -322,10 +332,11 @@
         var parts = String(raw.getString(i)).split('|')
         var name = String(parts[0] || '')
         if (!name) continue
-        out[name] = {
-          color: String(parts[1] || 'gold'),
-          grade: CS ? CS.normGrade(parts[7] || 'common') : 'common'
-        }
+        var c1 = String(parts[1] || 'gold')
+        if (!isTitleColorId(c1)) c1 = 'gold'
+        var c2 = String(parts[7] || '')
+        if (!isTitleColorId(c2)) c2 = ''
+        out[name] = { color1: c1, color2: c2 }
       }
     } catch (e) {}
     return out
@@ -336,12 +347,12 @@
     var defs = readTitleDefs(server)
     return defs[nm] || null
   }
-  // { 칭호: "등급|고정색" } — 클라가 반짝이는 칭호 색·등급을 맞추는 데 쓴다
+  // { 칭호: "color1|color2" } — 클라가 칭호 색(단색 기본 / 2색 반짝임)을 맞추는 데 쓴다
   function titleGradesJson(server) {
     var defs = readTitleDefs(server)
     var out = {}
     for (var k in defs) {
-      if (Object.prototype.hasOwnProperty.call(defs, k)) out[k] = String(defs[k].grade) + '|' + String(defs[k].color)
+      if (Object.prototype.hasOwnProperty.call(defs, k)) out[k] = String(defs[k].color1) + '|' + String(defs[k].color2)
     }
     return JSON.stringify(out)
   }
@@ -388,8 +399,8 @@
     var nbt = target.persistentData
     var titleName = stripCodes(strNbt(nbt, 'profile_title', '없음'))
     var tdef = titleDefOf(target.server, titleName)
-    var titleColor = tdef ? String(tdef.color) : ''
-    var titleGrade = tdef ? String(tdef.grade) : 'common'
+    var titleColor = tdef ? String(tdef.color1) : ''
+    var titleColor2 = tdef ? String(tdef.color2) : ''
     var life = lifeOf(target)
     var mine = sameTeam
     var theirs = teamOf(target)
@@ -411,9 +422,9 @@
       name: usernameOf(target),
       nick: displayNick(target),
       title: titleName,
-      // 칭호 색은 관리자 칭호 정의의 고정 색만 쓴다 (유저가 고르는 profile_title_color 는 무시)
+      // 칭호 색은 관리자 칭호 정의의 color1·color2만 쓴다 (유저가 고르는 profile_title_color 는 무시)
       titleColor: titleColor,
-      grade: titleGrade,
+      titleColor2: titleColor2,
       nickColor: strNbt(nbt, 'profile_nick_color', 'white'),
       life: life ? life.total : 0,
       tier: life ? life.tier : '',
@@ -719,7 +730,7 @@
     sendConOwned(p)
   }))
 
-  // 접속하면 관리자 칭호 정의(고정 색·등급)와 보유 콘을 한 번 밀어 준다
+  // 접속하면 관리자 칭호 정의(color1·color2)와 보유 콘을 한 번 밀어 준다
   PlayerEvents.loggedIn(event => safe('login_push', () => {
     var p = event.player
     if (!p) return

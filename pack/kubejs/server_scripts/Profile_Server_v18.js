@@ -14,8 +14,10 @@
 //   · profile:save · profile:admin_update_player 의 titleColor 입력은 더 이상 받지 않는다.
 //   · 예전에 저장된 profile_title_color(유저 선택 색)는 읽지 않고, applyProfile 때 정의 색으로 덮어쓴다.
 //     (채팅 확장 Chat_* · 랭킹이 아직 이 키를 읽으므로 정의 색을 그대로 비춰 둔다 — 입력 경로는 없다)
-//   · 칭호 데이터 형식(7칸)은 그대로다: 이름|색|잠금|조건|아이콘|설명|히든
-//   · 채팅 반짝 칭호(2026-12-30 CH-B): 선택적 8번째 칸 grade(common/rare/legendary/mythic/event · 없으면 common)
+//   · 칭호 데이터 형식(8칸): 이름|색(color1)|잠금|조건|아이콘|설명|히든|color2(보조 색, 선택)
+//   · 칭호 스타일(2026-12-30 등급제 폐지): 5등급(일반·희귀·전설·신화·이벤트) 색을 없앴다.
+//     - 8번째 칸 color2 가 비어 있음('' · 없음 · 예전 grade 문자열) → color1 단색 기본 칭호 (쉬머 없음)
+//     - 8번째 칸 color2 가 유효한 색 id → color1 ↔ color2 그라데이션 + 1.8초 흰빛 쉬머 (반짝이는 칭호)
 (() => {
   var SHARED = global.ProfileShared
   if (!SHARED) {
@@ -216,7 +218,7 @@
     if (cache.titles) return cache.titles
     var pData = server.persistentData
     if (!pData.contains('profile_titles')) {
-      pData.put('profile_titles', DEFAULT_TITLES.map(t => `${t.name}|${t.color}|${t.mode}|${t.cond}|${t.icon || ''}|${t.desc || ''}|${t.hidden ? '1' : '0'}|${t.grade || 'common'}`))
+      pData.put('profile_titles', DEFAULT_TITLES.map(t => `${t.name}|${t.color}|${t.mode}|${t.cond}|${t.icon || ''}|${t.desc || ''}|${t.hidden ? '1' : '0'}|${t.color2 || ''}`))
     }
     var raw = readList(pData, 'profile_titles')
     var result = []
@@ -230,8 +232,9 @@
         icon: parts[4] || '',
         desc: parts[5] || '',
         hidden: parts[6] === '1',
-        // 8번째 칸 grade (채팅 반짝 칭호 등급) — 기존 7칸 데이터는 common 폴백
-        grade: String(parts[7] || 'common').toLowerCase() === 'legend' ? 'legendary' : String(parts[7] || 'common').toLowerCase()
+        // 8번째 칸 color2 (보조 색, 선택) — 없으면 '' = 단색 기본.
+        //   예전 등급 문자열(common/rare/legendary/legend/mythic/event)이나 모르는 값은 ''로 폴백한다.
+        color2: (parts[7] && isTitleColor(parts[7])) ? parts[7] : ''
       })
     })
     cache.titles = result
@@ -239,7 +242,7 @@
   }
 
   function saveTitles(server, titles) {
-    server.persistentData.put('profile_titles', titles.map(t => `${t.name}|${t.color}|${t.mode}|${t.cond}|${t.icon || ''}|${t.desc || ''}|${t.hidden ? '1' : '0'}|${t.grade || 'common'}`))
+    server.persistentData.put('profile_titles', titles.map(t => `${t.name}|${t.color}|${t.mode}|${t.cond}|${t.icon || ''}|${t.desc || ''}|${t.hidden ? '1' : '0'}|${t.color2 || ''}`))
     invalidateAll()
   }
 
@@ -994,13 +997,10 @@
     }
     var desc = String(data.getString('desc') || '').split('|').join('').replace(/[\r\n]/g, ' ').trim().substring(0, 40)
     var hidden = String(data.getString('hidden') || '0') === '1'
-    // 8번째 칸 grade (선택) — 없으면 undefined 로 두고, 수정 시 기존 등급을 유지한다
-    var gradeRaw = ''
-    try { gradeRaw = String(data.getString('grade') || '').toLowerCase() } catch (eG) { gradeRaw = '' }
-    if (gradeRaw === 'legend') gradeRaw = 'legendary'
-    if (gradeRaw && ['common', 'rare', 'legendary', 'mythic', 'event'].indexOf(gradeRaw) < 0) gradeRaw = ''
-    var def = { name: name, color: color, mode: mode, cond: cond, icon: icon, desc: desc, hidden: hidden }
-    if (gradeRaw) def.grade = gradeRaw
+    // 8번째 칸 color2 (보조 색・선택) — 빈 값/없음/모르는 값(예전 grade 문자열 포함) → '' = 단색 기본
+    var color2Raw = String(data.getString('color2') || '').trim()
+    var color2 = (color2Raw && isTitleColor(color2Raw)) ? color2Raw : ''
+    var def = { name: name, color: color, color2: color2, mode: mode, cond: cond, icon: icon, desc: desc, hidden: hidden }
     return { def: def }
   }
 
@@ -1028,7 +1028,7 @@
         lines.push(playerLine(k.username, k.title, k.nick, k.chatColor, k.nickColor, k.unlocked, false))
       })
     return {
-      titles: titles.map(t => `${t.name}|${t.color}|${t.mode}|${t.cond}|${t.icon || ''}|${t.desc || ''}|${t.hidden ? '1' : '0'}|${t.grade || 'common'}`),
+      titles: titles.map(t => `${t.name}|${t.color}|${t.mode}|${t.cond}|${t.icon || ''}|${t.desc || ''}|${t.hidden ? '1' : '0'}|${t.color2 || ''}`),
       players: lines
     }
   }
@@ -1143,11 +1143,11 @@
       sendManage(admin, false)
       return
     }
-    if (!v.def.grade) v.def.grade = 'common'
+    if (!v.def.color2) v.def.color2 = ''
     titles.push(v.def)
     saveTitles(server, titles)
     recheckOnline(server, v.def.mode === 'cond')
-    logAction(server, `${admin.username} 칭호 추가 [${v.def.name}] ${v.def.mode} ${v.def.cond}`)
+    logAction(server, `${admin.username} 칭호 추가 [${v.def.name}] ${v.def.mode} ${v.def.cond}${v.def.color2 ? ' 반짝 ' + v.def.color + '↔' + v.def.color2 : ' 단색 ' + v.def.color}`)
     admin.tell(Text.green('새 칭호가 추가되었습니다: ').append(applyColor(Text.of(`[${v.def.name}]`), v.def.color)))
     sendManage(admin, false)
   })
@@ -1167,11 +1167,11 @@
     if (v.err) { admin.tell(Text.red(v.err)); sendManage(admin, false); return }
 
     var wasCond = titles[idx].mode === 'cond'
-    if (!v.def.grade) v.def.grade = titles[idx].grade || 'common'
+    if (!v.def.color2) v.def.color2 = ''
     titles[idx] = v.def
     saveTitles(server, titles)
     recheckOnline(server, wasCond || v.def.mode === 'cond')
-    logAction(server, `${admin.username} 칭호 수정 [${name}] ${v.def.mode} ${v.def.cond}`)
+    logAction(server, `${admin.username} 칭호 수정 [${name}] ${v.def.mode} ${v.def.cond}${v.def.color2 ? ' 반짝 ' + v.def.color + '↔' + v.def.color2 : ' 단색 ' + v.def.color}`)
     admin.tell(Text.green('칭호를 수정했습니다: ').append(applyColor(Text.of(`[${name}]`), v.def.color)))
     sendManage(admin, false)
   })

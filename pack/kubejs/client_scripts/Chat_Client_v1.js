@@ -3,12 +3,12 @@
 //
 // 형락님 선택 시안 CH-B — 테두리·카드 없이 좌하단 소프트 스크림(투명도 기본 35%, 슬라이더 0~100%),
 //   얇은 하단 액센트 탭, 한 줄 플랫 메시지, 밑줄 입력줄, 입력줄 오른쪽 웃는 얼굴(스마일) 전용 버튼.
-//   표시 순서(열림·닫힘 공통): [플레이어 얼굴] → [등급 아이콘 + 반짝이는 칭호] → [닉네임] → [본문(텍스트 또는 48px 콘)]
+//   표시 순서(열림·닫힘 공통): [플레이어 얼굴] → [칭호] → [닉네임] → [본문(텍스트 또는 48px 콘)]
 //   닫힘(오버레이): 배경 0 · 얼굴|[칭호] 닉 1줄 / 본문 2줄(콘 48px 포함) · 시스템은 종 아이콘 + 연회색 한 줄 ·
 //                   최근 6줄 · 6초 유지 후 0.6초 페이드아웃 · HudEdit('chat_overlay') 로 위치·배율 연동
 //
 // 필요 파일
-//   kubejs/startup_scripts/Chat_Shared_v1.js     (등급표 · 콘 팩 · 토큰 · 기본 설정값)
+//   kubejs/startup_scripts/Chat_Shared_v1.js     (칭호 2색 규칙 · 콘 팩 · 토큰 · 기본 설정값)
 //   kubejs/server_scripts/Chat_Server_v1.js      (chat:who · invite · party_msg · whisper_msg · title_defs · con · con_buy · con_sync)
 //   kubejs/client_scripts/HudEdit_Client_v1.js   (닫힘 오버레이 위치 편집 — 없으면 기본 좌하단)
 //   assets/kubejs/textures/gui/chat_chb/{scrim,panel,icons}.png
@@ -22,11 +22,11 @@
 //   · 탭 5종(전체·일반·파티·귓속말·시스템)과 이름 우클릭 메뉴(정보 보기·파티 초대·귓속말·우편 보내기·거래 신청)는 히트박스를 직접 계산해 100% 유지.
 //   · 닫힘 오버레이도 같은 줄 모델을 RenderGuiEvent$Post 에서 그린다(채팅 화면이 닫혀 있을 때).
 //
-// 반짝이는 칭호
-//   · 등급(common/rare/legendary/mythic/event)은 Admin 칭호 정의(profile_titles 8번째 칸)에서 온다 —
-//     서버가 chat:title_grades 로 { 칭호: "등급|고정색" } 을 보내 준다.
-//   · 유저가 고르던 칭호 색은 쓰지 않는다(관리자 고정 색 + 등급만). 1.8초 주기로 흰빛 하이라이트가 글자 위를 왼→오른쪽으로 훑는다.
-//   · 글자 폭·보간 위치는 레이아웃 계산 때 한 번 캐시하고 프레임마다는 색 계산만 한다.
+// 칭호 색 (2026-12-30 등급제 폐지 → 색 1개/2개)
+//   · 관리자 칭호 정의(profile_titles 8번째 칸 = color2)를 서버가 chat:title_grades 로 { 칭호: "color1|color2" } 로 보내 준다.
+//   · color2 없음 → color1 단색 기본 칭호 (그라데이션·쉬머 없음) · 등급 아이콘 없음
+//   · color2 있음 → color1 ↔ color2 가로 그라데이션 + 1.8초 주기로 흰빛 하이라이트가 글자 위를 왼→오른쪽으로 쓸어간다. (반짝이는 칭호)
+//   · 유저가 고르던 칭호 색은 쓰지 않는다 (관리자 정의 color1·color2 만). 글자 폭·보간 위치는 레이아웃 때 한 번 캐시.
 //
 // 검정 뭉개짐 방지
 //   · 모든 blit 은 rawBlit 하나를 거친다 — RenderSystem.enableBlend() · defaultBlendFunc() · setShaderColor(1,1,1,1)
@@ -679,7 +679,7 @@
   var openHits = []          // 열림 창의 이름 히트박스 (마지막 렌더 기준 · 화면 좌표)
   var openPanelRect = null
   var defsVer = 0
-  var titleDefs = {}         // 칭호 이름 → { grade, color }  (관리자 정의 고정값만)
+  var titleDefs = {}         // 칭호 이름 → { color1, color2 }  (관리자 정의 고정값만 · color2 '' = 단색)
   var ownedPacks = {}        // 팩 id → true (서버 con_owned_res)
   var syncedOnce = false
   var syncAt = 0
@@ -988,24 +988,29 @@
   function isSystemEntry(e) { return !!e.sys }
 
   // ══════════════════════════════════════════════
-  // 칭호 등급 — 관리자 정의 고정 색·등급만 (유저 선택 색 무시)
+  // 칭호 색 — 관리자 정의 color1·color2 만 (유저 선택 색 무시 · 등급제 폐지)
+  //   · color2 없음 → color1 단색 기본 (그라데이션·쉬머 없음)
+  //   · color2 있음 → color1 ↔ color2 그라데이션 + 1.8초 흰빛 쉬머 스윕
   // ══════════════════════════════════════════════
-  function gradeKeyOf(sp) {
-    if (sp.gradeOverride) return CS.normGrade(sp.gradeOverride)
-    if (!sp.title) return 'common'
-    var d = titleDefs[sp.title]
-    return CS.normGrade(d ? d.grade : 'common')
-  }
-  function baseColorOf(sp) {
+  function titleBaseColorOf(sp) {
+    if (sp.title) {
+      var d = titleDefs[sp.title]
+      if (d && d.color1) { var c = mcColorInt(d.color1); if (c) return c }
+    }
     if (sp.colorOverride) return sp.colorOverride | 0
-    if (!sp.title) return C_GOLD
-    var d = titleDefs[sp.title]
-    if (d && d.color) { var c = mcColorInt(d.color); if (c) return c }
     return C_GOLD
   }
-  function gradeInfo(gradeKey) {
-    var g = CS.GRADES[gradeKey]
-    return g || CS.GRADES.common
+  function titleColor2Of(sp) {
+    if (sp.color2Override) {
+      var oc = mcColorInt(sp.color2Override)
+      return oc ? rgbOf(oc) : null
+    }
+    if (!sp.title) return null
+    var d = titleDefs[sp.title]
+    if (!d || !d.color2) return null
+    var c = mcColorInt(d.color2)
+    if (!c) return null
+    return rgbOf(c)
   }
   function setTitleDefs(rawMap) {
     var data = null
@@ -1015,12 +1020,19 @@
     for (var k in data) {
       if (!Object.prototype.hasOwnProperty.call(data, k)) continue
       var v = data[k]
+      var c1 = ''
+      var c2 = ''
       if (typeof v === 'string') {
         var cp = v.split('|')
-        next[String(k)] = { grade: CS.normGrade(cp[0]), color: cp[1] ? String(cp[1]) : '' }
+        c1 = cp[0] ? String(cp[0]) : ''
+        c2 = cp[1] ? String(cp[1]) : ''
       } else if (v && typeof v === 'object') {
-        next[String(k)] = { grade: CS.normGrade(v.grade), color: v.color ? String(v.color) : '' }
+        c1 = (v.color1 || v.color) ? String(v.color1 || v.color) : ''
+        c2 = v.color2 ? String(v.color2) : ''
       }
+      if (c1 && !mcColorInt(c1)) c1 = ''   // 모르는 값(예전 등급 문자열 포함) → 기본 금색 폴백
+      if (c2 && !mcColorInt(c2)) c2 = ''   // 모르는 값 → 단색 기본
+      next[String(k)] = { color1: c1, color2: c2 }
     }
     titleDefs = next
     defsVer++
@@ -1044,13 +1056,15 @@
   }
 
   // ══════════════════════════════════════════════
-  // 반짝이는 칭호 — 글자 단위 색 보간 + 흰빛 스윕 (1.8초 주기)
+  // 반짝이는 칭호(2색) — color1↔color2 글자 단위 보간 + 흰빛 스윕 (1.8초 주기)
   // ══════════════════════════════════════════════
   function titleCellsFor(sp, font) {
-    var gradeKey = gradeKeyOf(sp)
-    var baseCol = baseColorOf(sp)
+    var baseCol = titleBaseColorOf(sp)
+    var c2rgb = titleColor2Of(sp)
+    var two = !!c2rgb
+    var c2key = two ? ((c2rgb[0] << 16) | (c2rgb[1] << 8) | c2rgb[2]) : -1
     var c = sp._cells
-    if (c && c.grade === gradeKey && c.base === baseCol && c.font === font) return c
+    if (c && c.two === two && c.base === baseCol && c.c2key === c2key && c.font === font) return c
     var tstr = '[' + sp.title + ']'
     var tot = 0
     var ws = []
@@ -1062,13 +1076,9 @@
     }
     var stops = null
     var hi = null
-    if (gradeKey === 'common') {
-      stops = [[0, rgbOf(baseCol)], [1, rgbOf(shadeInt(baseCol, 0.72))]]
+    if (two) {
+      stops = [[0, rgbOf(baseCol)], [1, c2rgb]]
       hi = [255, 255, 255]
-    } else {
-      var gr = gradeInfo(gradeKey)
-      stops = gr.stops
-      hi = gr.hi
     }
     var cells = []
     var dx = 0
@@ -1077,7 +1087,7 @@
       cells.push({ ch: tstr.charAt(i), dx: dx, w: ws[i], t: t })
       dx += ws[i]
     }
-    sp._cells = { text: tstr, w: tot, cells: cells, stops: stops, hi: hi, grade: gradeKey, base: baseCol, font: font }
+    sp._cells = { text: tstr, w: tot, cells: cells, two: two, stops: stops, hi: hi, base: baseCol, c2key: c2key, font: font }
     return sp._cells
   }
   function sampleStops(stops, t) {
@@ -1113,6 +1123,14 @@
   function drawTitleCells(g, font, sp, x, y, phase) {
     var c = sp._cells
     if (!c) return 0
+    if (!c.two) {
+      // 단색 기본 — 프레임·시간과 무관하게 color1 하나 (그라데이션·쉬머 없음)
+      for (var i0 = 0; i0 < c.cells.length; i0++) {
+        var cell0 = c.cells[i0]
+        drawTxt(g, font, cell0.ch, x + cell0.dx, y, c.base, true, false)
+      }
+      return c.w
+    }
     for (var i = 0; i < c.cells.length; i++) {
       var cell = c.cells[i]
       drawTxt(g, font, cell.ch, x + cell.dx, y, shimmerColorAt(cell, c.stops, c.hi, phase), true, false)
@@ -1228,14 +1246,10 @@
       line.items.push({ t: 'text', s: e.prefix.s, x: curX, y: 0, col: e.prefix.col })
       curX += pw + 4
     }
-    // 발화자
+    // 발화자 — [얼굴] → [칭호] → [닉네임] (등급 아이콘 없음)
     var sp = e.speaker
     var nameStart = curX
-    var gk = gradeKeyOf(sp)
-    var gi = gradeInfo(gk)
     if (sp.title) {
-      line.items.push({ t: 'icon', icon: gi.icon, x: curX, y: 0, s: 10, col: toArgb(gi.col[0], gi.col[1], gi.col[2]) })
-      curX += 10 + 3
       var tc = titleCellsFor(sp, font)
       line.items.push({ t: 'title', sp: sp, x: curX, y: 0 })
       curX += tc.w + 4
@@ -1250,11 +1264,7 @@
       curX += tw(font, ' → ', false)
       var tg = e.target
       var tStart = curX
-      var tgk = gradeKeyOf(tg)
-      var tgi = gradeInfo(tgk)
       if (tg.title) {
-        line.items.push({ t: 'icon', icon: tgi.icon, x: curX, y: 0, s: 10, col: toArgb(tgi.col[0], tgi.col[1], tgi.col[2]) })
-        curX += 10 + 3
         var ttc = titleCellsFor(tg, font)
         line.items.push({ t: 'title', sp: tg, x: curX, y: 0 })
         curX += ttc.w + 4
@@ -1397,16 +1407,12 @@
       return L
     }
     var lines = []
-    // 1줄 — [얼굴] [등급 아이콘 + 반짝 칭호] 닉네임
+    // 1줄 — [얼굴] [칭호] 닉네임
     var head = { items: [], x: CLOSED_INDENT, h: 12, top: 0 }
     lines.push(head)
     var curX = CLOSED_INDENT
     var sp = e.speaker
-    var gk = gradeKeyOf(sp)
-    var gi = gradeInfo(gk)
     if (sp.title) {
-      head.items.push({ t: 'icon', icon: gi.icon, x: curX, y: 0, s: 10, col: toArgb(gi.col[0], gi.col[1], gi.col[2]) })
-      curX += 10 + 2
       var tc = titleCellsFor(sp, font)
       head.items.push({ t: 'title', sp: sp, x: curX, y: 0 })
       curX += tc.w + 3
@@ -2533,18 +2539,18 @@
   var overlayBox = { x: CLOSED_X, y: 0, w: CLOSED_W, h: 40 }
   var demoCache = null
 
-  function demoEntry(name, nick, title, gradeKey, baseCol, body, parts) {
+  function demoEntry(name, nick, title, c1, c2, body, parts) {
     var sp = newSpeaker(name, nick, title, 0)
-    sp.gradeOverride = gradeKey
-    sp.colorOverride = baseCol
+    sp.colorOverride = c1 ? mcColorInt(c1) : 0
+    sp.color2Override = c2 || ''
     var e = { id: -1, kind: 'chat', ts: 0, sys: '', prefix: null, speaker: sp, target: null, parts: parts || [{ t: 'txt', s: body }], rawBody: body, _L: null, _C: null }
-    if (title) titleDefs['__demo_' + title] = { grade: gradeKey, color: '' }
     return e
   }
   function demoEntries() {
     if (demoCache) return demoCache
-    var a = demoEntry('NeonNeon0', 'NeonNeon0', '정점에 선 자', 'mythic', 0, '5만이네 ㅋㅋ')
-    var b = demoEntry('ARTALISS6', 'ARTALISS6', '2026 크리스마스', 'legendary', 0, '사수게임 한 판 갈 사람?', [{ t: 'txt', s: '사수게임 한 판 갈 사람? ' }, { t: 'con', pack: 'dalbit_nyang', idx: 2 }])
+    // 색2 있음(반짝임) · 색2 없음(단색 기본) 예시
+    var a = demoEntry('NeonNeon0', 'NeonNeon0', '정점에 선 자', 'light_purple', 'gold', '5만이네 ㅋㅋ')
+    var b = demoEntry('ARTALISS6', 'ARTALISS6', '2026 크리스마스', 'aqua', '', '사수게임 한 판 갈 사람?', [{ t: 'txt', s: '사수게임 한 판 갈 사람? ' }, { t: 'con', pack: 'dalbit_nyang', idx: 2 }])
     var c = { id: -3, kind: 'system', ts: 0, sys: '형락 님이 접속했습니다', prefix: null, speaker: null, target: null, parts: [], rawBody: '', _L: null, _C: null }
     demoCache = [c, b, a]
     return demoCache
@@ -2730,6 +2736,7 @@
     p.nick = nbtStr(d, 'nick', name)
     p.title = nbtStr(d, 'title', '없음')
     p.titleColor = nbtStr(d, 'titleColor', '')
+    p.titleColor2 = nbtStr(d, 'titleColor2', '')
     p.nickColor = nbtStr(d, 'nickColor', 'white')
     p.life = nbtInt(d, 'life', 0)
     p.tier = nbtStr(d, 'tier', '')
@@ -3235,5 +3242,5 @@
     CLI.overlayRenderable = function () { return recent.length > 0 }
   } catch (eCli) {}
 
-  console.info(TAG + 'CH-B 「미니멀 보더리스 플랫」 채팅 클라이언트 준비 완료 (자체 렌더러 · 탭 5종 · 반짝 칭호 5등급 · 콘 · 닫힘 오버레이)')
+  console.info(TAG + 'CH-B 「미니멀 보더리스 플랫」 채팅 클라이언트 준비 완료 (자체 렌더러 · 탭 5종 · 칭호 색1/색2 · 콘 · 닫힘 오버레이)')
 })()
