@@ -321,20 +321,30 @@
     } catch (e1) {}
   }
   // ── 그리기 ─────────────────────────────────────────────────────
+  var __dimCache = null // 파일별 차원 캐시 (global 대입은 클라 스크립트에서 크래시) — 250ms TTL
   function clientDimId() {
-    if (!mc) return ''
-    var lv = null
-    try { lv = mc.level } catch (e0) { lv = null }
-    if (!lv) return ''
-    try { var d = lv.dimension(); if (d) return String(d.location()) } catch (e1) {}
-    try {
-      var d2 = lv.dimension
-      if (d2) {
-        if (typeof d2 === 'function') return String(d2().location())
-        return String(d2)
+    var __now = Date.now()
+    var __c = __dimCache
+    if (__c && (__now - __c.at) < 250) return __c.id
+    var out = ''
+    if (mc) {
+      var lv = null
+      try { lv = mc.level } catch (e0) { lv = null }
+      if (lv) {
+        try { var d = lv.dimension(); if (d) out = String(d.location()) } catch (e1) {}
+        if (!out) {
+          try {
+            var d2 = lv.dimension
+            if (d2) {
+              if (typeof d2 === 'function') out = String(d2().location())
+              else out = String(d2)
+            }
+          } catch (e2) {}
+        }
       }
-    } catch (e2) {}
-    return ''
+    }
+    __dimCache = { id: out, at: __now }
+    return out
   }
   function isRrpgClient() {
     var d = clientDimId()
@@ -666,6 +676,9 @@
   }
 
   function onHud(event) {
+    // 2026-12-31 프레임 최적화 — 그릴 상태(비네트·배너·개화 경고)가 없고 HUD 편집 중도 아니면
+    //   자바 객체를 건드리지 않고 바로 빠진다(세 draw 함수 모두 상태가 없으면 아무것도 안 그린다).
+    if (!flash && !banner && !wipeHud && !heEditing()) return
     var g = evGui(event)
     if (!g) return
     var now = Date.now()

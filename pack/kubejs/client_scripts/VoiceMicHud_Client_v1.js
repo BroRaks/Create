@@ -249,24 +249,45 @@
     return false
   }
 
+  // ── 프레임 최적화(2026-12-31) — PlasmoVoice 상태 폴링(자바 호출 ~20회/프레임)을 100ms TTL 로 묶는다 ──
+  //   아이콘 상태·모드 아이콘 설정은 100ms 안에 한 번만 다시 읽는다(아이콘 표시 지연 ≤ 0.1초).
+  var STATE_TTL_MS = 100
+  var stateCache = { ok: false, at: 0, inst: null, config: null, skip: false, st: '' }
+  function pollStateCached(inst) {
+    var now = Date.now()
+    var c = stateCache
+    var age = now - c.at
+    if (c.ok && c.inst === inst && age >= 0 && age < STATE_TTL_MS) return c
+    c.ok = true
+    c.at = now
+    c.inst = inst
+    c.config = null
+    c.skip = false
+    c.st = ''
+    try { c.config = inst.getConfig() } catch (eC) { c.config = null }
+    if (c.config == null) return c
+    // 사용자가 모드 음성 설정에서 직접 다시 켠 경우 → 모드 아이콘에 맡긴다
+    try {
+      var ov = c.config.getOverlay()
+      if (ov) {
+        var entry = ov.getShowActivationIcon()
+        if (entry && entry.value() === true) { c.skip = true; return c }
+      }
+    } catch (eO) {}
+    c.st = iconStateNow(inst, c.config)
+    return c
+  }
+
   function onRender(event) {
     if (!hijacked) return
     if (!mc || !mc.player) return
     try { if (mc.options && mc.options.hideGui) return } catch (eH) {}
     var inst = ModClient.INSTANCE
     if (inst == null) return
-    var config = null
-    try { config = inst.getConfig() } catch (eC) { config = null }
-    if (config == null) return
-    // 사용자가 모드 음성 설정에서 직접 다시 켠 경우 → 모드 아이콘에 맡긴다
-    try {
-      var ov = config.getOverlay()
-      if (ov) {
-        var entry = ov.getShowActivationIcon()
-        if (entry && entry.value() === true) return
-      }
-    } catch (eO) {}
-    var st = iconStateNow(inst, config)
+    var cs = pollStateCached(inst)
+    if (cs.skip) return
+    if (cs.config == null) return
+    var st = cs.st
     if (!st) return
     var g = evGui(event)
     if (!g) return

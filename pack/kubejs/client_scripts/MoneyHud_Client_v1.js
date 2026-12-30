@@ -351,6 +351,21 @@
   // 4) HUD 그리기 — 우하단 · 울트라 미니멀 클린
   //    평상시 draw 4회(필 1 · 코인 1 · 숫자 1 · 원 1), 펄스 중 5회.
   // ══════════════════════════════════════════════════════════════
+  // ── 프레임 최적화(2026-12-31) — 잔액이 바뀌지 않으면 금액 문자열·폭을 매 프레임 다시 만들/재지 않는다 ──
+  var hudTxt = { ok: false, font: null, val: NaN, numText: '', numW1: 0, unitW1: 0 }
+  function hudTextMetrics(font) {
+    var c = hudTxt
+    var val = money.value
+    if (c.ok && c.font === font && c.val === val) return c
+    var nt = formatNumber(val)
+    var nw = strWidth(font, nt)
+    if (!(nw > 0)) nw = nt.length * 6
+    var uw = strWidth(font, '원')
+    if (!(uw > 0)) uw = 9
+    c.ok = true; c.font = font; c.val = val; c.numText = nt; c.numW1 = nw; c.unitW1 = uw
+    return c
+  }
+
   function drawHud(g, font) {
     var now = Date.now()
     var scr = screenSize(g)
@@ -389,12 +404,11 @@
       }
     }
 
-    var numText = formatNumber(money.value)
+    var tn = hudTextMetrics(font)
+    var numText = tn.numText
     var unitText = '원'
-    var numW1 = strWidth(font, numText)
-    if (!(numW1 > 0)) numW1 = numText.length * 6
-    var unitW1 = strWidth(font, unitText)
-    if (!(unitW1 > 0)) unitW1 = 9
+    var numW1 = tn.numW1
+    var unitW1 = tn.unitW1
     var unitW = Math.ceil(unitW1 * UNIT_SCALE)
     if (unitW < 1) unitW = 1
 

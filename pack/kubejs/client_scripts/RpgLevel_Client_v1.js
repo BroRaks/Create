@@ -826,12 +826,8 @@
     try { font = mc.font } catch (eF) {}
     if (!font) return
     var pt = partialTickOf(event)
-    var size = screenSize(g)
     var cam = readCamera(pt)
     if (!isFinite(cam.x) || !isFinite(cam.y) || !isFinite(cam.z)) return
-    var basis = camBasis(cam.yaw, cam.pitch)
-    var tanH = Math.tan(cam.fov * DEG / 2)
-    var aspect = size.w / size.h
     var entities = null
     try { entities = mc.level.entitiesForRendering() } catch (eE) { return }
     if (!entities) return
@@ -839,22 +835,34 @@
     try { it = entities.iterator() } catch (eI) { return }
     var now = Date.now()
     pruneArmorVis(now)
+    // 2026-12-31 프레임 최적화 — 화면 크기·카메라 기저·시야 범위·눈 위치는
+    //   실제로 그릴 몹이 처음 나올 때 한 번만 계산한다(그릴 몹이 없으면 계산 자체를 건너뛴다).
+    var size = null
+    var basis = null
+    var tanH = 0
+    var aspect = 1
     var range = 3.0
-    try { if (mc.player && typeof mc.player.entityInteractionRange === 'function') range = Number(mc.player.entityInteractionRange()) } catch (eR) {}
-    if (!isFinite(range) || !(range > 0)) range = 3.0
-    var eye = playerEyeOf(pt)
+    var eye = null
     var guard = 0
     var drawn = 0
     while (it.hasNext() && guard < 1024 && drawn < 48) {
       guard++
       var ent = it.next()
       if (!ent || ent === mc.player) continue
+      // 2026-12-31 프레임 최적화 — 거리 선별을 먼저, 자바 호출 1회(distanceToSqr)로.
+      //   기존: 엔티티마다 getHealth/getMaxHealth/getAttributeValue typeof 검사 + getX/Y/Z + isDiscrete.
+      //   distanceToSqr 가 없는 엔티티(목/구환경)는 같은 식의 getX/Y/Z 계산으로 폴백한다.
+      var distSqr = NaN
+      try { distSqr = Number(ent.distanceToSqr(cam.x, cam.y, cam.z)) } catch (eD0) { distSqr = NaN }
+      if (isNaN(distSqr)) {
+        var ex = NaN, ey = NaN, ez = NaN
+        try { ex = Number(ent.getX()); ey = Number(ent.getY()); ez = Number(ent.getZ()) } catch (eP) {}
+        if (!isFinite(ex) || !isFinite(ey) || !isFinite(ez)) continue
+        var ddx = ex - cam.x, ddy = ey - cam.y, ddz = ez - cam.z
+        distSqr = ddx * ddx + ddy * ddy + ddz * ddz
+      }
+      if (!(distSqr < HB_MOD_MAX_DIST * HB_MOD_MAX_DIST)) continue
       if (typeof ent.getHealth !== 'function' || typeof ent.getMaxHealth !== 'function' || typeof ent.getAttributeValue !== 'function') continue
-      var ex = NaN, ey = NaN, ez = NaN
-      try { ex = Number(ent.getX()); ey = Number(ent.getY()); ez = Number(ent.getZ()) } catch (eP) {}
-      if (!isFinite(ex) || !isFinite(ey) || !isFinite(ez)) continue
-      var ddx = ex - cam.x, ddy = ey - cam.y, ddz = ez - cam.z
-      var distSqr = ddx * ddx + ddy * ddy + ddz * ddz
       var maxDist = HB_MOD_MAX_DIST
       try { if (typeof ent.isDiscrete === 'function' && ent.isDiscrete()) maxDist = Math.floor(maxDist / 2) } catch (eD) {}
       if (distSqr >= maxDist * maxDist) continue
@@ -866,6 +874,15 @@
       try { hp = Number(ent.getHealth()); maxHp = Number(ent.getMaxHealth()) } catch (eHp) { continue }
       if (!isFinite(hp) || !isFinite(maxHp) || !(maxHp > 0)) continue
       if (!(hp > 0) || hp >= maxHp - 0.0001) continue   // 만피면 HealthBars 모드가 바를 숨긴다 (hide_at_full_health)
+      if (!basis) {
+        size = screenSize(g)
+        basis = camBasis(cam.yaw, cam.pitch)
+        tanH = Math.tan(cam.fov * DEG / 2)
+        aspect = size.w / size.h
+        try { if (mc.player && typeof mc.player.entityInteractionRange === 'function') range = Number(mc.player.entityInteractionRange()) } catch (eR) {}
+        if (!isFinite(range) || !(range > 0)) range = 3.0
+        eye = playerEyeOf(pt)
+      }
       var entId = NaN
       try { entId = Number(ent.getId()) } catch (eId) {}
       var idKey = isFinite(entId) ? String(Math.floor(entId)) : ''

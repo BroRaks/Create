@@ -467,6 +467,12 @@
     }
   }
   function onRender(event) {
+    // 2026-12-31 프레임 최적화 — 캐스팅·완료 플래시·실패 표시가 모두 없으면 자바 객체를 읽기 전에 바로 빠진다.
+    var now = Date.now()
+    var hasCast = !!cast
+    var hasFlash = !!(flash && flash.fire && flash.until > now)
+    var hasFail = !!(fail && fail.until > now)
+    if (!hasCast && !hasFlash && !hasFail) return
     var g = evGui(event)
     if (!g) return
     if (!mc || !mc.player || !mc.level) return
@@ -474,11 +480,6 @@
     if (screenOpen() && !heEditing) return
     try { if (mc.options && mc.options.hideGui) return } catch (eH) {}
     if (!isRrpgClient()) return
-    var now = Date.now()
-    var hasCast = !!cast
-    var hasFlash = !!(flash && flash.fire && flash.until > now)
-    var hasFail = !!(fail && fail.until > now)
-    if (!hasCast && !hasFlash && !hasFail) return
     var font = null
     try { font = mc.font } catch (eF) { font = null }
     if (!font) return
