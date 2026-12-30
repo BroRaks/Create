@@ -16,7 +16,7 @@
 | `server_scripts/Chat_Server_v1.js` | **확장** — `chat:title_defs→chat:title_grades`(`{칭호:"color1|color2"}`), `chat:con_sync→chat:con_owned_res`, `chat:con`(보유 검증 후 토큰 발행 · `tab` = 전체/파티/귓속말), `chat:con_buy`(RaksWallet 차감) · `chat:who_res` 에 `titleColor2` 추가(`grade` 제거) · 칭호 색은 관리자 정의 color1·color2만 |
 | `server_scripts/Profile_Server_v18.js` | `profile_titles` **8번째 칸 `color2`**(보조 색 · 선택): 빈 값·없음·예전 등급 문자열(common/rare/legendary/legend/mythic/event)은 `''` 폴백 = 단색 기본 · `profile:add_title/edit_title` `color` + `color2` 저장·검증 · `buildManagePayload` 8번째 칸 = color2 |
 | `assets/.../gui/chat_chb/{scrim,panel,icons}.png` | 좌하단 소프트 스크림 256×256 · 콘 팝업 9-slice 48×48 · 아이콘 아틀라스 48×48×19칸 (Phosphor MIT, `CREDITS.txt`) |
-| `assets/.../gui/chat_con/<pack>/*.png` | 콘 48×48 또는 48×48×N 세로 스프라이트시트. **팩 1종 4종(모두 움직이는 세로 시트)**: `우사기콘` 무료 0원 (`usagi_con` — 01_arms 29f/15fps · 02_wiggle 50f/30fps · 03_earflap 42f/12fps · 04_walk 50f/30fps, 형락님 제공 GIF 4종 · `CREDITS.txt`). 예전 정적 3팩(달빛 냥냥콘·기본 반응콘·판타지 모험콘)은 2026-12-30 삭제 |
+| `assets/.../gui/chat_con/<pack>/*.png` | 콘 48×48 또는 48×48×N 세로 스프라이트시트. **팩 1종 4종(모두 움직이는 세로 시트)**: `우사기콘` **유료 300,000원** (`usagi_con` · `price: 300000` · `free: false` — 01_arms 29f/15fps · 02_wiggle 50f/30fps · 03_earflap 42f/12fps · 04_walk 50f/30fps, 형락님 제공 GIF 4종 · `CREDITS.txt`). 예전 정적 3팩(달빛 냥냥콘·기본 반응콘·판타지 모험콘)은 2026-12-30 삭제 |
 | `assets/.../gui/chat_v1/*` · `chat_slate/*` | 우클릭 메뉴·프로필 카드 전용(기존 그대로) |
 
 모든 새 PNG 는 8-bit RGBA · 크기 1:1 · 완전 검정(RGB 0,0,0 · A=255) 0픽셀 (`chat_chb_work/verify_png.py`).
@@ -51,18 +51,20 @@
 
   | 차례 | id | 이름 | 태그 | 가격 | 파일 (프레임 · fps · 루프) |
   |---|---|---|---|---|---|
-  | 1 / 1 | `usagi_con` | 우사기콘 | 움직이는 토끼 | **무료** (`free: true` — 구매 없이 항상 보유) | `01_arms.png` 29f·15fps·1.93초(팔짱) · `02_wiggle.png` 50f·30fps·1.67초(전신 실룩) · `03_earflap.png` 42f·12fps·3.50초(귀 펄럭) · `04_walk.png` 50f·30fps·1.67초(노란 옷 걷기) |
+  | 1 / 1 | `usagi_con` | 우사기콘 | 움직이는 토끼 | **300,000원** (`price: 300000` · `free: false` — `chat:con_buy` 로 RaksWallet 300,000원 차감 성공 시 보유) | `01_arms.png` 29f·15fps·1.93초(팔짱) · `02_wiggle.png` 50f·30fps·1.67초(전신 실룩) · `03_earflap.png` 42f·12fps·3.50초(귀 펄럭) · `04_walk.png` 50f·30fps·1.67초(노란 옷 걷기) |
+
+  2026-12-30 형락님 지시 **"좋다 30만원에 판매 ㄱㄱ"** — 우사기콘 1팩 4종을 무료(0원 · `free:true`)에서 유료 판매(300,000원 · `free:false`)로 전환. `free:false` 라 `con_owned` 에 `usagi_con` 이 없는 유저는 `chat:con_owned_res` 에 안 들어가고(빈 목록), `chat:con` 발행은 서버가 막는다.
 
   리소스는 형락님이 직접 보내 주신 움직이는 우사기 GIF 4종을 전 프레임 배경 제거(나뭇가지·풀·바닥 선·다른 캐릭터·그림자·음표 등 제거)해 48×48×N 세로 시트로 만든 것. `chat_con/CREDITS.txt`.
 - 팩 추가: `Chat_Shared_v1.js` `PACKS` 1줄 + `chat_con/<id>/` 에 48×48(정적) 또는 48×48×N(세로 시트 · `frames`/`fps` · `v = frame*48`).
 - **움직이는 콘 재생**: `conBlit(g, pack, idx, x, y, size, frame)` 이 `v = frame*48` · `uw/vh = 48` · 텍스처 높이 `48*frames` 로 세로 셀을 잘라 그린다(`rawBlit` 블렌드 가드 경유). `conFrameOf(ic, t) = floor(t/1000 * fps) % frames` — 열림 본문·닫힘 오버레이·콘 팝업 타일 모두 `nowMs()` 기준으로 같은 박자에 루프 재생. 정적(`frames:1`)은 항상 frame 0.
-- 웃는 얼굴 버튼 → `panel.png` 9-slice 팝업: 헤더 `‹ 팩 이름 [태그] … 1 / 1 ›` — **페이지가 1장뿐이면(팩 1종 × 1페이지) 좌우 화살표는 숨기고** `1 / 1` 만 표시. 4×1 그리드 44px 타일(선택 링 · 보유 ✓ · 미보유 잠금), `무료`·보유 수 + `[전송]`/`[구매]`. 현재 팩은 무료라 `[구매]` 자리에 `[보유]`, 가격 자리는 `무료`.
-- `[구매]` → `chat:con_buy {pack}` → 서버 `global['RaksWallet'].deduct(server, uuid, price)` 성공 시에만 `player.persistentData.con_owned` 추가 후 `chat:con_owned_res`(무료 팩 id 는 항상 포함, **지금 `PACKS` 에 있는 팩만** 내려보냄 — 옛 팩 id 는 걸러짐). 없는 팩 구매 요청은 무시.
+- 웃는 얼굴 버튼 → `panel.png` 9-slice 팝업: 헤더 `‹ 팩 이름 [태그] … 1 / 1 ›` — **페이지가 1장뿐이면(팩 1종 × 1페이지) 좌우 화살표는 숨기고** `1 / 1` 만 표시. 4×1 그리드 44px 타일(선택 링 · 보유 ✓ · 미보유 잠금), `팩 구매 300,000원`·`보유 0 / 4` + `[전송]`/`[구매 300,000원]`. 미리보기 타일은 미보유여도 그대로 움직이고, 타일·[전송]을 누르면 전송 대신 `구매 후 전송할 수 있어요 · 300,000원` 안내. 구매 성공(`chat:con_owned_res` 에 `usagi_con` 포함) 뒤에는 `보유 4 / 4` · `[✓ 보유]` · 클릭 즉시 전송.
+- `[구매 300,000원]` → `chat:con_buy {pack}` → 서버 `global['RaksWallet'].deduct(server, uuid, price)` 성공 시에만 `player.persistentData.con_owned` 추가 후 `chat:con_owned_res`(지금 `PACKS` 에 있는 팩만 내려보냄 — 옛 팩 id 는 걸러짐). `free:true` 팩은 항상 보유 목록에 포함, `free:false`(우사기콘 300,000원)는 구매 기록이 있어야만 포함. 잔액 부족은 차감 없이 `[채팅] 돈이 부족합니다. 필요 300,000원 · 보유 N원` 안내 + `chat:con_owned_res` 재전송(클라 `구매하지 못했습니다` 표시), 이미 보유 시 `이미 보유한 콘 팩입니다` 안내·차감 없음, 0.9초 스로틀. 없는 팩 구매 요청은 무시.
 - `[전송]` → `chat:con { pack, idx, tab, target? }` — **지금 보고 있는 탭이 전송 채널**(팝업 아래 안내줄에 `파티에게 전송` · `귓속말 → 닉` 표시):
   - `tab: 'all'` (전체·일반·시스템 탭) → 서버가 보유 검증(0.35초 스로틀) 후 `[칭호] 닉 : <토큰>` 줄을 전체 발행.
   - `tab: 'party'` (파티 탭) → 파티원에게만 `[파티] [칭호] 닉 : <토큰>` 줄(`chat:party` 표식). 파티 미가입·FTB 없음은 기존 `[파티]` 안내.
   - `tab: 'whisper'` (귓속말 탭) → `target`(마지막 귓속말 상대 아이디, 없으면 서버가 기억한 마지막 상대)에게만 `[귓속말]` 줄 — **상대와 본인에게만**, `chat:whisper` 표식. 대상 오프라인·상대 없음 안내. 클라도 귓속말 상대가 없으면 `[전송]` 비활성.
-  - 공통 검증: 없는 팩/번호는 무시, 미보유 팩은 `[채팅] 아직 보유하지 않은 콘입니다…` 안내만, 모르는 `tab` 값은 전체(`all`)로 취급(권한 상승 없음), `party`+`target` 위조해도 파티 밖으로 안 감. 클라 팝업 표시는 표시용 — 권한은 서버 persistentData 만 신뢰.
+  - 공통 검증: 없는 팩/번호는 무시, 미보유 팩은 `[채팅] 아직 보유하지 않은 콘입니다… (우사기콘 300,000원)` 안내만(발행 0), 모르는 `tab` 값은 전체(`all`)로 취급(권한 상승 없음), `party`+`target` 위조해도 파티 밖으로 안 감. 클라 팝업 표시는 표시용 — 권한은 서버 persistentData 만 신뢰.
 
 ### 닫힘(오버레이)
 - `RenderGuiEvent$Post` 에서 채팅 화면이 닫혀 있고 `hideGui` 가 아닐 때 그린다. **배경 0** · 얼굴 18px | `[칭호] 닉` 1줄 / 본문 2줄째(콘 48px, 이름 칸 24px 들여쓰기) · 시스템은 종 + 연회색 `#BEC6D4`.
@@ -79,7 +81,7 @@
 | C→S | `chat:title_defs` | `{}` |
 | S→C | `chat:title_grades` | `{ map: "{\"칭호\":\"color1\|color2\"}" }` (color2 `''` = 단색 기본) |
 | C→S | `chat:con_sync` | `{}` |
-| S→C | `chat:con_owned_res` | `{ owned: "usagi_con" }` (무료 팩 포함 · 지금 `PACKS` 에 있는 팩만) |
+| S→C | `chat:con_owned_res` | `{ owned: "usagi_con" }` (보유한 팩만 · `free:true` 는 항상 포함 · 지금 `PACKS` 에 있는 팩만 · 미구매 유저는 빈 문자열) |
 | C→S | `chat:con` | `{ pack, idx, tab?, target? }` — `tab`: `'all'`·`'party'`·`'whisper'` · `target` 은 whisper 때 마지막 귓속말 상대 아이디 |
 | C→S | `chat:con_buy` | `{ pack }` |
 | S→C | `chat:who_res` | 기존 + `titleColor2` (`titleColor` = color1 · `grade` 제거) |
@@ -88,7 +90,7 @@
 
 ### QA
 - `python3 audit_qa/run_all.py` (9/9 ALL PASS · `KJ_PACK` 대상)
-- `python3 usagi_con_pack_work/qa/run.py` — QuickJS 시뮬레이션: 우사기콘 4종 UV 루프 재생(열림/닫힘 · 전체/일반/파티/귓속말) · 옛 콘 ID 안전 폴백(`[콘]`) · 콘 팝업 1팩 4종(4×1 · 화살표 숨김 · 1 / 1) · 블렌드 가드 위반 0 · PNG 검사(chat_con 4장 + chat_chb 3장: 8-bit RGBA · 48×48×N · 완전 검정 0픽셀)
+- `python3 usagi_paid_work/qa/run.py` — QuickJS 시뮬레이션: 우사기콘 4종 유료 판매(300,000원) — 미구매 유저 `con_owned_res` 빈 목록 · `chat:con` 차단 안내 · 팝업 `300,000원`·`[구매 300,000원]`·잠금 배지 · 잔액 부족 거절 · 정확히 300,000원 차감 · 중복 구매 차단 · 구매 후 `보유 4 / 4`·전체/일반/파티/귓속말 전송 · UV 루프 재생(열림/닫힘) · 옛 콘 ID 안전 폴백(`[콘]`) · 블렌드 가드 위반 0 · PNG 검사(chat_con 4장 + chat_chb 3장: 8-bit RGBA · 48×48×N · 완전 검정 0픽셀)
 - `python3 usagi_con_pack_work/build_previews.py` → `/workspace/downloads/usagi_clean_sheet_preview.png` · `/workspace/downloads/usagi_clean_preview.gif` (원본 ↔ 배경제거 대조 · 4종 움직이는 미리보기)
 - `KJ_PACK=... python3 title_two_color_work/qa/client_run.py` — /프로필 관리 색1/색2 UI 53/53 PASS (단색 추가·2색 추가·색2 제거→단색·예전 grade 문자열 폴백·유저 색 선택 미부활)
 - `python3 title_two_color_work/qa/make_preview.py` → `/workspace/downloads/title_two_color_shimmer_preview.png` (프로필 색1/색2 UI + 채팅 단색 기본 vs 2색 반짝 타임라인)

@@ -19,11 +19,11 @@
 //   C→S  chat:title_defs { }               관리자 칭호 정의(고정 색 color1·color2) 요청
 //   S→C  chat:title_grades{ map }          { 칭호: "color1|color2" } JSON 문자열 (color2 '' = 단색 기본)
 //   C→S  chat:con_sync   { }               보유 콘 팩 요청
-//   S→C  chat:con_owned_res{ owned }       보유 콘 팩 id 목록 ("a,b" · 무료 팩 포함)
+//   S→C  chat:con_owned_res{ owned }       보유 콘 팩 id 목록 ("a,b" · free:true 팩은 항상 포함 · 미구매 유료 팩은 빠짐 · 없으면 "")
 //   C→S  chat:con        { pack, idx, tab?, target? }
 //                                          보유한 콘 보내기 (서버가 보유 검증 후 기록·발행)
 //                                          tab: 'all'(기본·전체 발행) · 'party'(파티원에게만) · 'whisper'(target·마지막 귓속말 상대+본인에게만)
-//   C→S  chat:con_buy    { pack }          콘 팩 전체 구매 (RaksWallet 차감)
+//   C→S  chat:con_buy    { pack }          콘 팩 전체 구매 (RaksWallet 차감 · 우사기콘 300,000원 · 잔액 부족 시 거절+안내)
 //
 // 규칙
 //   · 파티 = FTB Teams 의 파티(PartyTeam). 초대는 파티장·임원(TeamRank.OFFICER 이상)만.
@@ -425,6 +425,16 @@
   function sendConOwned(p) {
     try { p.sendData('chat:con_owned_res', { owned: conOwnedCsv(p) }) } catch (e) {}
   }
+  // 유료 콘 팩 가격 표시용 — RaksWallet.won 이 있으면 "300,000원", 없으면 숫자 + 원
+  function conPriceTxt(pk) {
+    var n = Math.floor(Number(pk && pk.price) || 0)
+    if (n <= 0) return ''
+    try {
+      var W = global['RaksWallet']
+      if (W && typeof W.won === 'function') return String(W.won(n))
+    } catch (e) {}
+    return String(n) + '원'
+  }
   function sendTitleGrades(p) {
     try { p.sendData('chat:title_grades', { map: titleGradesJson(p.server) }) } catch (e) {}
   }
@@ -821,7 +831,8 @@
     lastConMsg[key] = now
     pruneMap(lastConMsg, now, 60000)
     if (!conHas(p, packId)) {
-      p.tell(Text.gray('[채팅] 아직 보유하지 않은 콘입니다. 콘 팝업에서 먼저 구매해 주세요.'))
+      var needTxt = conPriceTxt(pk)
+      p.tell(Text.gray('[채팅] 아직 보유하지 않은 콘입니다. 콘 팝업에서 먼저 구매해 주세요.' + (needTxt ? ' (' + pk.name + ' ' + needTxt + ')' : '')))
       return
     }
     var ch = conChannelOf(event.data)
@@ -877,6 +888,8 @@
       } else {
         p.tell(Text.red('[채팅] 구매하지 못했습니다. 잠시 후 다시 시도해 주세요.'))
       }
+      // 실패해도 보유 목록을 다시 밀어 준다 — 클라가 '구매 요청 중' 상태를 풀고 실패 안내를 띄운다
+      sendConOwned(p)
     }
   }))
 

@@ -2145,7 +2145,10 @@
     var fy = gy0 + gridH + 6
     var infoY = fy + 1
     var btnY = fy + infoH + 4
-    var buyBtn = { x: x + w - pad - 46, y: btnY, w: 46, h: btnH }
+    // [구매] 버튼 — 유료 팩(price > 0)은 가격을 버튼에 함께 보여 준다: [구매 300,000원]
+    var buyLabel = pack.price > 0 ? ('구매 ' + formatWon(pack.price)) : '구매'
+    var buyW = Math.max(46, 17 + tw(font, buyLabel, false) + 8)
+    var buyBtn = { x: x + w - pad - buyW, y: btnY, w: buyW, h: btnH }
     var sendBtn = { x: buyBtn.x - 6 - 54, y: btnY, w: 54, h: btnH }
     return {
       x: x, y: y, w: w, h: h, sw: sw, sh: sh, pad: pad, tile: tile, gap: gap,
@@ -2228,20 +2231,29 @@
       if (owned) chbIcon(g, 'checkCircle', bx, by, bs, C_EMER)
       else chbIcon(g, 'lock', bx + 1, by + 1, bs - 2, C_DIM)
     }
-    // 푸터 — (1줄) 가격·보유 수 (2줄) [전송] [구매]  ※ 좁은 패널에서 겹치지 않게 두 줄로 나눈다
+    // 푸터 — (1줄) 가격·보유 수 (2줄) [전송] [구매 300,000원]  ※ 좁은 패널에서 넘치지 않게 폭을 재어 줄인다
     var fy = G.fy
     fillRect(g, G.gx0, fy, G.gridW, G.footH, (0x14FFFFFF | 0))
     ringRect(g, G.gx0, fy, G.gridW, G.footH, (0x3AFFFFFF | 0), 1)
     var infoY = G.infoY
+    var ownedNow = packOwned(G.pack.id)
+    // 오른쪽: 보유 수 (오른쪽 정렬)
+    var ownTxt = '보유 ' + (ownedNow ? G.pack.icons.length : 0) + ' / ' + G.pack.icons.length
+    var ownX = G.gx0 + G.gridW - 4 - (12 + tw(font, ownTxt, false))
+    chbIcon(g, 'sealCheck', ownX, infoY + 1, 10, ownedNow ? C_EMER : C_DIM)
+    drawTxt(g, font, ownTxt, ownX + 12, infoY + 2, ownedNow ? C_EMER_L : C_DIM, false, false)
+    // 왼쪽: 코인 + 라벨 + 가격 — 보유 수와 안 겹치는 폭 안에서
     chbIcon(g, 'coins', G.gx0 + 4, infoY + 1, 10, C_GOLD)
-    var footLabel = G.pack.price > 0 ? '팩 전체 구매' : '콘 팩'
-    drawTxt(g, font, footLabel, G.gx0 + 17, infoY + 2, C_DIM, false, false)
-    var px = G.gx0 + 17 + tw(font, footLabel, false) + 4
     var priceTxt = G.pack.price > 0 ? formatWon(G.pack.price) : '무료'
+    var footLabel = G.pack.price > 0 ? '팩 전체 구매' : '콘 팩'
+    var leftMax = ownX - 5 - (G.gx0 + 17)
+    if (tw(font, footLabel, false) + 4 + tw(font, priceTxt, true) > leftMax) footLabel = G.pack.price > 0 ? '팩 구매' : ''
+    var px = G.gx0 + 17
+    if (footLabel) {
+      drawTxt(g, font, footLabel, px, infoY + 2, C_DIM, false, false)
+      px += tw(font, footLabel, false) + 4
+    }
     drawTxt(g, font, priceTxt, px, infoY + 2, C_GOLD, true, false)
-    px += tw(font, priceTxt, false) + 5
-    chbIcon(g, 'sealCheck', px, infoY + 1, 10, C_EMER)
-    drawTxt(g, font, '보유 ' + (packOwned(G.pack.id) ? G.pack.icons.length : 0) + ' / ' + G.pack.icons.length, px + 12, infoY + 2, C_EMER_L, false, false)
     // [전송]
     var sb = G.sendBtn
     var sOn = conSendEnabled()
@@ -2250,7 +2262,7 @@
     ringRect(g, sb.x, sb.y, sb.w, sb.h, sOn ? C_EMER : (0x44FFFFFF | 0), 1)
     chbIcon(g, 'send', sb.x + 5, sb.y + 4, 10, sOn ? C_EMER_L : C_DIM2)
     drawTxt(g, font, '전송', sb.x + 18, sb.y + 5, sOn ? C_EMER_L : C_DIM2, false, false)
-    // [구매]
+    // [구매 300,000원] — 보유 중이면 같은 폭 안에 [✓ 보유]
     var bb = G.buyBtn
     var bOn = conBuyEnabled()
     var bHov = bOn && hit(mx, my, bb)
@@ -2258,12 +2270,14 @@
       fillRect(g, bb.x, bb.y, bb.w, bb.h, bHov ? C_EMER : C_EMER_D)
       ringRect(g, bb.x, bb.y, bb.w, bb.h, (0x99C8FFE6 | 0), 1)
       chbIcon(g, 'bag', bb.x + 4, bb.y + 4, 10, (0xFF08241A | 0))
-      drawTxt(g, font, '구매', bb.x + 17, bb.y + 5, (0xFF08241A | 0), false, false)
+      drawTxt(g, font, G.pack.price > 0 ? ('구매 ' + formatWon(G.pack.price)) : '구매', bb.x + 17, bb.y + 5, (0xFF08241A | 0), false, false)
     } else {
       fillRect(g, bb.x, bb.y, bb.w, bb.h, (0x1A3DDC97 | 0))
       ringRect(g, bb.x, bb.y, bb.w, bb.h, (0x553DDC97 | 0), 1)
-      chbIcon(g, 'checkCircle', bb.x + 8, bb.y + 4, 10, C_EMER)
-      drawTxt(g, font, '보유', bb.x + 21, bb.y + 5, C_EMER_L, false, false)
+      var ownBtnX = bb.x + Math.floor((bb.w - 31) / 2)
+      if (ownBtnX < bb.x + 4) ownBtnX = bb.x + 4
+      chbIcon(g, 'checkCircle', ownBtnX, bb.y + 4, 10, C_EMER)
+      drawTxt(g, font, '보유', ownBtnX + 13, bb.y + 5, C_EMER_L, false, false)
     }
     // 안내문 / 결과 알림 — 평소에는 지금 탭의 전송 채널(파티 · 귓속말)을 함께 보여 준다
     var noticeOn = !!(conPop.notice && nowMs() < conPop.noticeUntil)
@@ -2329,6 +2343,10 @@
         var chTag = ch === 'party' ? '[파티] ' : (ch === 'whisper' ? '[귓속말] ' : '')
         conNotice('전송: ' + chTag + (CS.packById(packId) ? CS.packById(packId).name : packId) + ' #' + (idx + 1), 1800)
         closeConPop()
+      } else if (!packOwned(conPop.pack)) {
+        // 미보유 — 전송 대신 구매 유도
+        var pkU = CS.packById(conPop.pack)
+        if (pkU) conNotice(pkU.price > 0 ? ('구매 후 전송할 수 있어요 · ' + formatWon(pkU.price)) : '아직 보유하지 않은 콘입니다', 2400)
       }
       return true
     }
@@ -2348,7 +2366,13 @@
     for (var i = 0; i < per; i++) {
       var r = conTileRect(G, i)
       if (!CS.packIcon(G.pack.id, r.idx)) continue
-      if (hit(mx, my, r)) { conPop.sel = r.idx; return true }
+      if (hit(mx, my, r)) {
+        conPop.sel = r.idx
+        // 미보유 팩 — 미리보기는 그대로 재생되고, 선택하면 전송 대신 구매를 안내한다
+        var pkT = CS.packById(conPop.pack)
+        if (pkT && !packOwned(pkT.id)) conNotice(pkT.price > 0 ? ('구매 후 전송할 수 있어요 · ' + formatWon(pkT.price)) : '아직 보유하지 않은 콘입니다', 2400)
+        return true
+      }
     }
     return true
   }

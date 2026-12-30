@@ -41,15 +41,18 @@ global.ChatShared = (function () {
   //   free: true 인 팩은 con_owned 없이도 항상 보유(서버 conHas·conOwnedCsv 가 함께 처리)
   //
   //   2026-12-30 형락님 지시: 예전 정적 콘 3팩(달빛 냥냥콘·기본 반응콘·판타지 모험콘)은 모두 삭제하고
-  //   형락님이 보내 준 움직이는 우사기 GIF 4종으로 만든 「우사기콘」 한 팩(무료 0원 · 4종)만 남긴다.
+  //   형락님이 보내 준 움직이는 우사기 GIF 4종으로 만든 「우사기콘」 한 팩(4종)만 남긴다.
+  //   같은 날 형락님 지시 "좋다 30만원에 판매 ㄱㄱ" → 무료(0원 · free:true)에서 유료 판매(300,000원 · free:false)로 전환.
+  //   free:false 라 미구매 유저는 con_owned 에 usagi_con 이 없으면 보유 목록에 안 들어가고,
+  //   chat:con 발행이 서버에서 차단되며, chat:con_buy 로 RaksWallet 300,000원 차감에 성공해야만 con_owned 에 들어간다.
   //   사라진 옛 콘 토큰(pack id 가 여기 없음)은 parseConTokens 가 깨진 글자 대신 '[콘]' 으로 안전 폴백한다.
   var PACKS = [
     {
       id: 'usagi_con',
       name: '우사기콘',
       tag: '움직이는 토끼',
-      price: 0,
-      free: true,
+      price: 300000,
+      free: false,
       cols: 4,
       rows: 1,
       icons: [
