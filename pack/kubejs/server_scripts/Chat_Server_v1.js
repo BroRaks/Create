@@ -19,8 +19,10 @@
 //   C→S  chat:title_defs { }               관리자 칭호 정의(고정 색·등급) 요청
 //   S→C  chat:title_grades{ map }          { 칭호: "등급|고정색" } JSON 문자열
 //   C→S  chat:con_sync   { }               보유 콘 팩 요청
-//   S→C  chat:con_owned_res{ owned }       보유 콘 팩 id 목록 ("a,b")
-//   C→S  chat:con        { pack, idx }     보유한 콘 보내기 (서버가 보유 검증 후 기록·발행)
+//   S→C  chat:con_owned_res{ owned }       보유 콘 팩 id 목록 ("a,b" · 무료 팩 포함)
+//   C→S  chat:con        { pack, idx, tab?, target? }
+//                                          보유한 콘 보내기 (서버가 보유 검증 후 기록·발행)
+//                                          tab: 'all'(기본·전체 발행) · 'party'(파티원에게만) · 'whisper'(target·마지막 귓속말 상대+본인에게만)
 //   C→S  chat:con_buy    { pack }          콘 팩 전체 구매 (RaksWallet 차감)
 //
 // 규칙
@@ -353,7 +355,17 @@
     } catch (e) {}
     return out
   }
-  function conOwnedCsv(p) { return conOwnedList(p).join(',') }
+  function conOwnedCsv(p) {
+    var list = conOwnedList(p)
+    // 무료 팩은 con_owned 없이도 항상 보유 — 클라 목록에도 함께 내려준다
+    if (CS && CS.PACKS) {
+      for (var i = 0; i < CS.PACKS.length; i++) {
+        var pk = CS.PACKS[i]
+        if (pk && pk.free && list.indexOf(pk.id) < 0) list.push(pk.id)
+      }
+    }
+    return list.join(',')
+  }
   function conHas(p, pack) {
     var pk = CS ? CS.packById(pack) : null
     if (!pk) return false
@@ -577,6 +589,24 @@
     return line
   }
 
+  // 실제 귓속말 전달 — 받는 사람 + (본인이 아니면) 보낸 사람에게, 마지막 상대 기억·알림 패킷
+  function deliverWhisper(from, to, text) {
+    var keyW = String(uuidOf(from))
+    var self = String(uuidOf(to)) === keyW
+    try {
+      to.tell(whisperLine(from, to, text, false))
+      if (!self) from.tell(whisperLine(from, to, text, true))
+    } catch (e) {
+      console.error(TAG + '귓속말 전송 실패: ' + e)
+      return false
+    }
+    lastWhisperPeer[keyW] = usernameOf(to)
+    lastWhisperPeer[String(uuidOf(to))] = usernameOf(from)
+    try { from.sendData('chat:whisper_peer', { name: usernameOf(to), nick: displayNick(to) }) } catch (e1) {}
+    try { to.sendData('chat:whisper_peer', { name: usernameOf(from), nick: displayNick(from) }) } catch (e2) {}
+    return true
+  }
+
   // 귓속말 전송 — targetName 이 비면 마지막 상대에게. 처리했으면 true (바닐라 명령 가로채기 판단용)
   function sendWhisper(from, targetName, rawText) {
     var text = String(rawText || '').replace(/[\r\n\t]/g, ' ')
@@ -601,18 +631,7 @@
       whisperNotice(from, wanted + ' 님은 지금 접속해 있지 않습니다.', 'gray')
       return true
     }
-    var self = String(uuidOf(to)) === keyW
-    try {
-      to.tell(whisperLine(from, to, text, false))
-      if (!self) from.tell(whisperLine(from, to, text, true))
-    } catch (e) {
-      console.error(TAG + '귓속말 전송 실패: ' + e)
-      return false
-    }
-    lastWhisperPeer[keyW] = usernameOf(to)
-    lastWhisperPeer[String(uuidOf(to))] = usernameOf(from)
-    try { from.sendData('chat:whisper_peer', { name: usernameOf(to), nick: displayNick(to) }) } catch (e1) {}
-    try { to.sendData('chat:whisper_peer', { name: usernameOf(from), nick: displayNick(from) }) } catch (e2) {}
+    deliverWhisper(from, to, text)
     return true
   }
 
@@ -711,7 +730,35 @@
   // ───────────────────────── 콘 보내기 (chat:con) ─────────────────────────
   //   서버가 보유 여부를 확인한 뒤에만 본문 토큰(uE100 pack:idx uE101)이 박힌 채팅 줄을 발행한다.
   //   클라 팝업 표시는 표시용 — 권한은 여기 persistentData(con_owned)만 믿는다.
+  //   tab: 'party' → 파티원에게만(chatLine [파티] · MARK_PARTY) · 'whisper' → target(없으면 마지막 귓속말 상대)+본인에게만
+  //        그 밖(없음·'all') → 전체 발행. 모르는 tab 값은 전체로 본다(권한 상승 없음).
   var lastConMsg = {}
+
+  function conChannelOf(data) {
+    var t = ''
+    try { t = String(nbtStr(data, 'tab', 'all')).replace(/^\s+|\s+$/g, '').toLowerCase() } catch (e) { t = 'all' }
+    if (t.length > 12) t = t.substring(0, 12)
+    if (t === 'party') return 'party'
+    if (t === 'whisper') return 'whisper'
+    return 'all'
+  }
+
+  // 귓속말 콘 — 상대 검증(오프라인·대상 없음 안내) 후 보낸 사람·받는 사람에게만 토큰 줄
+  function sendConWhisper(p, token, targetRaw) {
+    var keyW = String(uuidOf(p))
+    var wanted = stripCodes(String(targetRaw || '').trim()).substring(0, 32)
+    if (!wanted) wanted = String(lastWhisperPeer[keyW] || '')
+    if (!wanted) {
+      whisperNotice(p, '귓속말 상대가 없습니다. 먼저 /w 이름 내용 으로 보내세요.', 'gray')
+      return
+    }
+    var to = findOnline(p.server, wanted)
+    if (!to) {
+      whisperNotice(p, wanted + ' 님은 지금 접속해 있지 않습니다.', 'gray')
+      return
+    }
+    deliverWhisper(p, to, token)
+  }
 
   NetworkEvents.dataReceived('chat:con', event => safe('con', () => {
     var p = event.player
@@ -731,7 +778,17 @@
       p.tell(Text.gray('[채팅] 아직 보유하지 않은 콘입니다. 콘 팝업에서 먼저 구매해 주세요.'))
       return
     }
+    var ch = conChannelOf(event.data)
     var token = CS.conToken(pk.id, idx)
+    if (ch === 'party') {
+      // 파티 검증(미가입 안내)·0.35초 스로틀·파티원 발행은 partyChat 이 그대로 맡는다
+      partyChat(p, token)
+      return
+    }
+    if (ch === 'whisper') {
+      sendConWhisper(p, token, nbtStr(event.data, 'target', ''))
+      return
+    }
     var line = chatLine(p, '', '', token, 'chat:player')
     try { p.server.tell(line) } catch (e) {
       console.error(TAG + '콘 발행 실패: ' + e)

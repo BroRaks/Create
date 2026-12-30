@@ -13,10 +13,10 @@
 |---|---|
 | `startup_scripts/Chat_Shared_v1.js` | **신규** — `global.ChatShared`: 등급표 5종(common·rare·legendary·mythic·event) · 콘 팩 `PACKS` · 콘 토큰 · 기본 설정값 · 아이콘 셀 번호 · 패킷 이름. 게임 **재시작** 필요 |
 | `client_scripts/Chat_Client_v1.js` | **재작성** — 자체 줄 모델 렌더러(바닐라 ChatComponent 미사용) · CH-B 열림 · 슬라이더/핸들 · 우클릭 메뉴(기존 유지) · 콘 팝업 · 닫힘 오버레이 · `HudEdit.register('chat_overlay')` |
-| `server_scripts/Chat_Server_v1.js` | **확장** — `chat:title_defs→chat:title_grades`, `chat:con_sync→chat:con_owned_res`, `chat:con`(보유 검증 후 토큰 발행), `chat:con_buy`(RaksWallet 차감) · `chat:who_res` 에 `grade` 추가 · 칭호 색은 관리자 정의 고정 색만 |
+| `server_scripts/Chat_Server_v1.js` | **확장** — `chat:title_defs→chat:title_grades`, `chat:con_sync→chat:con_owned_res`, `chat:con`(보유 검증 후 토큰 발행 · `tab` = 전체/파티/귓속말), `chat:con_buy`(RaksWallet 차감) · `chat:who_res` 에 `grade` 추가 · 칭호 색은 관리자 정의 고정 색만 |
 | `server_scripts/Profile_Server_v18.js` | `profile_titles` **선택적 8번째 칸 `grade`**(없으면 common 폴백) · `profile:add_title/edit_title` 선택 grade · 수정 시 grade 없으면 기존 등급 유지 |
 | `assets/.../gui/chat_chb/{scrim,panel,icons}.png` | 좌하단 소프트 스크림 256×256 · 콘 팝업 9-slice 48×48 · 아이콘 아틀라스 48×48×19칸 (Phosphor MIT, `CREDITS.txt`) |
-| `assets/.../gui/chat_con/<pack>/*.png` | 콘 48×48 또는 48×48×N 세로 스프라이트시트. 샘플 팩 `달빛 냥냥콘` 15종 (Noto Color Emoji OFL, `CREDITS.txt`) |
+| `assets/.../gui/chat_con/<pack>/*.png` | 콘 48×48 또는 48×48×N 세로 스프라이트시트. **팩 3종 45종**: `달빛 냥냥콘` 230,000원 · `기본 반응콘` 무료 · `판타지 모험콘` 120,000원 (모두 Noto Color Emoji OFL, `CREDITS.txt`) |
 | `assets/.../gui/chat_v1/*` · `chat_slate/*` | 우클릭 메뉴·프로필 카드 전용(기존 그대로) |
 
 모든 새 PNG 는 8-bit RGBA · 크기 1:1 · 완전 검정(RGB 0,0,0 · A=255) 0픽셀 (`chat_chb_work/verify_png.py`).
@@ -42,10 +42,23 @@
 
 ### 콘(이모티콘)
 - 토큰: `\uE100<pack>:<idx>\uE101` (사설 영역 — 서버 `stripCodes` 가 지우지 않음). `ChatShared.parseConTokens()` 로 본문을 글자/콘 조각으로 분리, 48px 인라인.
+- 팩 3종 (각 15종 · 5×3 한 페이지, 2026-12-30 추가 2종):
+
+  | 차례 | id | 이름 | 태그 | 가격 |
+  |---|---|---|---|---|
+  | 1 / 3 | `dalbit_nyang` | 달빛 냥냥콘 | 냥냥 테마 | 230,000원 |
+  | 2 / 3 | `basic_reaction` | 기본 반응콘 | 무료 입문 | **무료** (`free: true` — 구매 없이 항상 보유) |
+  | 3 / 3 | `fantasy_adventure` | 판타지 모험콘 | 모험 테마 | 120,000원 |
+
+  가격 기준 = Shop v29 경제(10분 수익 4~9만 원) · 리소스는 Noto Color Emoji(OFL 1.1) 글리프 + 직접 그린 타일/배지/프레임. `chat_con/CREDITS.txt`.
 - 팩 추가: `Chat_Shared_v1.js` `PACKS` 1줄 + `chat_con/<id>/` 에 48×48(정적) 또는 48×48×N(세로 시트 · `frames`/`fps` · `v = frame*48`).
-- 웃는 얼굴 버튼 → `panel.png` 9-slice 팝업: `< 팩 이름 · 태그 · 1 / N >`, 5×3 그리드 44px 타일(선택 링 · 보유 ✓ · 미보유 잠금), 가격·보유 수 + `[전송]`/`[구매]`.
-- `[구매]` → `chat:con_buy {pack}` → 서버 `global['RaksWallet'].deduct(server, uuid, price)` 성공 시에만 `player.persistentData.con_owned` 추가 후 `chat:con_owned_res`.
-- `[전송]` → `chat:con {pack, idx}` → 서버가 보유 검증(0.35초 스로틀) 후 `[칭호] 닉 : <토큰>` 줄을 전체 발행. 클라 팝업 표시는 표시용 — 권한은 서버 persistentData 만 신뢰.
+- 웃는 얼굴 버튼 → `panel.png` 9-slice 팝업: 헤더 `‹ 팩 이름 [태그] … 1 / 3 ›` — 좌우 화살표(또는 휠)로 **팩×페이지를 한 줄로 이어 넘김**(팩 3종 × 1페이지 = 1/3 → 2/3 → 3/3, 경계에서는 화살표 흐림, 팩을 넘기면 선택 해제 · `prefs.pack` 기억). 5×3 그리드 44px 타일(선택 링 · 보유 ✓ · 미보유 잠금), 가격·보유 수 + `[전송]`/`[구매]`.
+- `[구매]` → `chat:con_buy {pack}` → 서버 `global['RaksWallet'].deduct(server, uuid, price)` 성공 시에만 `player.persistentData.con_owned` 추가 후 `chat:con_owned_res`(무료 팩 id 는 항상 포함).
+- `[전송]` → `chat:con { pack, idx, tab, target? }` — **지금 보고 있는 탭이 전송 채널**(팝업 아래 안내줄에 `파티에게 전송` · `귓속말 → 닉` 표시):
+  - `tab: 'all'` (전체·일반·시스템 탭) → 서버가 보유 검증(0.35초 스로틀) 후 `[칭호] 닉 : <토큰>` 줄을 전체 발행.
+  - `tab: 'party'` (파티 탭) → 파티원에게만 `[파티] [칭호] 닉 : <토큰>` 줄(`chat:party` 표식). 파티 미가입·FTB 없음은 기존 `[파티]` 안내.
+  - `tab: 'whisper'` (귓속말 탭) → `target`(마지막 귓속말 상대 아이디, 없으면 서버가 기억한 마지막 상대)에게만 `[귓속말]` 줄 — **상대와 본인에게만**, `chat:whisper` 표식. 대상 오프라인·상대 없음 안내. 클라도 귓속말 상대가 없으면 `[전송]` 비활성.
+  - 공통 검증: 없는 팩/번호는 무시, 미보유 팩은 `[채팅] 아직 보유하지 않은 콘입니다…` 안내만, 모르는 `tab` 값은 전체(`all`)로 취급(권한 상승 없음), `party`+`target` 위조해도 파티 밖으로 안 감. 클라 팝업 표시는 표시용 — 권한은 서버 persistentData 만 신뢰.
 
 ### 닫힘(오버레이)
 - `RenderGuiEvent$Post` 에서 채팅 화면이 닫혀 있고 `hideGui` 가 아닐 때 그린다. **배경 0** · 얼굴 18px | `[등급 아이콘][칭호] 닉` 1줄 / 본문 2줄째(콘 48px, 이름 칸 24px 들여쓰기) · 시스템은 종 + 연회색 `#BEC6D4`.
@@ -62,8 +75,8 @@
 | C→S | `chat:title_defs` | `{}` |
 | S→C | `chat:title_grades` | `{ map: "{\"칭호\":\"등급\|고정색\"}" }` |
 | C→S | `chat:con_sync` | `{}` |
-| S→C | `chat:con_owned_res` | `{ owned: "dalbit_nyang,…" }` |
-| C→S | `chat:con` | `{ pack, idx }` |
+| S→C | `chat:con_owned_res` | `{ owned: "dalbit_nyang,basic_reaction,…" }` (무료 팩 포함) |
+| C→S | `chat:con` | `{ pack, idx, tab?, target? }` — `tab`: `'all'`·`'party'`·`'whisper'` · `target` 은 whisper 때 마지막 귓속말 상대 아이디 |
 | C→S | `chat:con_buy` | `{ pack }` |
 | S→C | `chat:who_res` | 기존 + `grade` (titleColor 는 관리자 고정 색) |
 
@@ -71,8 +84,9 @@
 
 ### QA
 - `python3 audit_qa/run_all.py` (9/9 ALL PASS · `KJ_PACK` 대상)
-- `python3 test_chat_chb/run.py` — QuickJS 시뮬레이션: main 172 · restore 14 · server 41 검사 + PNG 18개 검사
+- `python3 test_chat_chb/run.py` — QuickJS 시뮬레이션: main 250 · restore 14 · server 90 검사 + PNG 48개 검사(팩 3종 45 + chat_chb 3)
 - `python3 test_chat_chb/build_preview.py` → `/workspace/downloads/chat_chb_applied_preview.png` (실제 draw op 재합성)
+- `python3 chat_con_pack_work/build_packs_preview.py` → `/workspace/downloads/chat_con_packs_preview.png` (팩 3종 헤더 1/3·2/3·3/3 + 파티/귓속말 탭 콘 전송 화면)
 
 ---
 

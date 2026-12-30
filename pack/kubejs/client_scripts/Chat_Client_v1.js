@@ -2029,7 +2029,60 @@
   var conPop = { open: false, pack: '', page: 0, sel: -1, pending: '', pendingAt: 0, notice: '', noticeUntil: 0 }
   var CON_OPEN_LAST = null
 
-  function packOwned(packId) { return !!ownedPacks[String(packId || '')] }
+  function packOwned(packId) {
+    var pk = CS.packById(packId)
+    if (pk && pk.free) return true    // 무료 팩은 con_owned 없이 항상 보유
+    return !!ownedPacks[String(packId || '')]
+  }
+
+  // 팩 × 페이지를 한 줄로 이어 넘긴다 — 헤더의 [<] 1 / N [>] · 팩이 3종이면 1/3 → 2/3 → 3/3
+  function conTotalPages() {
+    var n = 0
+    for (var i = 0; i < CS.PACKS.length; i++) n += CS.packPages(CS.PACKS[i].id)
+    return n < 1 ? 1 : n
+  }
+  function conFlatIndex(packId, page) {
+    var n = 0
+    for (var i = 0; i < CS.PACKS.length; i++) {
+      var p = CS.PACKS[i]
+      var pages = CS.packPages(p.id)
+      if (p.id === packId) return n + clamp(Math.floor(page), 0, pages - 1)
+      n += pages
+    }
+    return 0
+  }
+  function conGoFlat(flat) {
+    var f = Math.floor(Number(flat) || 0)
+    var n = 0
+    for (var i = 0; i < CS.PACKS.length; i++) {
+      var p = CS.PACKS[i]
+      var pages = CS.packPages(p.id)
+      if (f >= n && f < n + pages) {
+        conPop.pack = p.id
+        conPop.page = f - n
+        conPop.sel = -1
+        prefs.pack = p.id
+        return true
+      }
+      n += pages
+    }
+    return false
+  }
+  // 지금 탭에서 콘을 보낼 채널 — 파티 탭 = 파티원에게만 · 귓속말 탭 = 귓속말 상대와 본인에게만
+  function conChannel() {
+    if (tab === TAB_PARTY) return 'party'
+    if (tab === TAB_WHISPER) return 'whisper'
+    return 'all'
+  }
+  function conChannelHint() {
+    var ch = conChannel()
+    if (ch === 'party') return '파티에게 전송'
+    if (ch === 'whisper') {
+      if (!lastWhisper.name) return '귓속말 상대 없음 — 우클릭 → 귓속말'
+      return '귓속말 → ' + String(lastWhisper.nick || lastWhisper.name)
+    }
+    return ''
+  }
 
   function openConPop() {
     var pk = prefs.pack && CS.packById(prefs.pack) ? prefs.pack : CS.PACKS[0].id
@@ -2067,6 +2120,8 @@
     var pack = CS.packById(conPop.pack) || CS.PACKS[0]
     var pages = CS.packPages(pack.id)
     var page = clamp(Math.floor(conPop.page), 0, pages - 1)
+    var flat = conFlatIndex(pack.id, page)
+    var total = conTotalPages()
     var gx0 = x + pad
     var gy0 = y + headH
     var fy = gy0 + gridH + 6
@@ -2080,7 +2135,8 @@
       prev: { x: x + pad, y: y + 7, w: 16, h: 12 },
       next: { x: x + w - pad - 16, y: y + 7, w: 16, h: 12 },
       sendBtn: sendBtn, buyBtn: buyBtn,
-      hintY: fy + footH + 5, pack: pack, pages: pages, page: page
+      hintY: fy + footH + 5, pack: pack, pages: pages, page: page,
+      flat: flat, total: total, canPrev: flat > 0, canNext: flat < total - 1
     }
   }
   function conTileRect(G, i) {
@@ -2091,7 +2147,10 @@
   }
   function conSendEnabled() {
     var pk = conPop.pack
-    return packOwned(pk) && conPop.sel >= 0 && CS.packIcon(pk, conPop.sel) !== null
+    if (!packOwned(pk) || conPop.sel < 0 || CS.packIcon(pk, conPop.sel) === null) return false
+    // 귓속말 탭에 상대가 없으면 보낼 수 없다 (서버도 다시 검증)
+    if (conChannel() === 'whisper' && !lastWhisper.name) return false
+    return true
   }
   function conBuyEnabled() {
     var p = CS.packById(conPop.pack)
@@ -2112,9 +2171,9 @@
       fillRect(g, G.x, G.y, G.w, G.h, (0xF20A0E16 | 0))
       ringRect(g, G.x, G.y, G.w, G.h, (0x3AFFFFFF | 0), 1)
     }
-    if (G.page > 0) chbIcon(g, 'caretLeft', G.prev.x + 3, G.prev.y + 1, 10, C_TEXT)
+    if (G.canPrev) chbIcon(g, 'caretLeft', G.prev.x + 3, G.prev.y + 1, 10, C_TEXT)
     else chbIcon(g, 'caretLeft', G.prev.x + 3, G.prev.y + 1, 10, C_DIM2)
-    if (G.page < G.pages - 1) chbIcon(g, 'caretRight', G.next.x + 3, G.next.y + 1, 10, C_TEXT)
+    if (G.canNext) chbIcon(g, 'caretRight', G.next.x + 3, G.next.y + 1, 10, C_TEXT)
     else chbIcon(g, 'caretRight', G.next.x + 3, G.next.y + 1, 10, C_DIM2)
     // 헤더 — 팩 이름 + 태그 + 페이지
     var nameX = G.x + G.pad + 20
@@ -2125,7 +2184,7 @@
     fillRect(g, tagX, G.y + 7, tagW, 11, (0x223DDC97 | 0))
     ringRect(g, tagX, G.y + 7, tagW, 11, (0x703DDC97 | 0), 1)
     drawTxt(g, font, G.pack.tag, tagX + 4, G.y + 8, C_EMER_L, false, false)
-    var pgTxt = String(G.page + 1) + ' / ' + String(G.pages)
+    var pgTxt = String(G.flat + 1) + ' / ' + String(G.total)
     drawTxtR(g, font, pgTxt, G.next.x - 4, G.y + 9, C_DIM, true, false)
     // 그리드
     var per = (CS.POPUP_COLS || 5) * (CS.POPUP_ROWS || 3)
@@ -2184,9 +2243,26 @@
       chbIcon(g, 'checkCircle', bb.x + 8, bb.y + 4, 10, C_EMER)
       drawTxt(g, font, '보유', bb.x + 21, bb.y + 5, C_EMER_L, false, false)
     }
-    // 안내문 / 결과 알림
-    var hint = conPop.notice && nowMs() < conPop.noticeUntil ? conPop.notice : '선택 후 [전송] · 미보유는 [구매]'
-    drawTxtC(g, font, fitText(font, hint, G.w - 16, false), G.x + G.w / 2, G.hintY, conPop.notice && nowMs() < conPop.noticeUntil ? C_ACCENT : C_DIM2, false, false)
+    // 안내문 / 결과 알림 — 평소에는 지금 탭의 전송 채널(파티 · 귓속말)을 함께 보여 준다
+    var noticeOn = !!(conPop.notice && nowMs() < conPop.noticeUntil)
+    if (noticeOn) {
+      drawTxtC(g, font, fitText(font, conPop.notice, G.w - 16, false), G.x + G.w / 2, G.hintY, C_ACCENT, false, false)
+    } else {
+      var chHint = conChannelHint()
+      if (chHint) {
+        var noPeer = conChannel() === 'whisper' && !lastWhisper.name
+        var tailTxt = noPeer ? '' : (packOwned(conPop.pack) ? ' · 선택 후 [전송]' : ' · 미보유는 [구매]')
+        var full = fitText(font, chHint + tailTxt, G.w - 16, false)
+        var cut = full.indexOf(' · ')
+        var head = cut > 0 ? full.substring(0, cut) : full
+        var rest = cut > 0 ? full.substring(cut) : ''
+        var x0 = Math.round(G.x + G.w / 2 - tw(font, full, false) / 2)
+        drawTxt(g, font, head, x0, G.hintY, noPeer ? C_GOLD : C_ACCENT, false, false)
+        if (rest) drawTxt(g, font, rest, x0 + tw(font, head, false), G.hintY, C_DIM2, false, false)
+      } else {
+        drawTxtC(g, font, fitText(font, '선택 후 [전송] · 미보유는 [구매]', G.w - 16, false), G.x + G.w / 2, G.hintY, C_DIM2, false, false)
+      }
+    }
   }
   function formatWon(amount) {
     try {
@@ -2212,20 +2288,24 @@
     if (!hit(mx, my, { x: G.x, y: G.y, w: G.w, h: G.h })) { closeConPop(); return true }
     if (b !== 0) return true
     if (hit(mx, my, G.prev)) {
-      if (G.page > 0) conPop.page = G.page - 1
+      if (G.canPrev) conGoFlat(G.flat - 1)
       try { mc.player && mc.player.playSound ? 0 : 0 } catch (e0) {}
       return true
     }
     if (hit(mx, my, G.next)) {
-      if (G.page < G.pages - 1) conPop.page = G.page + 1
+      if (G.canNext) conGoFlat(G.flat + 1)
       return true
     }
     if (hit(mx, my, G.sendBtn)) {
       if (conSendEnabled()) {
         var packId = conPop.pack
         var idx = conPop.sel
-        try { mc.player.sendData(CS.CH.CON, { pack: packId, idx: idx }) } catch (e1) { logOnce('chat:con 전송', e1) }
-        conNotice('전송: ' + (CS.packById(packId) ? CS.packById(packId).name : packId) + ' #' + (idx + 1), 1800)
+        var ch = conChannel()
+        var payload = { pack: packId, idx: idx, tab: ch }
+        if (ch === 'whisper') payload.target = String(lastWhisper.name)
+        try { mc.player.sendData(CS.CH.CON, payload) } catch (e1) { logOnce('chat:con 전송', e1) }
+        var chTag = ch === 'party' ? '[파티] ' : (ch === 'whisper' ? '[귓속말] ' : '')
+        conNotice('전송: ' + chTag + (CS.packById(packId) ? CS.packById(packId).name : packId) + ' #' + (idx + 1), 1800)
         closeConPop()
       }
       return true
@@ -3034,8 +3114,8 @@
     var delta = evScrollY(event)
     if (conPop.open) {
       var G = conGeom(s, mc.font)
-      if (delta > 0 && G.page > 0) conPop.page = G.page - 1
-      else if (delta < 0 && G.page < G.pages - 1) conPop.page = G.page + 1
+      if (delta > 0 && G.canPrev) conGoFlat(G.flat - 1)
+      else if (delta < 0 && G.canNext) conGoFlat(G.flat + 1)
       try { event.setCanceled(true) } catch (e0) {}
       return
     }
@@ -3130,6 +3210,10 @@
     CLI.conPop = function () { return conPop }
     CLI.conGeom = conGeom
     CLI.conTileRect = conTileRect
+    CLI.conChannel = conChannel
+    CLI.conTotalPages = conTotalPages
+    CLI.conFlatIndex = conFlatIndex
+    CLI.conGoFlat = conGoFlat
     CLI.inputGeom = inputGeom
     CLI.pop = function () { return pop }
     CLI.panelRect = panelRect

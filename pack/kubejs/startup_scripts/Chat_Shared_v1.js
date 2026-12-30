@@ -78,12 +78,34 @@ global.ChatShared = (function () {
     }
     return out
   }
+  //   가격 기준: Shop v29 경제(10분 수익 4~9만 원) — 기본 반응콘 무료 입문 · 판타지 모험콘 120,000원 · 달빛 냥냥콘 230,000원
+  //   free: true 인 팩은 con_owned 없이도 항상 보유(서버 conHas·conOwnedCsv 가 함께 처리)
   var PACKS = [
     {
       id: 'dalbit_nyang',
       name: '달빛 냥냥콘',
       tag: '냥냥 테마',
       price: 230000,
+      free: false,
+      cols: 5,
+      rows: 3,
+      icons: staticIcons(15)
+    },
+    {
+      id: 'basic_reaction',
+      name: '기본 반응콘',
+      tag: '무료 입문',
+      price: 0,
+      free: true,
+      cols: 5,
+      rows: 3,
+      icons: staticIcons(15)
+    },
+    {
+      id: 'fantasy_adventure',
+      name: '판타지 모험콘',
+      tag: '모험 테마',
+      price: 120000,
       free: false,
       cols: 5,
       rows: 3,
