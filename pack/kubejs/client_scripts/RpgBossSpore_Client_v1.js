@@ -28,6 +28,8 @@
   var VIGNETTE_DEPTH = 0.24
   var MAX_SHAKE_DEG = 1.6
   var MAX_BANNER_MS = 5000
+  // HUD 편집(2026-12-30) — 없으면 100% 기존 동작
+  var HudEditApi = (typeof global !== 'undefined' && global && global.HudEdit) ? global.HudEdit : null
 
   var mc = null
   try { mc = Java.loadClass('net.minecraft.client.Minecraft').getInstance() } catch (eMc) { mc = null }
@@ -469,15 +471,45 @@
     return drawn
   }
 
+  // ── HUD 편집(2026-12-30) — 보스 배너 · 상단 남은 시간 타이머 ────────────
+  function heEditing() {
+    return !!(HudEditApi && typeof HudEditApi.isEditing === 'function' && HudEditApi.isEditing())
+  }
+  // 반환 — -1: 숨김 · 1: pose 켜짐 · 0: pose 없음(기본 자리)
+  function hePoseBegin(g, id, sw, sh, box) {
+    if (!(HudEditApi && typeof HudEditApi.getOffset === 'function')) return 0
+    var off = null
+    try { off = HudEditApi.getOffset(id, sw, sh) } catch (eO) { off = null }
+    if (off && off.hidden) return -1
+    if (off && off.active && typeof HudEditApi.beginPose === 'function') {
+      return HudEditApi.beginPose(g, id, box.x, box.y, box.w, box.h) ? 1 : 0
+    }
+    return 0
+  }
+  function hePoseEnd(g, flag) {
+    if (flag === 1 && HudEditApi && typeof HudEditApi.endPose === 'function') { try { HudEditApi.endPose(g) } catch (eP) {} }
+  }
+  // HUD 편집 중 실사용 배너·타이머가 없을 때 보이는 데모 미리보기
+  function demoBannerInfo() {
+    return { title: '페이즈 2 · 광폭화', sub: '균사체가 폭주합니다', color: 0xFF3D8E, big: true, low: true, alpha: 1, t: 0.5 }
+  }
+  function demoClockInfo() {
+    return { left: 480, limit: 480, text: '08:00', urgent: false, frac: 1, diff: 'normal' }
+  }
+
   function drawBanner(g, now) {
     if (!g) return 0
+    var ed = heEditing()
     if (mc) {
       try { if (!mc.player) return 0 } catch (eP) { return 0 }
       try { if (mc.options && mc.options.hideGui) return 0 } catch (eH) {}
-      try { if (mc.screen != null) return 0 } catch (eS) {}
+      try { if (mc.screen != null && !ed) return 0 } catch (eS) {}
     }
     var info = bannerInfo(now)
-    if (!info || !(info.alpha > 0)) return 0
+    if (!info || !(info.alpha > 0)) {
+      if (!ed) return 0
+      info = demoBannerInfo()
+    }
     var size = screenSize(g)
     var sw = size.w, sh = size.h
     var font = null
@@ -505,41 +537,48 @@
     } else {
       by = Math.floor(sh * (info.big ? 0.24 : 0.16))
     }
-    var bg = scaleAlpha((0xB4100A1C | 0), info.alpha)
-    fillSafe(g, bx, by, bx + bw, by + bh, bg)
-    // 대표색 띠 (왼쪽 3px + 테두리 위아래 1px)
-    var accent = scaleAlpha(((0xFF000000 | (info.color & 0xFFFFFF)) | 0), info.alpha)
-    fillSafe(g, bx, by, bx + 3, by + bh, accent)
-    fillSafe(g, bx, by, bx + bw, by + 1, accent)
-    fillSafe(g, bx, by + bh - 1, bx + bw, by + bh, accent)
-    var titleCol = scaleAlpha(((0xFF000000 | (info.color & 0xFFFFFF)) | 0), info.alpha)
-    var whiteCol = scaleAlpha((0xFFF6F0FF | 0), info.alpha)
-    var subCol = scaleAlpha((0xFFE4D8FA | 0), info.alpha)
-    // 제목 (확대)
-    var titleY = by + (info.big ? 8 : 6)
-    var w0 = tw(font, info.title)
-    var pose = null
-    var pushed = false
+    // HUD 편집(2026-12-30) — 숨김·오프셋·배율. 기본값이면 pose 없음(0px 동일)
+    var hePose = hePoseBegin(g, 'boss_spore_banner', sw, sh, { x: bx, y: by, w: bw, h: bh })
+    if (hePose < 0) return 0
     try {
-      pose = g.pose()
-      pose.pushPose()
-      pushed = true
-      pose.translate(sw / 2, titleY, 0)
-      pose.scale(titleScale, titleScale, 1)
-      drawTxt(g, font, info.title, -w0 / 2, 0, titleCol)
-    } catch (ePose) {
-      if (pushed) { try { pose.popPose() } catch (eP2) {}; pushed = false }
-      drawTxt(g, font, info.title, Math.round((sw - w0) / 2), titleY, titleCol)
+      var bg = scaleAlpha((0xB4100A1C | 0), info.alpha)
+      fillSafe(g, bx, by, bx + bw, by + bh, bg)
+      // 대표색 띠 (왼쪽 3px + 테두리 위아래 1px)
+      var accent = scaleAlpha(((0xFF000000 | (info.color & 0xFFFFFF)) | 0), info.alpha)
+      fillSafe(g, bx, by, bx + 3, by + bh, accent)
+      fillSafe(g, bx, by, bx + bw, by + 1, accent)
+      fillSafe(g, bx, by + bh - 1, bx + bw, by + bh, accent)
+      var titleCol = scaleAlpha(((0xFF000000 | (info.color & 0xFFFFFF)) | 0), info.alpha)
+      var whiteCol = scaleAlpha((0xFFF6F0FF | 0), info.alpha)
+      var subCol = scaleAlpha((0xFFE4D8FA | 0), info.alpha)
+      // 제목 (확대)
+      var titleY = by + (info.big ? 8 : 6)
+      var w0 = tw(font, info.title)
+      var pose = null
+      var pushed = false
+      try {
+        pose = g.pose()
+        pose.pushPose()
+        pushed = true
+        pose.translate(sw / 2, titleY, 0)
+        pose.scale(titleScale, titleScale, 1)
+        drawTxt(g, font, info.title, -w0 / 2, 0, titleCol)
+      } catch (ePose) {
+        if (pushed) { try { pose.popPose() } catch (eP2) {}; pushed = false }
+        drawTxt(g, font, info.title, Math.round((sw - w0) / 2), titleY, titleCol)
+      } finally {
+        if (pushed) { try { pose.popPose() } catch (eP3) {} }
+      }
+      // 부제
+      if (info.sub) {
+        var subY = by + (info.big ? 33 : 21)
+        var w1 = tw(font, info.sub)
+        drawTxt(g, font, info.sub, Math.round((sw - w1) / 2), subY, subCol)
+      }
+      return 1
     } finally {
-      if (pushed) { try { pose.popPose() } catch (eP3) {} }
+      hePoseEnd(g, hePose)
     }
-    // 부제
-    if (info.sub) {
-      var subY = by + (info.big ? 33 : 21)
-      var w1 = tw(font, info.sub)
-      drawTxt(g, font, info.sub, Math.round((sw - w1) / 2), subY, subCol)
-    }
-    return 1
   }
 
   function onHud(event) {
@@ -559,14 +598,18 @@
   }
   function drawClock(g, now) {
     if (!g) return 0
-    if (!isBossDimClient()) return 0
+    var ed = heEditing()
+    if (!ed && !isBossDimClient()) return 0
     if (mc) {
       try { if (!mc.player) return 0 } catch (eP) { return 0 }
       try { if (mc.options && mc.options.hideGui) return 0 } catch (eH) {}
-      try { if (mc.screen != null) return 0 } catch (eS) {}
+      try { if (mc.screen != null && !ed) return 0 } catch (eS) {}
     }
     var ci = clockInfo(now)
-    if (!ci) return 0
+    if (!ci) {
+      if (!ed) return 0
+      ci = demoClockInfo()
+    }
     var size = screenSize(g)
     var sw = size.w
     var font = null
@@ -578,22 +621,29 @@
     var ph = 14
     var px = Math.floor((sw - pw) / 2)
     var py = 22
-    var pulse = ci.urgent ? (0.75 + 0.25 * Math.sin((now % 1000) / 1000 * Math.PI * 2)) : 1
-    var bgCol = ci.urgent ? (0xE61A0A12 | 0) : (0xB4100A1C | 0)
-    fillSafe(g, px, py, px + pw, py + ph, bgCol)
-    var accent = ci.urgent ? ((0xFF000000 | 0xFF4D5E) | 0) : ((0xFF000000 | 0xE8C77A) | 0)
-    fillSafe(g, px, py, px + pw, py + 1, accent)
-    fillSafe(g, px, py + ph - 1, px + pw, py + ph, accent)
-    var txtCol = ci.urgent ? ((0xFF000000 | Math.round(0xFF6B6B)) | 0) : ((0xFF000000 | 0xFFF2D8) | 0)
-    var tx = Math.round(px + (pw - w0) / 2)
-    if (ci.urgent) {
-      var rr = 0xFF
-      var gg = Math.round(0x6B * pulse)
-      var bb = Math.round(0x6B * pulse)
-      txtCol = ((0xFF000000 | (rr << 16) | (gg << 8) | bb) | 0)
+    // HUD 편집(2026-12-30) — 숨김·오프셋·배율. 기본값이면 pose 없음(0px 동일)
+    var hePose = hePoseBegin(g, 'boss_spore_clock', sw, size.h, { x: px, y: py, w: pw, h: ph })
+    if (hePose < 0) return 0
+    try {
+      var pulse = ci.urgent ? (0.75 + 0.25 * Math.sin((now % 1000) / 1000 * Math.PI * 2)) : 1
+      var bgCol = ci.urgent ? (0xE61A0A12 | 0) : (0xB4100A1C | 0)
+      fillSafe(g, px, py, px + pw, py + ph, bgCol)
+      var accent = ci.urgent ? ((0xFF000000 | 0xFF4D5E) | 0) : ((0xFF000000 | 0xE8C77A) | 0)
+      fillSafe(g, px, py, px + pw, py + 1, accent)
+      fillSafe(g, px, py + ph - 1, px + pw, py + ph, accent)
+      var txtCol = ci.urgent ? ((0xFF000000 | Math.round(0xFF6B6B)) | 0) : ((0xFF000000 | 0xFFF2D8) | 0)
+      var tx = Math.round(px + (pw - w0) / 2)
+      if (ci.urgent) {
+        var rr = 0xFF
+        var gg = Math.round(0x6B * pulse)
+        var bb = Math.round(0x6B * pulse)
+        txtCol = ((0xFF000000 | (rr << 16) | (gg << 8) | bb) | 0)
+      }
+      drawTxt(g, font, text, tx, py + 3, txtCol)
+      return 1
+    } finally {
+      hePoseEnd(g, hePose)
     }
-    drawTxt(g, font, text, tx, py + 3, txtCol)
-    return 1
   }
 
   // ── 독자 3D 포탈 등록 — 현재 차원에 맞는 포탈만 유지 ──────────────
@@ -680,6 +730,59 @@
       }
     }
   } catch (eBridge) {}
+
+  // HUD 편집 등록(2026-12-30) — 보스 배너(제목+부제 · 없으면 260×36 자리) · 상단 남은 시간 타이머
+  try {
+    if (HudEditApi && typeof HudEditApi.register === 'function') {
+      HudEditApi.register('boss_spore_banner', {
+        label: '균사체 보스 배너',
+        bounds: function (sw, sh) {
+          var big = true, low = true, tTitle = '페이즈 2 · 광폭화', tSub = '균사체가 폭주합니다'
+          try {
+            if (banner) {
+              big = !!banner.big
+              low = !!banner.low
+              tTitle = banner.title
+              tSub = banner.sub
+            }
+          } catch (eB) {}
+          var titleScale = big ? 1.5 : 1.0
+          var subScale = big ? 0.9 : 0.78
+          var titleW = 120, subW = 0
+          try {
+            if (mc && mc.font) {
+              titleW = tw(mc.font, tTitle) * titleScale
+              subW = tSub ? tw(mc.font, tSub) * subScale : 0
+            }
+          } catch (eT) {}
+          var w = Math.min(sw - 12, Math.ceil(Math.max(titleW, subW) + 32))
+          var bh = big ? 50 : 36
+          var bx = Math.floor((sw - w) / 2)
+          var by
+          if (low) {
+            var hs = (sw / 480) * 0.44
+            var hudLift = 1 + Math.round(132 * hs) - Math.round(16.5 * hs)
+            by = Math.floor(sh - hudLift - bh - 8)
+            if (by < Math.floor(sh * 0.40)) by = Math.floor(sh * 0.40)
+            if (by > sh - bh - 2) by = sh - bh - 2
+            if (by < 2) by = 2
+          } else {
+            by = Math.floor(sh * (big ? 0.24 : 0.16))
+          }
+          return { x: bx, y: by, w: w, h: bh }
+        }
+      })
+      HudEditApi.register('boss_spore_clock', {
+        label: '보스 남은 시간',
+        bounds: function (sw, sh) {
+          var w0 = 34
+          try { w0 = tw(mc.font, '08:00') } catch (eC) { w0 = 34 }
+          var pw = Math.max(46, Math.round(w0) + 18)
+          return { x: Math.floor((sw - pw) / 2), y: 22, w: pw, h: 14 }
+        }
+      })
+    }
+  } catch (eHeReg) {}
 
   console.info(TAG + '클라 v1 준비 완료 (배너 · 가장자리 비네트 α≤0.20 · 카메라 흔들림 ≤ ±1.6°)')
 })()

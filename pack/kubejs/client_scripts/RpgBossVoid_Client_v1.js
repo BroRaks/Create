@@ -27,6 +27,8 @@
   var VIGNETTE_DEPTH = 0.24
   var MAX_SHAKE_DEG = 1.6
   var MAX_BANNER_MS = 5000
+  // HUD 편집(2026-12-30) — 없으면 100% 기존 동작
+  var HudEditApi = (typeof global !== 'undefined' && global && global.HudEdit) ? global.HudEdit : null
 
   var mc = null
   try { mc = Java.loadClass('net.minecraft.client.Minecraft').getInstance() } catch (eMc) { mc = null }
@@ -464,15 +466,45 @@
     return 1 + Math.round(132 * hs) - Math.round(16.5 * hs)
   }
 
+  // ── HUD 편집(2026-12-30) — 보스 배너 · 「공허의 개화」 카운트다운 경고 ──
+  function heEditing() {
+    return !!(HudEditApi && typeof HudEditApi.isEditing === 'function' && HudEditApi.isEditing())
+  }
+  // 반환 — -1: 숨김 · 1: pose 켜짐 · 0: pose 없음(기본 자리)
+  function hePoseBegin(g, id, sw, sh, box) {
+    if (!(HudEditApi && typeof HudEditApi.getOffset === 'function')) return 0
+    var off = null
+    try { off = HudEditApi.getOffset(id, sw, sh) } catch (eO) { off = null }
+    if (off && off.hidden) return -1
+    if (off && off.active && typeof HudEditApi.beginPose === 'function') {
+      return HudEditApi.beginPose(g, id, box.x, box.y, box.w, box.h) ? 1 : 0
+    }
+    return 0
+  }
+  function hePoseEnd(g, flag) {
+    if (flag === 1 && HudEditApi && typeof HudEditApi.endPose === 'function') { try { HudEditApi.endPose(g) } catch (eP) {} }
+  }
+  // HUD 편집 중 실사용 배너·경고가 없을 때 보이는 데모 미리보기
+  function demoBannerInfo() {
+    return { title: '공허의 꽃 · 2페이즈', sub: '공허의 개화가 다가옵니다', color: 0xFF4D6D, big: true, low: false, alpha: 1, t: 0.5 }
+  }
+  function demoWipeState() {
+    return { phase: 'cast', elapsed: 3300, durMs: 6000, frac: 0.55, alpha: 1, blastT: 0 }
+  }
+
   function drawBanner(g, now) {
     if (!g) return 0
+    var ed = heEditing()
     if (mc) {
       try { if (!mc.player) return 0 } catch (eP) { return 0 }
       try { if (mc.options && mc.options.hideGui) return 0 } catch (eH) {}
-      try { if (mc.screen != null) return 0 } catch (eS) {}
+      try { if (mc.screen != null && !ed) return 0 } catch (eS) {}
     }
     var info = bannerInfo(now)
-    if (!info || !(info.alpha > 0)) return 0
+    if (!info || !(info.alpha > 0)) {
+      if (!ed) return 0
+      info = demoBannerInfo()
+    }
     var size = screenSize(g)
     var sw = size.w, sh = size.h
     var font = null
@@ -497,23 +529,30 @@
     } else {
       by = Math.floor(sh * (info.big ? 0.24 : 0.16))
     }
-    var bg = scaleAlpha((0xB4100A1C | 0), info.alpha)
-    fillSafe(g, bx, by, bx + bw, by + bh, bg)
-    var accent = scaleAlpha(((0xFF000000 | (info.color & 0xFFFFFF)) | 0), info.alpha)
-    fillSafe(g, bx, by, bx + 3, by + bh, accent)
-    fillSafe(g, bx, by, bx + bw, by + 1, accent)
-    fillSafe(g, bx, by + bh - 1, bx + bw, by + bh, accent)
-    var titleCol = scaleAlpha(((0xFF000000 | (info.color & 0xFFFFFF)) | 0), info.alpha)
-    var subCol = scaleAlpha((0xFFF2E6D8 | 0), info.alpha)
-    var titleY = by + (info.big ? 8 : 6)
-    var w0 = tw(font, info.title)
-    drawScaledText(g, font, info.title, sw / 2 - (w0 * titleScale) / 2, titleY, titleScale, titleCol)
-    if (info.sub) {
-      var subY = by + (info.big ? 33 : 21)
-      var w1 = tw(font, info.sub) * subScale
-      drawScaledText(g, font, info.sub, sw / 2 - w1 / 2, subY, subScale, subCol)
+    // HUD 편집(2026-12-30) — 숨김·오프셋·배율. 기본값이면 pose 없음(0px 동일)
+    var hePoseB = hePoseBegin(g, 'boss_void_banner', sw, sh, { x: bx, y: by, w: bw, h: bh })
+    if (hePoseB < 0) return 0
+    try {
+      var bg = scaleAlpha((0xB4100A1C | 0), info.alpha)
+      fillSafe(g, bx, by, bx + bw, by + bh, bg)
+      var accent = scaleAlpha(((0xFF000000 | (info.color & 0xFFFFFF)) | 0), info.alpha)
+      fillSafe(g, bx, by, bx + 3, by + bh, accent)
+      fillSafe(g, bx, by, bx + bw, by + 1, accent)
+      fillSafe(g, bx, by + bh - 1, bx + bw, by + bh, accent)
+      var titleCol = scaleAlpha(((0xFF000000 | (info.color & 0xFFFFFF)) | 0), info.alpha)
+      var subCol = scaleAlpha((0xFFF2E6D8 | 0), info.alpha)
+      var titleY = by + (info.big ? 8 : 6)
+      var w0 = tw(font, info.title)
+      drawScaledText(g, font, info.title, sw / 2 - (w0 * titleScale) / 2, titleY, titleScale, titleCol)
+      if (info.sub) {
+        var subY = by + (info.big ? 33 : 21)
+        var w1 = tw(font, info.sub) * subScale
+        drawScaledText(g, font, info.sub, sw / 2 - w1 / 2, subY, subScale, subCol)
+      }
+      return 1
+    } finally {
+      hePoseEnd(g, hePoseB)
     }
-    return 1
   }
 
   // ── 「공허의 개화」 HUD — 상단 중앙 6초 카운트다운 바 + [무적] 시전 중 배지 + 안전 성소 안내 ──
@@ -538,13 +577,17 @@
   }
   function drawWipeHud(g, now) {
     if (!g) return 0
+    var ed = heEditing()
     if (mc) {
       try { if (!mc.player) return 0 } catch (eP) { return 0 }
       try { if (mc.options && mc.options.hideGui) return 0 } catch (eH) {}
-      try { if (mc.screen != null) return 0 } catch (eS) {}
+      try { if (mc.screen != null && !ed) return 0 } catch (eS) {}
     }
     var st = wipeStateAt(now)
-    if (!st || !(st.alpha > 0.01)) return 0
+    if (!st || !(st.alpha > 0.01)) {
+      if (!ed) return 0
+      st = demoWipeState()
+    }
     var size = screenSize(g)
     var sw = size.w
     var font = null
@@ -555,6 +598,17 @@
     var ph = 38
     var x0 = Math.floor((sw - pw) / 2)
     var y0 = 8
+    // HUD 편집(2026-12-30) — 숨김·오프셋·배율. 기본값이면 pose 없음(0px 동일)
+    var hePoseW = hePoseBegin(g, 'boss_void_wipe', sw, size.h, { x: x0, y: y0, w: pw, h: 78 })
+    if (hePoseW < 0) return 0
+    try {
+      drawWipeHudBody(g, font, sw, x0, y0, pw, ph, st, a)
+      return 1
+    } finally {
+      hePoseEnd(g, hePoseW)
+    }
+  }
+  function drawWipeHudBody(g, font, sw, x0, y0, pw, ph, st, a) {
     // 패널 + 테두리
     fillSafe(g, x0, y0, x0 + pw, y0 + ph, scaleAlpha(0xF2100A1C | 0, a))
     var accent = (st.phase === 'blast') ? (0xFFFFF0E0 | 0) : (0xFFFFE9A0 | 0)
@@ -609,7 +663,6 @@
     fillSafe(g, hxx, by, hxx + hw, by + 1, scaleAlpha(0xFF46F0AA | 0, a))
     fillSafe(g, hxx, by + 15, hxx + hw, by + 16, scaleAlpha(0xFF46F0AA | 0, a))
     drawTxt(g, font, hint, Math.max(2, Math.floor((sw - hnW) / 2)), by + 4, scaleAlpha(0xFFC8FFE6 | 0, a))
-    return 1
   }
 
   function onHud(event) {
@@ -752,6 +805,56 @@
       }
     }
   } catch (eBridge) {}
+
+  // HUD 편집 등록(2026-12-30) — 보스 배너(제목+부제) · 「공허의 개화」 카운트다운 경고
+  try {
+    if (HudEditApi && typeof HudEditApi.register === 'function') {
+      HudEditApi.register('boss_void_banner', {
+        label: '공허의 꽃 배너',
+        bounds: function (sw, sh) {
+          var big = true, low = false, tTitle = '공허의 꽃 · 2페이즈', tSub = '공허의 개화가 다가옵니다'
+          try {
+            if (banner) {
+              big = !!banner.big
+              low = !!banner.low
+              tTitle = banner.title
+              tSub = banner.sub
+            }
+          } catch (eB) {}
+          var titleScale = big ? 1.5 : 1.0
+          var subScale = big ? 0.9 : 0.78
+          var titleW = 120, subW = 0
+          try {
+            if (mc && mc.font) {
+              titleW = tw(mc.font, tTitle) * titleScale
+              subW = tSub ? tw(mc.font, tSub) * subScale : 0
+            }
+          } catch (eT) {}
+          var w = Math.min(sw - 12, Math.ceil(Math.max(titleW, subW) + 32))
+          var bh = big ? 50 : 36
+          var bx = Math.floor((sw - w) / 2)
+          var by
+          if (low) {
+            var lift = hudLift(sw)
+            by = Math.floor(sh - lift - bh - 8)
+            if (by < Math.floor(sh * 0.40)) by = Math.floor(sh * 0.40)
+            if (by > sh - bh - 2) by = sh - bh - 2
+            if (by < 2) by = 2
+          } else {
+            by = Math.floor(sh * (big ? 0.24 : 0.16))
+          }
+          return { x: bx, y: by, w: w, h: bh }
+        }
+      })
+      HudEditApi.register('boss_void_wipe', {
+        label: '공허의 개화 경고',
+        bounds: function (sw, sh) {
+          var pw = Math.min(sw - 12, 300)
+          return { x: Math.floor((sw - pw) / 2), y: 8, w: pw, h: 78 }
+        }
+      })
+    }
+  } catch (eHeReg) {}
 
   console.info(TAG + '클라 v1 준비 완료 (공허의 꽃 — S2-C 코어 플라즈마 사각 장판 · 굵은 수직 빔 · P2/T2 포탈)')
 })()

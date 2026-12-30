@@ -504,6 +504,9 @@
   function hitRect(mx, my, x, y, w, h) {
     return mx >= x && mx <= x + w && my >= y && my <= y + h
   }
+  function rectsOverlap(x1, y1, w1, h1, x2, y2, w2, h2) {
+    return x1 < x2 + w2 && x1 + w1 > x2 && y1 < y2 + h2 && y1 + h1 > y2
+  }
 
   // ── 위젯 박스 ──────────────────────────────────────────────────
   function liveEntryOf(id) {
@@ -790,14 +793,29 @@
             eff = computeEffective(ent.id, liveEntryOf(ent.id), w, h)
             drawWidgetBox(g, font, ent, eff, false, hoverId === ent.id, w, h)
           }
-          if (selId && byId[selId]) {
-            eff = computeEffective(selId, liveEntryOf(selId), w, h)
-            drawWidgetBox(g, font, byId[selId], eff, true, true, w, h)
-          }
           if (drag && snapX) fillG(g, Math.round(w / 2), 0, 1, h, COL_GUIDE)
           if (drag && snapY) fillG(g, 0, Math.round(h / 2), w, 1, COL_GUIDE)
           drawTopBar(g, font, w, mx, my, pushClick)
           drawHint(g, font, w, h, Date.now())
+          // 상단 바·힌트에 자리가 겹치는 위젯(구역 안내 배너 · 보스 타이머 등)은 이름 칩을,
+          // 선택한 위젯은 박스 전체를 바 위에 다시 그려 가려지지 않게 한다.
+          var L = barLayout(w)
+          var hintBandY = L.y + L.h + 4
+          var i2, ent2, eff2, cl2
+          for (i2 = 0; i2 < registry.length; i2++) {
+            ent2 = registry[i2]
+            if (ent2.id === selId) continue
+            eff2 = computeEffective(ent2.id, liveEntryOf(ent2.id), w, h)
+            if (!rectsOverlap(eff2.x, eff2.y, eff2.w, eff2.h, L.x, L.y, L.w, L.h) &&
+                !rectsOverlap(eff2.x, eff2.y, eff2.w, eff2.h, 0, hintBandY, w, 15)) continue
+            cl2 = chipLayout(ent2, eff2, font, w, h)
+            drawChip(g, font, cl2.label, cl2.name.x, cl2.name.y, COL_CHIP_BG, COL_CHIP_BORDER, eff2.hidden ? COL_TEXT_DIM : COL_CHIP_TEXT, w - 2)
+            drawChip(g, font, cl2.info, cl2.info.x, cl2.info.y, COL_INFO_BG, COL_CHIP_BORDER, eff2.hidden ? COL_INFO_HIDDEN : COL_INFO_TEXT, w - 2)
+          }
+          if (selId && byId[selId]) {
+            eff2 = computeEffective(selId, liveEntryOf(selId), w, h)
+            drawWidgetBox(g, font, byId[selId], eff2, true, true, w, h)
+          }
         } catch (eD) { logOnce('render', eD) }
         this.clicks = clicks
       },
@@ -808,11 +826,14 @@
         if (button === 0) {
           if (hitRect(mx, my, L.doneX, L.doneY, L.doneW, L.doneH)) { commitAndClose(); return true }
           if (hitRect(mx, my, L.resetX, L.resetY, L.resetW, L.resetH)) { resetAllWidgets(); return true }
-          if (hitRect(mx, my, L.x, L.y, L.w, L.h)) return true
         }
+        // 위젯 박스가 상단 바 배경과 겹치면 위젯이 우선한다(버튼 [초기화]·[완료]는 위에서 이미 처리)
         var id = widgetAt(mx, my, w, h)
         if (!id) {
-          if (button === 0) selId = ''
+          if (button === 0) {
+            if (hitRect(mx, my, L.x, L.y, L.w, L.h)) return true
+            selId = ''
+          }
           return true
         }
         selId = id
@@ -944,6 +965,15 @@
   HE.close = function (commit) { if (editing) finish(!!commit) }
   HE.isEditing = function () { return !!editing }
   HE.register = register
+  // HudEdit_Client 보다 먼저 로드된 HUD 스크립트가 startup 임시 register 에 쌓아 둔 등록을 옮긴다 (로드 순서 무관)
+  try {
+    var hePending = HE._pending
+    if (hePending && hePending.length) {
+      var hePi
+      for (hePi = 0; hePi < hePending.length; hePi++) register(hePending[hePi].id, hePending[hePi].meta)
+      hePending.length = 0
+    }
+  } catch (ePend) { logOnce('pendingReg', ePend) }
   HE.getOffset = getOffset
   HE.getBounds = getBounds
   HE.beginPose = beginPose

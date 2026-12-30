@@ -35,6 +35,8 @@
     try { console.error(TAG + 'Minecraft 인스턴스를 얻지 못했습니다.') } catch (e1) {}
     return
   }
+  // HUD 편집(2026-12-30) — 없으면 100% 기존 동작
+  var HudEditApi = (typeof global !== 'undefined' && global && global.HudEdit) ? global.HudEdit : null
 
   var CH_START = 'fishing:minigame_start'
   var CH_ROUND = 'fishing:minigame_round'
@@ -959,6 +961,101 @@
   }
   var PANEL_BOTTOM = 90
 
+  // ══════════════════════════════════════════════════════════════
+  // HUD 편집(2026-12-30) — 낚시 미니게임 · 포획 결과 · 낚시대회 현황
+  //   기본값(dx=dy=0 · scale=1)이면 getOffset.active=false → beginPose 가 아무것도 안 해 기존과 0px 동일.
+  // ══════════════════════════════════════════════════════════════
+  function heEditing() {
+    return !!(HudEditApi && typeof HudEditApi.isEditing === 'function' && HudEditApi.isEditing())
+  }
+  function heOffset(id, sw, sh) {
+    if (HudEditApi && typeof HudEditApi.getOffset === 'function') {
+      try { return HudEditApi.getOffset(id, sw, sh) } catch (eO) { return null }
+    }
+    return null
+  }
+  // 반환 — -1: 숨김 · 1: pose 켜짐 · 0: pose 없음(기본 자리)
+  function hePoseBegin(g, id, sw, sh, box) {
+    var off = heOffset(id, sw, sh)
+    if (off && off.hidden) return -1
+    if (off && off.active && HudEditApi && typeof HudEditApi.beginPose === 'function') {
+      return HudEditApi.beginPose(g, id, box.x, box.y, box.w, box.h) ? 1 : 0
+    }
+    return 0
+  }
+  function hePoseEnd(g, flag) {
+    if (flag === 1 && HudEditApi && typeof HudEditApi.endPose === 'function') { try { HudEditApi.endPose(g) } catch (eP) {} }
+  }
+  // 미니게임 HUD 기본 박스 — 바늘 위 끝 ~ 메달리온·안내 줄 아래 끝 (가로는 캡슐 게이지 폭, 화면 중앙)
+  function minigameBounds(sw, sh) {
+    var barW = clampNum(Math.round(sw * 0.478), 200, 480)
+    var barH = Math.max(10, Math.round(sh * 0.027))
+    var barX = Math.round((sw - barW) / 2)
+    var barCy = Math.round(sh * 0.471)
+    var needleH = barH * (168 / 64)
+    var top = Math.round(barCy - needleH / 2)
+    var medD = Math.max(16, Math.round(sh * 0.105))
+    var medCy = Math.round(sh * 0.571)
+    var medBottom = medCy + Math.round(medD / 2)
+    var guideY = Math.round(sh * 0.641)
+    var guideScale = clampNum(sh * 0.0031, 0.9, 1.6)
+    var guideH = Math.ceil(9 * guideScale)
+    var bottom = medBottom > guideY + guideH ? medBottom : guideY + guideH
+    if (bottom < top + 20) bottom = top + 20
+    return { x: barX, y: top, w: barW, h: bottom - top }
+  }
+  // 포획 결과 카드 (하단 중앙 · PANEL_BOTTOM 90 위 · 78 높이)
+  function resultBounds(sw, sh) {
+    var w = Math.min(244, Math.max(150, Math.round(sw - 10)))
+    var h = 78
+    return { x: Math.round((sw - w) / 2), y: Math.round(sh - PANEL_BOTTOM - h), w: w, h: h }
+  }
+  // 낚시대회 현황판 (오른쪽 위 · 150 폭)
+  function contestBounds(sw, sh) {
+    var HP = 6, ROWH = 11, W = 150
+    var rows = (contestHud && contestHud.rows) ? contestHud.rows : []
+    var nRow = rows.length > 0 ? rows.length : 1
+    var bodyH = 32 + nRow * ROWH
+    var H = bodyH + 6 + 11 + HP
+    var x = sw - W - 6
+    if (x < 4) x = 4
+    var y = Math.round(sh * 0.10)
+    if (y < 4) y = 4
+    if (y + H > sh - 4) y = Math.max(4, sh - 4 - H)
+    return { x: x, y: y, w: W, h: H }
+  }
+  // HUD 편집 중 실사용 데이터가 없을 때 보여 주는 데모 미리보기 (실제 그리기 함수를 그대로 쓴다)
+  function demoMinigameState() {
+    return {
+      roundActive: true,
+      roundStartAt: Date.now() - 3000,
+      flashUntil: 0, flashKind: '', flashText: '',
+      params: {},
+      sim: { t: 3, x: 0.43, v: 0, zone: 0.52, progress: 0.62, inside: true, halfEff: 0.13 }
+    }
+  }
+  function demoResultState(now) {
+    return {
+      outcome: 'caught', reason: '', reasonText: '',
+      fishName: '무지개송어', fishId: '', gradeId: 'rare', gradeName: '희귀',
+      sizeCm: 52.4, weightKg: 2.38, tier: 'big', price: 14800,
+      perfect: false, record: true, first: false, discovered: 0, totalSpecies: 0,
+      firstBonus: 0, worldRecord: false, worldSize: 0, completed: false, completePaid: 0,
+      startAt: now, hideAt: now + 600000
+    }
+  }
+  function demoContestState(now) {
+    return {
+      active: true, mode: 'weight', label: '총합 무게', remainMs: 185000, at: now,
+      rows: [
+        { rank: 1, name: '연두', value: '4.82kg', fish: '', count: 3 },
+        { rank: 2, name: '형락', value: '3.91kg', fish: '', count: 3 },
+        { rank: 3, name: '민수', value: '2.15kg', fish: '', count: 2 }
+      ],
+      total: 3, myRank: 2, myCount: 3, myText: '3.91kg'
+    }
+  }
+
   function drawPanel(g, x, y, w, h, accent, flashCol, flashOn, alpha) {
     var a = alpha === undefined ? 1 : alpha
     fillRect(g, x + 1, y + 1, w, h, fadeColor(C.shadow, a))
@@ -980,12 +1077,23 @@
   //   메달리온 D=round(sh×0.105) · medCy=round(sh×0.571) · 라벨 y=sh×0.369 · 안내 y=sh×0.641
   //   그리기 순서: track → fill(왼쪽 끝~커서) → zone(capL/mid/capR) → needle → medallion(base→track→atlas→hook) → 라벨 → 안내
   //   유지=금빛 존·아크 + 흰 바늘 + 에메랄드 필 / 이탈=코랄 톤 / 준비(0.6초)=라벨 72%·안내 '곧 입질이 시작됩니다...'
-  function drawMinigame(g, font, sw, sh, now) {
-    var m = mg
+  function drawMinigame(g, font, sw, sh, now, demoM) {
+    var m = demoM || mg
     if (!m || !m.roundActive || !m.sim || !m.params) return
     // 렌더 프레임 dt 물리 스텝 — 커서·존·진행도가 화면 주사율대로 갱신된다(60~240fps)
-    stepSim(now)
-    if (!texReady('track') || !texReady('medBase')) { drawMinigameFallback(g, font, sw, sh, now); return }
+    if (!demoM) stepSim(now)
+    // HUD 편집(2026-12-30) — 숨김·오프셋·배율. 기본값이면 pose 없음(0px 동일)
+    var hePose = hePoseBegin(g, 'fishing_minigame', sw, sh, minigameBounds(sw, sh))
+    if (hePose < 0) return
+    try {
+      drawMinigameBody(g, font, sw, sh, now, demoM)
+    } finally {
+      hePoseEnd(g, hePose)
+    }
+  }
+  function drawMinigameBody(g, font, sw, sh, now, demoM) {
+    var m = demoM || mg
+    if (!texReady('track') || !texReady('medBase')) { drawMinigameFallback(g, font, sw, sh, now, demoM); return }
     var sim = m.sim
     var inside = !!sim.inside
     var elapsed = now - m.roundStartAt
@@ -1111,8 +1219,8 @@
     return true
   }
   // PNG 텍스처를 못 읽으면(리소스 누락 등) 미니게임이 보이지 않게 죽지 않도록 단순 도형 HUD 로 대체한다.
-  function drawMinigameFallback(g, font, sw, sh, now) {
-    var m = mg
+  function drawMinigameFallback(g, font, sw, sh, now, demoM) {
+    var m = demoM || mg
     if (!m || !m.sim || !m.params) return
     var sim = m.sim
     var inside = !!sim.inside
@@ -1155,10 +1263,20 @@
     return ''
   }
 
-  function drawResult(g, font, sw, sh, now) {
-    var r = result
+  function drawResult(g, font, sw, sh, now, demoR) {
+    var r = demoR || result
     if (!r) return
-    if (now > r.hideAt) { result = null; return }
+    if (now > r.hideAt) { if (!demoR) result = null; return }
+    var heBoxR = resultBounds(sw, sh)
+    var hePoseR = hePoseBegin(g, 'fishing_result', sw, sh, heBoxR)
+    if (hePoseR < 0) return
+    try {
+      drawResultBody(g, font, sw, sh, now, r)
+    } finally {
+      hePoseEnd(g, hePoseR)
+    }
+  }
+  function drawResultBody(g, font, sw, sh, now, r) {
     var left = r.hideAt - now
     var a = left < 350 ? left / 350 : 1
     if (a < 0) a = 0
@@ -1261,11 +1379,12 @@
     if (sc < 0.45) sc = 0.45
     drawScaledLeft(g, font, str, rightX - Math.round(w * sc), y, sc, col, maxW > 0 ? maxW : 9999)
   }
-  function drawContestHud(g, font, sw, sh, now) {
-    if (!contestHud.active) return
-    var rem = contestHud.remainMs - (now - contestHud.at)
+  function drawContestHud(g, font, sw, sh, now, demoC) {
+    var ch = demoC || contestHud
+    if (!ch.active) return
+    var rem = ch.remainMs - (now - ch.at)
     if (rem < 0) rem = 0
-    var rows = contestHud.rows || []
+    var rows = ch.rows || []
     var HP = 6, ROWH = 11, W = 150
     var nRow = rows.length > 0 ? rows.length : 1
     var bodyH = 32 + nRow * ROWH
@@ -1275,6 +1394,15 @@
     var y = Math.round(sh * 0.10)
     if (y < 4) y = 4
     if (y + H > sh - 4) y = Math.max(4, sh - 4 - H)
+    var hePoseC = hePoseBegin(g, 'fishing_contest', sw, sh, { x: x, y: y, w: W, h: H })
+    if (hePoseC < 0) return
+    try {
+      drawContestHudBody(g, font, x, y, W, H, HP, ROWH, bodyH, rem, rows, ch)
+    } finally {
+      hePoseEnd(g, hePoseC)
+    }
+  }
+  function drawContestHudBody(g, font, x, y, W, H, HP, ROWH, bodyH, rem, rows, ch) {
     // 그림자 · 금빛 얇은 테두리 · 다크 반투명 바탕 (둥근 카드)
     fillRoundCard(g, x + 1, y + 1, W, H, (0x55000000 | 0), 5)
     fillRoundCard(g, x, y, W, H, (0xCCB8963C | 0), 5)
@@ -1286,7 +1414,7 @@
     drawScaledLeft(g, font, '🏆 낚시대회', x + HP, y + 5, 1.0, (0xFFFFE58A | 0), titleMax)
     drawStr(g, font, tt, x + W - HP - twTime, y + 5, rem <= 60000 ? (0xFFFF9A8A | 0) : (0xFFF4F1EA | 0), true)
     // 모드 (총합 무게 / 단일 최대 크기)
-    var modeTxt = contestHud.label || (contestHud.mode === 'size' ? '단일 최대 크기' : '총합 무게')
+    var modeTxt = ch.label || (ch.mode === 'size' ? '단일 최대 크기' : '총합 무게')
     drawScaledLeft(g, font, modeTxt, x + HP, y + 16, 1.0, (0xFFC9C2B2 | 0), W - HP * 2)
     fillRect(g, x + HP, y + 28, W - HP * 2, 1, (0x55A8B8C8 | 0))
     // TOP 5
@@ -1309,11 +1437,11 @@
     // 구분선 + 내 순위 1줄 (TOP 5 밖이면 내 순위·기록)
     fillRect(g, x + HP, bodyH + 2, W - HP * 2, 1, (0x55A8B8C8 | 0))
     var footTxt, footCol
-    if (contestHud.myRank >= 1 && contestHud.myRank <= 5) {
-      footTxt = '내 순위 ' + contestHud.myRank + '위 · ' + contestHud.myText + ' (' + contestHud.myCount + '마리)'
+    if (ch.myRank >= 1 && ch.myRank <= 5) {
+      footTxt = '내 순위 ' + ch.myRank + '위 · ' + ch.myText + ' (' + ch.myCount + '마리)'
       footCol = (0xFFFFE58A | 0)
-    } else if (contestHud.myRank > 5) {
-      footTxt = '내 순위 ' + contestHud.myRank + '위 · ' + contestHud.myText + ' (' + contestHud.myCount + '마리)'
+    } else if (ch.myRank > 5) {
+      footTxt = '내 순위 ' + ch.myRank + '위 · ' + ch.myText + ' (' + ch.myCount + '마리)'
       footCol = (0xFF9CE8F0 | 0)
     } else {
       footTxt = '내 기록 없음'
@@ -1332,7 +1460,9 @@
     if (!font) return
     var now = Date.now()
     var size = screenSize()
-    if (mg) drawMinigame(g, font, size.w, size.h, now)
+    var sw = size.w, sh = size.h
+    var heEd = heEditing()
+    if (mg) drawMinigame(g, font, sw, sh, now)
     else if (finishArc) {
       // 서버 성공 결과 패킷 직후 100%(60/60) 메달리온 마감 연출 — C-3
       if (now > finishArc.until) finishArc = null
@@ -1340,13 +1470,25 @@
         var fa = (finishArc.until - now) / 700
         if (fa < 0) fa = 0
         if (fa > 1) fa = 1
-        var prevA = blendBegin(fa)
-        drawMedallion(g, size.w, size.h, 60, true)
-        blendEnd(prevA)
+        var hePoseF = hePoseBegin(g, 'fishing_minigame', sw, sh, minigameBounds(sw, sh))
+        if (hePoseF >= 0) {
+          try {
+            var prevA = blendBegin(fa)
+            drawMedallion(g, sw, sh, 60, true)
+            blendEnd(prevA)
+          } finally {
+            hePoseEnd(g, hePoseF)
+          }
+        }
       }
+    } else if (heEd) {
+      // HUD 편집 중 — 미니게임 중이 아니어도 자리·크기를 볼 수 있게 데모 미리보기
+      drawMinigame(g, font, sw, sh, now, demoMinigameState())
     }
-    if (result) drawResult(g, font, size.w, size.h, now)
-    if (contestHud.active) drawContestHud(g, font, size.w, size.h, now)
+    if (result) drawResult(g, font, sw, sh, now)
+    else if (heEd) drawResult(g, font, sw, sh, now, demoResultState(now))
+    if (contestHud.active) drawContestHud(g, font, sw, sh, now)
+    else if (heEd) drawContestHud(g, font, sw, sh, now, demoContestState(now))
   }
 
   try {
@@ -3208,6 +3350,24 @@
     F.cli.resetReelSound = function () { resetReelSound(); return true }
     F.cli.result = function () { return result }
   } catch (eCli) {}
+
+  // HUD 편집 등록(2026-12-30) — 낚시 미니게임 · 포획 결과 · 낚시대회 현황
+  try {
+    if (HudEditApi && typeof HudEditApi.register === 'function') {
+      HudEditApi.register('fishing_minigame', {
+        label: '낚시 미니게임',
+        bounds: function (sw, sh) { return minigameBounds(sw, sh) }
+      })
+      HudEditApi.register('fishing_result', {
+        label: '낚시 포획 결과',
+        bounds: function (sw, sh) { return resultBounds(sw, sh) }
+      })
+      HudEditApi.register('fishing_contest', {
+        label: '낚시대회 현황',
+        bounds: function (sw, sh) { return contestBounds(sw, sh) }
+      })
+    }
+  } catch (eHeReg) {}
 
   try {
     console.info(TAG + '클라 v2 준비 완료 — 원신식 장력 밀당 미니게임 · 미끼/낚싯대 툴팁 · 4탭 허브(판매/상점/낚싯대 커스텀/도감)')
