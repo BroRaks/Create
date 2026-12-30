@@ -17,7 +17,8 @@
 //    [받은 우편함] 왼쪽 우편 목록 → 오른쪽 편지지(본문·첨부 4칸·원) · [수령하기] [삭제]
 //    [우편 쓰기]   받는 사람 고르기 → 제목·내용(편지지 미리보기) → 첨부·송금액 → [발송]
 //    [관리 발송]   (OP) 대상 고르기 → 선물 4칸·동봉 금액 → [전체 발송]/[선택 발송 (N명)]
-//    아래줄        [첨부 모두 받기] · 안내 문구 · 보유 금액
+//    아래줄        [모두 받기 (N)] · 안내 문구/결과 토스트 · 보유 금액
+//    필터 칩       목록 머리 아래 전체 / 안 받음 / 첨부 있음 / 시스템 (2026-12-31)
 //
 //  최근 수정 유지 필수
 //    · 받는 사람 표시 '프로필닉 (마크아이디)' — personLabel / decodePeople / decodeTargets
@@ -25,6 +26,10 @@
 //      레이어 경계마다 g.flush() + disableDepthTest + translate(0,0,Z), 종료 시 flush + popPose + enableDepthTest
 //    · 선물/첨부 개수 — 새로 고르면 1개로 시작(+1/+10/최대), 이미 담은 칸은 그 개수로 시작,
 //      담은 칸 배지·툴팁은 가방 전체 수가 아니라 '담은 개수'를 보여 주고, 서버로 slot:count 를 보낸다.
+//    · 받은함 필터(전체/안 받음/첨부 있음/시스템) — 필터를 바꾸면 안 보이는 선택은 첫 보이는 편지로 이동,
+//      서버 우편 줄 10번째 flags(시스템·관리)·11번째 hadAttach(수령 후에도 첨부 있었음) 를 읽는다.
+//    · 모두 받기 — 서버 claimall 원자 처리 결과(claimResult/claimOk/claimDone/claimPartial/claimRemaining)로
+//      아래줄 가운데 토스트 알약(성공 세이지/부분 테라코타/실패 빨강, 4.5초)을 띄운다.
 //
 //  KubeJS Rhino 1.21.1 규칙
 //    · 변수는 전부 var (블록 안 let/const 금지) · 8자리 색은 | 0
@@ -925,6 +930,7 @@
       now: 0,
       skew: 0,
       selId: '',
+      filter: 'all',             // 받은함 필터 탭 — all / unclaimed / attach / system
       listScroll: 0,
       peopleScroll: 0,
       invScroll: 0,
@@ -969,6 +975,15 @@
       boxTitle: null,
       boxBody: null,
       boxMoney: null,
+      // 일괄 수령 결과 토스트 — 4.5초 동안 아래줄 가운데 알약으로 띄운다
+      toast: '',
+      toastAt: 0,
+      toastKind: 'ok',           // ok / warn / err
+      claimJust: false,          // 방금 claimall 응답인지 (효과음 선택용)
+      claimOk: false,
+      claimDone: 0,
+      claimPartial: 0,
+      claimRemaining: 0,
       openedAt: 0,
       freshAt: 0
     }
@@ -992,6 +1007,8 @@
         body: String(f[6]),
         money: Math.max(0, Math.floor(Mail.numOf(f[7], 0))),
         count: Math.max(0, Math.floor(Mail.numOf(f[8], 0))),
+        flags: Math.max(0, Math.floor(Mail.numOf(f.length > 9 ? f[9] : 0, 0))),
+        hadAttach: (f.length > 10 && String(f[10]) === '1'),
         items: []
       }
       out.push(m)
@@ -1133,6 +1150,20 @@
       st.msgAt = nowMs()
       st.msgErr = (msg.indexOf('부족') >= 0 || msg.indexOf('없') >= 0 || msg.indexOf('못') >= 0 || msg.indexOf('실패') >= 0)
     }
+    // 일괄 수령 응답 — 결과 요약을 아래줄 토스트 알약으로 띄운다
+    var claimRes = Math.floor(dataNum(d, 'claimResult', 0))
+    st.claimJust = claimRes > 0
+    if (claimRes > 0) {
+      st.claimOk = dataNum(d, 'claimOk', 0) > 0
+      st.claimDone = Math.floor(dataNum(d, 'claimDone', 0))
+      st.claimPartial = Math.floor(dataNum(d, 'claimPartial', 0))
+      st.claimRemaining = Math.floor(dataNum(d, 'claimRemaining', 0))
+      if (msg) {
+        st.toast = msg
+        st.toastAt = nowMs()
+        st.toastKind = st.claimOk ? 'ok' : ((st.claimRemaining > 0 || st.claimPartial > 0) ? 'warn' : 'err')
+      }
+    }
     var nowSrv = Math.floor(dataNum(d, 'now', 0))
     if (nowSrv > 0) st.now = nowSrv
     var sentOk = false
@@ -1184,7 +1215,8 @@
     clampAttachCounts(st, st.attach, st.attachCounts)
     clampAttachCounts(st, st.adminAttach, st.adminAttachCounts)
     if (!st.isOp) st.adminAttach = []
-    if (st.listScroll > Math.max(0, st.mails.length - 1)) st.listScroll = Math.max(0, st.mails.length - 1)
+    // 고른 편지가 지금 필터에 안 보이면 첫 보이는 편지로 맞춘다
+    ensureSelVisible(st)
   }
 
   function keepSlotsInInv(list, inv) {
@@ -1230,6 +1262,110 @@
       if (st.mails[i].id === st.selId) return st.mails[i]
     }
     return null
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 5-b. 받은함 필터 탭 + 일괄 수령 도우미
+  //   우편 데이터 필드로만 분류한다:
+  //     전체 · 안 받음(첨부 미수령) · 첨부 있음(첨부 포함) · 시스템(시스템/관리)
+  //   서버가 보낸 flags(10번째 필드, 예전 서버엔 없음 → 0)의 하위 비트가 시스템·관리 표시.
+  // ══════════════════════════════════════════════════════════════
+  var FILTERS = [
+    { id: 'all', label: '전체' },
+    { id: 'unclaimed', label: '안 받음' },
+    { id: 'attach', label: '첨부 있음' },
+    { id: 'system', label: '시스템' }
+  ]
+  var FLAG_MASK_SYSTEM = 3      // FLAG_SYSTEM(1) | FLAG_ADMIN(2)
+
+  function hasAttachOf(m) {
+    if (!m) return false
+    if (m.items && m.items.length > 0) return true
+    if (Math.floor(Number(m.money) || 0) > 0) return true
+    // 수령 후 첨부는 비워지지만 서버가 '원래 첨부가 있던 우편' 표시(11번째 필드)를 보낸다
+    return !!m.hadAttach
+  }
+
+  function isSystemMail(m) {
+    var fl = (m && m.flags) ? Math.floor(Number(m.flags) || 0) : 0
+    return (fl & FLAG_MASK_SYSTEM) !== 0
+  }
+
+  function matchesFilter(m, fid) {
+    if (!m) return false
+    if (fid === 'unclaimed') return !m.claimed && hasAttachOf(m)
+    if (fid === 'attach') return hasAttachOf(m)
+    if (fid === 'system') return isSystemMail(m)
+    return true
+  }
+
+  function filteredMails(st) {
+    var src = (st && st.mails) ? st.mails : []
+    var fid = (st && st.filter) ? st.filter : 'all'
+    if (fid === 'all') return src
+    var out = []
+    for (var i = 0; i < src.length; i++) {
+      if (matchesFilter(src[i], fid)) out.push(src[i])
+    }
+    return out
+  }
+
+  function filterCount(st, fid) {
+    var src = (st && st.mails) ? st.mails : []
+    var n = 0
+    for (var i = 0; i < src.length; i++) if (matchesFilter(src[i], fid)) n++
+    return n
+  }
+
+  // 일괄 수령 대상 — 첨부가 있고 아직 안 받은 우편 수
+  function claimableCount(st) {
+    var src = (st && st.mails) ? st.mails : []
+    var n = 0
+    for (var i = 0; i < src.length; i++) {
+      if (!src[i].claimed && hasAttachOf(src[i])) n++
+    }
+    return n
+  }
+
+  // 지금 필터에서 고른 편지가 보이지 않으면 첫 번째 보이는 편지로 맞춘다
+  function ensureSelVisible(st) {
+    var vis = filteredMails(st)
+    var found = false
+    var i
+    for (i = 0; i < vis.length; i++) if (vis[i].id === st.selId) { found = true; break }
+    if (!found) st.selId = vis.length > 0 ? vis[0].id : ''
+    var maxScroll = Math.max(0, vis.length - 1)
+    if (st.listScroll > maxScroll) st.listScroll = maxScroll
+    if (st.listScroll < 0) st.listScroll = 0
+  }
+
+  // 필터 칩 자리 — 글자 폭에 맞춰 가로로 나열 (목록 폭을 넘으면 비율로 줄임)
+  function filterRects(font, L) {
+    var rects = []
+    var gap = 3
+    var avail = L.list.w - 12
+    var widths = []
+    var tot = 0
+    var i
+    for (i = 0; i < FILTERS.length; i++) {
+      var w0 = Math.round(strW(font, FILTERS[i].label)) + 9
+      if (w0 < 24) w0 = 24
+      widths.push(w0)
+      tot += w0
+    }
+    var total = tot + gap * (FILTERS.length - 1)
+    if (total > avail && total > 0) {
+      var ratio = avail / total
+      for (i = 0; i < FILTERS.length; i++) {
+        widths[i] = Math.max(18, Math.floor(widths[i] * ratio))
+      }
+    }
+    var x = L.list.x + 6
+    for (i = 0; i < FILTERS.length; i++) {
+      rects.push({ id: FILTERS[i].id, label: FILTERS[i].label, x: x, y: L.filterY, w: widths[i], h: L.filterH })
+      x += widths[i] + gap
+    }
+    return rects
   }
 
   function attachRecordsFor(st, slots) {
@@ -1455,7 +1591,7 @@
 
   function buildLayout(sw, sh, k, ox, oy) {
     var listW = 176
-    var listTop = 88
+    var listTop = 98           // 목록 머리(71) + 선(81) + 필터 칩(83~96) 아래
     var rowH = 24
     var rowGap = 2
     var listBottom = BODY_Y + BODY_H
@@ -1528,7 +1664,7 @@
       body: { x: AX0, y: BODY_Y, w: AW, h: BODY_H },
       // ── 받은 우편함 ──
       list: { x: AX0, y: BODY_Y, w: listW, h: BODY_H },
-      listHeadY: 72, listLineY: 83, listTop: listTop, rowH: rowH, rows: rows,
+      listHeadY: 71, listLineY: 81, filterY: 83, filterH: 13, listTop: listTop, rowH: rowH, rows: rows,
       listScroll: { x: AX0 + listW - 6, y: listTop, w: 3, h: rows * (rowH + rowGap) - 2 },
       detail: { x: detailX, y: BODY_Y, w: detailW, h: BODY_H },
       lx: lx, lw: lw,
@@ -2330,6 +2466,15 @@
             if (a.kind === 'side') { switchSideTab(a.id); return true }
             if (a.kind === 'tab') { switchTab(st2, a.tab); return true }
             if (a.kind === 'close') { playSfxSet('click'); closeScreen(); return true }
+            if (a.kind === 'filter') {
+              if (st2.filter !== a.id) {
+                st2.filter = a.id
+                st2.listScroll = 0
+                ensureSelVisible(st2)
+                playSfxSet('tab')
+              }
+              return true
+            }
             if (a.kind === 'row') {
               st2.selId = String(a.id)
               var m = selMail(st2)
@@ -2368,8 +2513,17 @@
               return true
             }
             if (a.kind === 'claimall') {
-              playSfxSet('click')
-              sendAct({ act: ACT.CLAIM_ALL })
+              var bulkN2 = claimableCount(st2)
+              var pendingN2 = Math.floor(Number(st2.pending) || 0)
+              if (bulkN2 > 0 || pendingN2 > 0) {
+                playSfxSet('click')
+                sendAct({ act: ACT.CLAIM_ALL })
+              } else {
+                st2.msg = '받을 첨부가 없습니다.'
+                st2.msgAt = nowMs()
+                st2.msgErr = true
+                playSfxSet('error')
+              }
               return true
             }
             if (a.kind === 'send') { doSend(st2); return true }
@@ -2446,7 +2600,7 @@
         }
         if (st2.tab === TAB.INBOX) {
           if (!hit(vx, vy, L.list.x, L.list.y, L.list.w, L.list.h)) return false
-          var maxScroll = Math.max(0, st2.mails.length - L.rows)
+          var maxScroll = Math.max(0, filteredMails(st2).length - L.rows)
           st2.listScroll = clampInt(st2.listScroll - (sy < 0 ? 1 : -1), 0, maxScroll)
           return true
         }
@@ -2697,12 +2851,31 @@
   function drawFooter(g, font, L, st, mx, my, clicks) {
     if (st.tab === TAB.INBOX) {
       var ca = L.claimAll
-      drawButton(g, font, ca, '첨부 모두 받기', 'gold', true, hit(mx, my, ca.x, ca.y, ca.w, ca.h))
-      clicks.push({ x: ca.x, y: ca.y, w: ca.w, h: ca.h, kind: 'claimall' })
+      var bulkN = claimableCount(st)
+      var pendingN = Math.floor(Number(st.pending) || 0)
+      var canBulk = (bulkN > 0 || pendingN > 0)
+      var bulkLabel = bulkN > 0 ? ('모두 받기 (' + bulkN + ')') : '모두 받기'
+      drawButton(g, font, ca, bulkLabel, 'gold', canBulk, hit(mx, my, ca.x, ca.y, ca.w, ca.h))
+      clicks.push({ x: ca.x, y: ca.y, w: ca.w, h: ca.h, kind: 'claimall', enabled: canBulk ? 1 : 0 })
     }
 
     var msg = st.msg
-    if (msg && (nowMs() - st.msgAt) < 6000) {
+    var toastOn = (st.toast && (nowMs() - st.toastAt) < 4500)
+    if (toastOn) {
+      // 일괄 수령 결과 — 아래줄 가운데 알약 토스트 (ok=세이지 / warn=테라코타 / err=짙은 빨강)
+      var area = L.msgArea
+      var tw = strW(font, st.toast) + 24
+      if (tw > area.w) tw = area.w
+      if (tw < 44) tw = 44
+      var tx0 = Math.round(area.x + (area.w - tw) / 2)
+      var ty0 = L.footY + 1
+      var th = FOOT_H - 2
+      var tBody = st.toastKind === 'ok' ? C.sage : (st.toastKind === 'warn' ? C.wax : C.redDk)
+      var tEdge = st.toastKind === 'ok' ? C.sageDk : (st.toastKind === 'warn' ? C.waxDk : C.redDk)
+      roundRect(g, tx0, ty0, tw, th, 6, tBody, tEdge)
+      fillRect(g, tx0 + 4, ty0 + 1, tw - 8, 1, (0x33FFF7E0 | 0))
+      drawCenter(g, font, fit(font, st.toast, tw - 14), tx0 + tw / 2, ty0 + 4, C.offwhite, false)
+    } else if (msg && (nowMs() - st.msgAt) < 6000) {
       var col = st.msgErr ? C.redHi : C.greenHi
       drawStr(g, font, fit(font, msg, L.msgArea.w), L.msgArea.x, L.msgArea.y, col, false)
     } else {
@@ -2735,22 +2908,42 @@
       vgrad(g, list.x, list.y, list.w, list.h, C.paperHi, C.paperDk)
       box(g, list.x, list.y, list.w, list.h, C.line)
     }
+    var allMails = st.mails || []
+    var shown = filteredMails(st)
+    var curLabel = '전체'
+    for (i = 0; i < FILTERS.length; i++) if (FILTERS[i].id === st.filter) curLabel = FILTERS[i].label
     drawStr(g, font, '받은 편지', list.x + 9, L.listHeadY, C.goldHi, false)
-    drawRight(g, font, st.mailCount + '통', list.x + list.w - 10, L.listHeadY, C.inkSoft, false)
+    var countText = shown.length + '통'
+    if (st.filter !== 'all') countText = shown.length + '/' + allMails.length + '통'
+    drawRight(g, font, countText, list.x + list.w - 10, L.listHeadY, C.inkSoft, false)
     fillRect(g, list.x + 8, L.listLineY, list.w - 16, 1, (0x776E6654 | 0))
 
-    if (st.mails.length === 0) {
-      drawEnvelope(g, list.x + Math.round(list.w / 2) - 22, list.y + Math.round(list.h / 2) - 26, 44, 30, false)
-      drawCenter(g, font, '받은 편지가 없습니다', list.x + list.w / 2, list.y + Math.round(list.h / 2) + 10, C.inkSoft, false)
+    // 필터 칩 — 전체 / 안 받음 / 첨부 있음 / 시스템
+    var fRects = filterRects(font, L)
+    for (i = 0; i < fRects.length; i++) {
+      var fr = fRects[i]
+      var fOn = (st.filter === fr.id)
+      var fHov = hit(mx, my, fr.x, fr.y, fr.w, fr.h)
+      drawChip(g, font, fr, fr.label, fOn, fHov)
+      clicks.push({ x: fr.x, y: fr.y, w: fr.w, h: fr.h, kind: 'filter', id: fr.id })
     }
 
-    var maxScroll = Math.max(0, st.mails.length - L.rows)
+    if (shown.length === 0) {
+      drawEnvelope(g, list.x + Math.round(list.w / 2) - 22, list.y + Math.round(list.h / 2) - 26, 44, 30, false)
+      var emptyText = allMails.length === 0 ? '받은 편지가 없습니다' : '해당 우편이 없습니다'
+      drawCenter(g, font, emptyText, list.x + list.w / 2, list.y + Math.round(list.h / 2) + 10, C.inkSoft, false)
+      if (allMails.length > 0 && st.filter !== 'all') {
+        drawCenter(g, font, curLabel + ' 필터', list.x + list.w / 2, list.y + Math.round(list.h / 2) + 22, C.inkFaint, false)
+      }
+    }
+
+    var maxScroll = Math.max(0, shown.length - L.rows)
     if (st.listScroll > maxScroll) st.listScroll = maxScroll
     if (st.listScroll < 0) st.listScroll = 0
     for (i = 0; i < L.rows; i++) {
       var idx = i + st.listScroll
-      if (idx >= mailCountOf(st)) break
-      var m = st.mails[idx]
+      if (idx >= shown.length) break
+      var m = shown[idx]
       var ry = L.listTop + i * (L.rowH + 2)
       var rx = list.x + 5
       var rw = list.w - 12
@@ -2767,7 +2960,7 @@
       }
       // 새 우편 점
       if (!m.read) drawWaxDot(g, rx + 5, ry + 5, 7)
-      var hasAtt = (m.items.length > 0 || m.money > 0)
+      var hasAtt = hasAttachOf(m)
       var stampW = (hasAtt && m.claimed) ? 22 : 0
       var tx = rx + (m.read ? 8 : 15)
       var rightEdge = rx + rw - 6 - stampW
@@ -2785,11 +2978,11 @@
     }
 
     // 스크롤 손잡이
-    if (st.mails.length > L.rows) {
+    if (shown.length > L.rows) {
       var sb = L.listScroll
       fillRect(g, sb.x, sb.y, sb.w, sb.h, (0x406E6654 | 0))
       var trackH = sb.h
-      var thumbH = Math.max(10, Math.round(trackH * L.rows / Math.max(1, st.mails.length)))
+      var thumbH = Math.max(10, Math.round(trackH * L.rows / Math.max(1, shown.length)))
       var t = maxScroll > 0 ? (st.listScroll / maxScroll) : 0
       var thumbY = sb.y + Math.round((trackH - thumbH) * t)
       if (!blitTex(g, 'scroll', sb.x - 1, thumbY, sb.w + 2, thumbH)) {
@@ -2889,7 +3082,7 @@
     }
 
     // 단추 — 수령 / 삭제
-    var canClaim = !m2.claimed && (m2.items.length > 0 || m2.money > 0)
+    var canClaim = !m2.claimed && hasAttachOf(m2)
     var claimLabel = m2.claimed ? '수령 완료' : '수령하기'
     drawButton(g, font, L.dClaim, claimLabel, 'green', canClaim, hit(mx, my, L.dClaim.x, L.dClaim.y, L.dClaim.w, L.dClaim.h))
     if (canClaim) clicks.push({ x: L.dClaim.x, y: L.dClaim.y, w: L.dClaim.w, h: L.dClaim.h, kind: 'claim' })
@@ -2898,7 +3091,7 @@
     clicks.push({ x: L.dDelete.x, y: L.dDelete.y, w: L.dDelete.w, h: L.dDelete.h, kind: 'delete' })
 
     // 수령 완료 도장 — 받은 우편에만 편지지 오른쪽 아래에 찍힌다
-    if (m2.claimed && (m2.items.length > 0 || m2.money > 0)) {
+    if (m2.claimed && hasAttachOf(m2)) {
       drawClaimStamp(g, font, d.x + d.w - 64, L.dBodyBottom - 56, 54)
     }
 
@@ -3444,8 +3637,12 @@
         st.picker = false
       }
       if (!st.isOp && st.tab === TAB.ADMIN) st.tab = TAB.INBOX
-      // 수령 결과에 맞는 효과음 (성공/실패)
-      if (st.msg && st.msg !== prevMsg) {
+      // 수령 결과에 맞는 효과음 (성공/실패) — 일괄 수령 응답은 결과 플래그로 고른다
+      if (st.claimJust) {
+        st.claimJust = false
+        if (st.claimOk) playSfxSet('receive')
+        else playSfxSet('error')
+      } else if (st.msg && st.msg !== prevMsg) {
         if (st.msg.indexOf('받았습니다') >= 0) playSfxSet('receive')
         else if (st.msg.indexOf('부족') >= 0 || st.msg.indexOf('못') >= 0 || st.msg.indexOf('없') >= 0) playSfxSet('error')
       }
@@ -3536,6 +3733,14 @@
   Mail.cli.personLabel = personLabel
   Mail.cli.clicks = function () { return (activeMail && activeMail.__clicks) ? activeMail.__clicks : [] }
   Mail.cli.design = { w: DW, h: DH, winX: WINX, winY: WINY, winW: WINW, winH: WINH }
+  // 받은함 필터 · 일괄 수령 도우미 (QA·다른 화면에서 확인)
+  Mail.cli.filters = FILTERS
+  Mail.cli.matchesFilter = matchesFilter
+  Mail.cli.filteredMails = filteredMails
+  Mail.cli.filterRects = filterRects
+  Mail.cli.claimableCount = claimableCount
+  Mail.cli.hasAttachOf = hasAttachOf
+  Mail.cli.isSystemMail = isSystemMail
 
   console.info('[우편함] 클라이언트 v1 준비 완료 — 인벤토리 9탭 일체형 · 다크 베이지 & 올리브')
 })()

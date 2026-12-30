@@ -1612,11 +1612,10 @@
     return { ok: false, left: left }
   }
 
-  // 받을 공간이 있는지 미리 계산 (가방을 건드리지 않는 시뮬레이션)
-  function canFit(p, list) {
-    if (!list || list.length === 0) return true
+  // 받을 공간 시뮬레이션 — 가방을 건드리지 않고 빈 칸·같은 스택 여유를 계산한다
+  function buildInvSim(p) {
     var inv = invOf(p)
-    if (!inv) return false
+    if (!inv) return null
     // inv.add 가 실제로 쓰는 칸은 핫바+메인(0~35)뿐이다.
     // 갑옷·왼손 칸(36~40)을 빈 공간으로 세면 공간이 있는 것처럼 보여
     // 수령 후 발밑 드롭/부분 지급이 생긴다.
@@ -1630,14 +1629,26 @@
       if (!rec) { sim.push({ key: '\u0000unknown' + i, count: 1, max: 1 }); continue }
       sim.push({ key: rec.key, count: rec.count, max: maxStackOf(rec) })
     }
+    return sim
+  }
+
+  // 시뮬레이션에 목록을 담아 본다. 다 들어가면 sim 에 반영하고 true, 아니면 sim 은 그대로 false.
+  function simTryReserve(sim, list) {
+    if (!list || list.length === 0) return true
+    if (!sim) return false
+    var trial = []
+    var i
+    for (i = 0; i < sim.length; i++) {
+      trial.push(sim[i] ? { key: sim[i].key, count: sim[i].count, max: sim[i].max } : null)
+    }
     for (var n = 0; n < list.length; n++) {
       var it = list[n]
       if (!Mail.makeStack(it.id, 1, it.comps)) return false
       var left = Math.max(1, Math.min(CFG.MAX_STACK_COUNT, Math.floor(Number(it.count) || 1)))
       var key = it.key ? String(it.key) : (String(it.id) + '\u0001' + Mail.compsKey(it.comps))
       var max = maxStackOf(it)
-      for (i = 0; i < size && left > 0; i++) {
-        var s = sim[i]
+      for (i = 0; i < trial.length && left > 0; i++) {
+        var s = trial[i]
         if (!s || s.key !== key) continue
         var room = s.max - s.count
         if (room <= 0) continue
@@ -1645,15 +1656,24 @@
         s.count += put
         left -= put
       }
-      for (i = 0; i < size && left > 0; i++) {
-        if (sim[i]) continue
+      for (i = 0; i < trial.length && left > 0; i++) {
+        if (trial[i]) continue
         var put2 = Math.min(max, left)
-        sim[i] = { key: key, count: put2, max: max }
+        trial[i] = { key: key, count: put2, max: max }
         left -= put2
       }
       if (left > 0) return false
     }
+    for (i = 0; i < trial.length; i++) sim[i] = trial[i]
     return true
+  }
+
+  // 받을 공간이 있는지 미리 계산 (가방을 건드리지 않는 시뮬레이션)
+  function canFit(p, list) {
+    if (!list || list.length === 0) return true
+    var sim = buildInvSim(p)
+    if (!sim) return false
+    return simTryReserve(sim, list)
   }
 
   function encodeInv(p) {
@@ -2018,7 +2038,8 @@
         m.id, m.fromName, Math.floor(Mail.numOf(m.sentAt, 0)),
         m.read ? 1 : 0, m.claimed ? 1 : 0,
         m.title, m.body, Math.max(0, Math.floor(Mail.numOf(m.money, 0))),
-        m.items.length
+        m.items.length, Math.floor(Mail.numOf(m.flags, 0)),
+        (hasAttach(m) || (m.claimed && !!m.claimId)) ? 1 : 0
       ]))
     }
     return { text: out.join('\n'), sorted: sorted }
@@ -2128,6 +2149,11 @@
       adminCount: secAdmin ? targets.length : 0,
       adminOnline: secAdmin ? onlineN : 0,
       adminList: secAdmin ? encodeTargets(server, targets) : '',
+      claimResult: (extra && extra.claimResult) ? 1 : 0,
+      claimOk: (extra && extra.claimOk) ? 1 : 0,
+      claimDone: (extra && extra.claimDone) ? Math.floor(Mail.numOf(extra.claimDone, 0)) : 0,
+      claimPartial: (extra && extra.claimPartial) ? Math.floor(Mail.numOf(extra.claimPartial, 0)) : 0,
+      claimRemaining: (extra && extra.claimRemaining) ? Math.floor(Mail.numOf(extra.claimRemaining, 0)) : 0,
       now: nowMs()
     }
     var stateHash = Mail.hashStr(data.mails + '\n' + data.atts + '\n' + data.people + '\n' +
@@ -3224,6 +3250,12 @@
     return { ok: res.failed === 0, why: why, given: res.given, money: res.money, dropped: 0, failed: res.failed }
   }
 
+  // 일괄 수령 — 한 번에 계획하고 한 번에 잠근다.
+  //   ① 가방 시뮬레이션으로 '지금 넣을 수 있는 우편'만 고른다 (오래된 순).
+  //      공간이 모자란 우편은 건드리지 않고 미수령 그대로 둔다 — 아이템 증발 없음.
+  //   ② 고른 우편 전부를 claimed+claimId 로 한 번에 저장.
+  //   ③ 넘겨줄 목록(mail_out)에 결정적 oid 로 먼저 기록 → 편지 비움 → 실제 지급.
+  //      중간에 꺼져도 reconcileClaims 가 같은 oid 로 중복 없이 마저 지급한다.
   function claimAll(server, p) {
     if (!p) return { ok: false, why: '플레이어를 찾지 못했습니다.' }
     var u = uuidOf(p)
@@ -3236,34 +3268,142 @@
     var targets = []
     var i
     for (i = 0; i < mine.length; i++) {
-      if (!mine[i].claimed) targets.push(mine[i])
+      // 첨부가 있는 미수령 우편만 수령 대상 (본문만 있는 편지는 건드리지 않는다)
+      if (!mine[i].claimed && hasAttach(mine[i])) targets.push(mine[i])
     }
-    if (targets.length === 0 && pre.given === 0 && pre.money === 0) {
-      return { ok: false, why: '받을 첨부가 없습니다.' }
+    var preGot = Math.floor(Mail.numOf(pre.given, 0))
+    var preMoney = Math.floor(Mail.numOf(pre.money, 0))
+    if (targets.length === 0) {
+      if (preGot > 0 || preMoney > 0) {
+        var preBits = []
+        if (preGot > 0) preBits.push('아이템 ' + preGot + '칸')
+        if (preMoney > 0) preBits.push(Mail.fmtMoney(preMoney) + '원')
+        var whyPre = '보류 중이던 첨부를 받았습니다 — ' + preBits.join(' · ')
+        return { ok: pre.failed === 0, why: whyPre, done: 0, partial: 0, remaining: 0,
+          skippedSpace: 0, skippedBad: 0, given: preGot, money: preMoney, failed: pre.failed }
+      }
+      return { ok: false, why: '받을 첨부가 없습니다.', done: 0, partial: 0, remaining: 0,
+        skippedSpace: 0, skippedBad: 0, given: 0, money: 0, failed: 0 }
     }
-    // 한 통씩 시도한다 — 공간이 모자란 통만 보류하고 나머지는 받는다
-    var given = pre.given
-    var money = pre.money
-    var done = 0
-    var failed = 0
+    // ① 계획 — 가방 시뮬레이션에 담아 보고 들어가는 우편만 고른다
+    var sim = buildInvSim(p)
+    var plan = []
+    var skippedSpace = 0
+    var skippedBad = 0
+    var j
+    var k
     for (i = 0; i < targets.length; i++) {
-      var sub = claimOne(server, p, targets[i].id)
-      if (sub && (sub.ok || sub.given > 0 || sub.money > 0)) {
-        if (sub.ok) done++
-        else failed++
-        given += Math.floor(Mail.numOf(sub.given, 0))
-        money += Math.floor(Mail.numOf(sub.money, 0))
+      var m = targets[i]
+      var items = (m.items || []).slice()
+      var money = Math.max(0, Math.floor(Mail.numOf(m.money, 0)))
+      var bad = false
+      for (k = 0; k < items.length; k++) {
+        if (!validateRec(items[k])) { bad = true; break }
+      }
+      if (bad) { skippedBad++; continue }
+      if (items.length > 0 && !simTryReserve(sim, items)) { skippedSpace++; continue }
+      plan.push({ m: m, items: items, money: money, claimId: '' })
+    }
+    var remaining = skippedSpace + skippedBad
+    if (plan.length === 0) {
+      var whyNone = skippedBad > 0
+        ? ('첨부 아이템을 만들 수 없어 받지 못했습니다. 운영자에게 알려 주세요. (잔여 ' + targets.length + '건)')
+        : ('가방 공간이 부족합니다. 칸을 비우고 다시 시도해 주세요. (잔여 ' + targets.length + '건)')
+      return { ok: false, why: whyNone, done: 0, partial: 0, remaining: remaining,
+        skippedSpace: skippedSpace, skippedBad: skippedBad, given: 0, money: 0, failed: targets.length }
+    }
+    // ② 고른 우편을 한 번에 잠근다 (claimed + read + 결정적 claimId)
+    var stamp = nowMs()
+    for (j = 0; j < plan.length; j++) {
+      var cid = 'c' + Mail.hashStr(plan[j].m.id + '|' + u + '|' + stamp + '|' + j + '|' + Math.random()).substring(0, 12)
+      plan[j].claimId = cid
+      plan[j].m.claimed = true
+      plan[j].m.read = true
+      plan[j].m.claimId = cid
+    }
+    if (!saveBox(server, box)) {
+      return { ok: false, why: '수령 기록을 저장하지 못했습니다. 잠시 뒤 다시 시도해 주세요.',
+        done: 0, partial: 0, remaining: targets.length, skippedSpace: skippedSpace, skippedBad: skippedBad,
+        given: 0, money: 0, failed: targets.length }
+    }
+    // ③ 넘겨줄 목록에 먼저 기록 (결정적 oid — 다시 기록해도 중복 없음)
+    var pushed = []
+    for (j = 0; j < plan.length; j++) {
+      if (!pushOutbox(server, u, plan[j].m.toName, plan[j].items, plan[j].money, plan[j].claimId)) continue
+      pushed.push(plan[j])
+    }
+    // ④ 기록을 마친 편지의 첨부를 비운다 (기록 못 한 편지는 첨부를 남겨 두어 reconcileClaims 가 마저 처리)
+    for (j = 0; j < pushed.length; j++) {
+      pushed[j].m.items = []
+      pushed[j].m.money = 0
+    }
+    if (pushed.length > 0) saveBox(server, box)
+    // ⑤ 실제 지급 — 가방에 안 들어가면 발밑에 떨어뜨리지 않고 넘겨줄 목록에 보류
+    var res = deliverOutbox(server, p)
+    var given = preGot + Math.floor(Mail.numOf(res.given, 0))
+    var moneyGot = preMoney + Math.floor(Mail.numOf(res.money, 0))
+    // ⑥ 우편별 결과 확인 — 잠긴 편지가 비워졌고 넘겨줄 목록에도 안 남았으면 지급 완료
+    var leftMap = {}
+    var leftList = outboxEntries(server)
+    for (i = 0; i < leftList.length; i++) {
+      if (String(leftList[i].uuid) === String(u)) leftMap[String(leftList[i].oid)] = 1
+    }
+    var boxAfter = loadBox(server)
+    var done = 0
+    var partial = 0
+    var itemSlots = 0
+    var moneySum = 0
+    for (j = 0; j < plan.length; j++) {
+      var q = plan[j]
+      var mm2 = boxAfter.byId[q.m.id]
+      var cleared = !mm2 || (((mm2.items || []).length === 0) && Math.floor(Mail.numOf(mm2.money, 0)) === 0)
+      var rem = 0
+      for (k = 0; k < q.items.length; k++) {
+        if (leftMap[q.claimId + '-' + k]) rem++
+      }
+      if (q.money > 0 && leftMap[q.claimId + '-money']) rem++
+      if (cleared && rem === 0) {
+        done++
+        itemSlots += q.items.length
+        moneySum += q.money
       } else {
-        failed++
+        partial++
       }
     }
-    if (done === 0 && given === 0 && money === 0) {
-      return { ok: false, why: '받지 못했습니다. 가방 공간을 확인하고 다시 시도해 주세요.' }
+    // ⑦ 요약 문구 — 예: 우편 4건 수령 완료 · 잔여 1건(인벤토리 부족)
+    var why = ''
+    if (done > 0) {
+      why = '우편 ' + done + '건 수령 완료'
+      if (remaining === 0 && partial === 0) {
+        if (itemSlots > 0) why += ' · 아이템 ' + itemSlots + '칸'
+        if (moneySum > 0) why += ' · ' + Mail.fmtMoney(moneySum) + '원'
+      }
     }
-    var why = done + '통의 첨부를 받았습니다 — 아이템 ' + given + '칸' +
-      (money > 0 ? ' · ' + Mail.fmtMoney(money) + '원' : '')
-    if (failed > 0) why = why + ' (' + failed + '통은 가방 공간 부족으로 보류)'
-    return { ok: failed === 0, why: why, done: done, given: given, money: money, failed: failed }
+    if (partial > 0) why += (why ? ' · ' : '') + '보류 ' + partial + '건(지급 대기)'
+    if (remaining > 0) {
+      var leftBits = []
+      if (skippedSpace > 0) leftBits.push('인벤토리 부족 ' + skippedSpace)
+      if (skippedBad > 0) leftBits.push('아이템 오류 ' + skippedBad)
+      var leftText = (skippedSpace > 0 && skippedBad === 0) ? '인벤토리 부족' : leftBits.join(', ')
+      why += (why ? ' · ' : '') + '잔여 ' + remaining + '건(' + leftText + ')'
+    }
+    if (done === 0) {
+      if (partial > 0 && (given > 0 || moneyGot > 0)) why = '일부만 수령 — ' + (why || '잔여 첨부 없음')
+      else why = '받지 못했습니다 — ' + (why || '잔여 첨부 없음')
+    }
+    var auditItems = []
+    for (j = 0; j < plan.length; j++) {
+      for (k = 0; k < plan[j].items.length; k++) auditItems.push(plan[j].items[k].id + 'x' + plan[j].items[k].count)
+    }
+    auditLog({ kind: 'mail_claim_all', player: playerName(p), uuid: u, counterparty: '일괄 수령',
+      item: auditItems.join(','), count: plan.length, amount: moneySum,
+      balanceBefore: -1, balanceAfter: balanceOf(p), ref: '',
+      note: '일괄 수령 · ' + why })
+    return {
+      ok: remaining === 0 && partial === 0, why: why, done: done, partial: partial, remaining: remaining,
+      skippedSpace: skippedSpace, skippedBad: skippedBad, given: given, money: moneyGot,
+      failed: remaining + partial, toast: why
+    }
   }
 
   function deleteMail(server, p, mailId, confirm) {
@@ -3879,7 +4019,14 @@
     }
     if (act === ACT.CLAIM_ALL) {
       var resAll = claimAll(server, p)
-      sendStateTo(server, p, resAll && resAll.why ? resAll.why : '', null)
+      var claimExtra = {
+        claimResult: 1,
+        claimOk: !!(resAll && resAll.ok),
+        claimDone: resAll ? Math.floor(Mail.numOf(resAll.done, 0)) : 0,
+        claimPartial: resAll ? Math.floor(Mail.numOf(resAll.partial, 0)) : 0,
+        claimRemaining: resAll ? Math.floor(Mail.numOf(resAll.remaining, 0)) : 0
+      }
+      sendStateTo(server, p, resAll && resAll.why ? resAll.why : '', claimExtra)
       return
     }
     if (act === ACT.DELETE) {
