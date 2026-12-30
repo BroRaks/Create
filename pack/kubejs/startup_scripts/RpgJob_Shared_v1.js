@@ -1,6 +1,16 @@
 // kubejs/startup_scripts/RpgJob_Shared_v1.js
-// ⚔️ RRPG 직업 4종 — 공용 정의 + 전직 8종 · 직업 장비·초보자 나무검·직업 초기화권 아이템 등록 (v4 · 2026-12-25)
+// ⚔️ RRPG 직업 4종 — 공용 정의 + 전직 8종 · 직업 장비·초보자 나무검·직업 초기화권 아이템 등록 (v5 · 2026-12-30)
 //
+//   · 2026-12-30 방어구 5단계 체계 (형락님: "1렙 5렙 10렙 15렙 20렙 방어구 만들어줘 전직업" · "1렙은 공용으로" ·
+//       "방어구이미지는 내가 나중에 이쁜거찾아볼테니 대충만들어"):
+//       Lv.1  kubejs:lv1_common_{helmet,chestplate,leggings,boots}  「초보 모험가」 — 전 직업·무직 공용 · 필요 레벨 Lv.1 · 합계 4
+//       Lv.5  kubejs:{warrior,rogue,archer,mage}_{helmet,chestplate,leggings,boots}  직업 기본 세트 — 필요 레벨 Lv.5 · job.armor
+//       Lv.10 kubejs:lv10_{job}_{part} — 필요 레벨 Lv.10 · job.armor10
+//       Lv.15 kubejs:lv15_{job}_{part} — 필요 레벨 Lv.15 · job.armor15
+//       Lv.20 kubejs:lv20_{job}_{part} — 필요 레벨 Lv.20 · job.armor20 (2026-12-25 추가분)
+//       각 직업 세트는 부위별 방어력 단조 증가(역전 0) · 4부위 풀세트 보너스(job.setBonus — 체력/치명타/마나 회복).
+//       Lv.10 · Lv.15 아이콘은 임시 16×16 플레이스홀더(같은 이름의 textures/item/<id>.png 를 덮어쓰면 교체된다).
+//       3D 착용 모델은 Lv.5 기본 세트와 Lv.20 세트만 있다(raks_mobs JobArmorGeoRender). Lv.1·Lv.10·Lv.15는 바닐라 가죽 갑옷 외형.
 //   · 2026-12-25 Lv.20 직업 방어구 16종 추가: kubejs:lv20_{warrior,rogue,archer,mage}_{helmet,chestplate,leggings,boots}
 //       필요 레벨 Lv.20 · 해당 직업 전용 · 기본(Lv.5) 세트보다 높은 방어력(armor20) · 4부위 세트 착용 시 세트 보너스(체력 등)
 //       3D 착용 모델은 raks_mobs GeoArmorRenderer (geo/armor/lv20_<job>_armor.geo.json + textures/armor/lv20_<job>_armor.png).
@@ -41,7 +51,7 @@
 //   ※ startup 파일이라 바꾸면 게임을 "재시작"해야 적용됩니다.
 //   Rhino 규칙: var 만 · 화살표 함수/템플릿 금지.
 global.RpgJob = (function () {
-  var VERSION = 4
+  var VERSION = 5
   var DIM = 'kubejs:rrpg'
   var CHANGE_COOLDOWN_MS = 60 * 60 * 1000
   // 직업 초기화권 — 능력치 창의 [직업 초기화] 버튼으로만 소모한다(우클릭 사용 없음).
@@ -79,9 +89,76 @@ global.RpgJob = (function () {
   var LV20_TIER = 'lv20'
   var LV20_REQ_LEVEL = 20
   // 4부위 Lv.20 세트(직업 일치 · Lv.20 이상 · RRPG) 최대 체력 보너스 — RpgJob_Server.applyJob 이 MAX_HEALTH 에 더한다.
+  //   (2026-12-30부터 직업별 세트 보너스는 job.setBonus 가 단일 원본이다 — 이 표는 하위 호환용으로 같은 값을 유지한다.)
   var LV20_SET_HP = { warrior: 10, rogue: 4, archer: 6, mage: 4 }
   // 도적 Lv.20 풀세트 추가 치명타 확률 (+2%p) — J.srv.critBaseOf 가 합산한다.
   var LV20_ROGUE_SET_CRIT = 0.02
+
+  // ── 방어구 5단계 티어 (2026-12-30) ───────────────────────────────
+  //   lv5(기본) · lv10 · lv15 · lv20 — gearOf 가 tier·reqLevel·armor 를 돌려준다.
+  //   lv5 만 job.gear 배열에 무기(0)·부적(5)이 같이 들어 있어 투구~신발은 인덱스 1~4다(나머지 티어는 4부위 배열 인덱스 0~3 = slot 1~4).
+  var TIER_LV5 = 'lv5'
+  var TIER_LV10 = 'lv10'
+  var TIER_LV15 = 'lv15'
+  var LV5_REQ_LEVEL = 5
+  var LV10_REQ_LEVEL = 10
+  var LV15_REQ_LEVEL = 15
+  var TIER_DEFS = [
+    { tier: TIER_LV5, level: LV5_REQ_LEVEL, armorKey: 'armor', gearKey: 'gear', namesKey: 'gearNames', base: true },
+    { tier: TIER_LV10, level: LV10_REQ_LEVEL, armorKey: 'armor10', gearKey: 'gear10', namesKey: 'gear10Names' },
+    { tier: TIER_LV15, level: LV15_REQ_LEVEL, armorKey: 'armor15', gearKey: 'gear15', namesKey: 'gear15Names' },
+    { tier: LV20_TIER, level: LV20_REQ_LEVEL, armorKey: 'armor20', gearKey: 'gear20', namesKey: 'gear20Names' }
+  ]
+
+  // ── Lv.1 공용 방어구 (2026-12-30) — 「초보 모험가」 세트 ───────────
+  //   전 직업·무직 공용 · 필요 레벨 Lv.1 · 부위당 방어력 1 (합계 4). 직업 제한 없음(RpgJob.gearOf 에는 잡히지 않는다).
+  //   RRPG 방어력 표는 RpgGearStats_Shared.commonArmorOf 가 이 표를 읽는다 — 여기가 단일 원본.
+  var LV1_COMMON = {
+    tier: 'lv1',
+    reqLevel: 1,
+    armor: [1, 1, 1, 1],
+    gear: ['kubejs:lv1_common_helmet', 'kubejs:lv1_common_chestplate', 'kubejs:lv1_common_leggings', 'kubejs:lv1_common_boots'],
+    gearNames: ['초보 모험가 투구', '초보 모험가 갑옷', '초보 모험가 바지', '초보 모험가 신발']
+  }
+  // 티어 → 필요 레벨 ('lv1' 1 · 'lv5' 5 · 'lv10' 10 · 'lv15' 15 · 'lv20' 20). 모르는 값은 0.
+  function tierLevelOf(tier) {
+    var t = String(tier || '')
+    if (t === LV1_COMMON.tier) return LV1_COMMON.reqLevel
+    for (var i = 0; i < TIER_DEFS.length; i++) if (TIER_DEFS[i].tier === t) return TIER_DEFS[i].level
+    return 0
+  }
+  function isCommonGear(itemId) {
+    var s = String(itemId || '')
+    for (var i = 0; i < LV1_COMMON.gear.length; i++) if (LV1_COMMON.gear[i] === s) return true
+    return false
+  }
+  // 직업 세트의 4부위 풀세트 보너스 (2026-12-30 — job.setBonus 가 원본). 없으면 0값.
+  //   반환 { tier, hp, crit, manaRegen } — hp 최대 체력 · crit 치명타 확률(비율) · manaRegen 마나 회복/초
+  //   Lv.5 기본 세트는 세트 보너스가 없다(0). Lv.20 은 기존 값 그대로(전사 체력 10 · 도적 체력 4+치명타 2%p · 궁수 체력 6 · 법사 체력 4)에
+  //   직업 정체성에 맞춘 치명타(궁수)·마나 회복(법사)을 더했다.
+  function setBonusOf(jobId, tier) {
+    var out = { tier: String(tier || ''), hp: 0, crit: 0, manaRegen: 0 }
+    var job = jobById(jobId)
+    var t = String(tier || '')
+    if (!job || !job.setBonus) return out
+    var sb = job.setBonus[t]
+    if (!sb) return out
+    out.hp = Number(sb.hp) || 0
+    out.crit = Number(sb.crit) || 0
+    out.manaRegen = Number(sb.manaRegen) || 0
+    return out
+  }
+  // 세트 보너스 한줄 문구 — 예) '최대 체력 +3' · '치명타 확률 +1%p' · '마나 회복 +1/초' (없으면 '')
+  function setBonusTextOf(jobId, tier) {
+    var sb = setBonusOf(jobId, tier)
+    var parts = []
+    if (sb.hp > 0) parts.push('최대 체력 +' + String(sb.hp))
+    if (sb.crit > 0) parts.push('치명타 확률 +' + String(Math.round(sb.crit * 1000) / 10) + '%p')
+    if (sb.manaRegen > 0) parts.push('마나 회복 +' + String(sb.manaRegen) + '/초')
+    var out = ''
+    for (var i = 0; i < parts.length; i++) out += (out ? ' · ' : '') + parts[i]
+    return out
+  }
 
   // 장비 부위 순서: 무기 · 투구 · 갑옷 · 바지 · 신발 · 장신구(charm)
   // armor: RRPG + 해당 직업 + 요구 레벨일 때 서버가 붙이는 방어력 (부위별)
@@ -95,11 +172,21 @@ global.RpgJob = (function () {
       passive: '최대 체력 +4 · 방패 착용 시 받는 피해 -15%',
       weapon: 'kubejs:warrior_sword', weaponName: '전사 검', weaponBonus: 2.4,
       armor: [2, 3, 2, 1],
+      armor10: [2, 4, 2, 2],
+      armor15: [3, 4, 3, 2],
       armor20: [3, 5, 3, 2],
+      // 4부위 풀세트 보너스 — 전사는 체력(탱커). Lv.20 10 은 기존값 그대로.
+      setBonus: { lv10: { hp: 3 }, lv15: { hp: 6 }, lv20: { hp: 10 } },
       advancements: ['guardian', 'berserker'],
       gear: ['kubejs:warrior_sword', 'kubejs:warrior_helmet', 'kubejs:warrior_chestplate',
         'kubejs:warrior_leggings', 'kubejs:warrior_boots', 'kubejs:warrior_charm'],
       gearNames: ['전사 검', '전사 투구', '전사 갑옷', '전사 바지', '전사 신발', '전사 부적'],
+      gear10: ['kubejs:lv10_warrior_helmet', 'kubejs:lv10_warrior_chestplate',
+        'kubejs:lv10_warrior_leggings', 'kubejs:lv10_warrior_boots'],
+      gear10Names: ['강철 파수꾼 투구', '강철 파수꾼 갑옷', '강철 파수꾼 바지', '강철 파수꾼 신발'],
+      gear15: ['kubejs:lv15_warrior_helmet', 'kubejs:lv15_warrior_chestplate',
+        'kubejs:lv15_warrior_leggings', 'kubejs:lv15_warrior_boots'],
+      gear15Names: ['철벽 근위 투구', '철벽 근위 갑옷', '철벽 근위 바지', '철벽 근위 신발'],
       gear20: ['kubejs:lv20_warrior_helmet', 'kubejs:lv20_warrior_chestplate',
         'kubejs:lv20_warrior_leggings', 'kubejs:lv20_warrior_boots'],
       gear20Names: ['성전 판금 투구', '성전 판금 갑옷', '성전 판금 바지', '성전 판금 신발']
@@ -110,11 +197,21 @@ global.RpgJob = (function () {
       passive: '치명타 10% (피해 +50%) · 스텝/구르기 재충전 +20% (왼쪽 Alt)',
       weapon: 'kubejs:rogue_dagger', weaponName: '도적 단검', weaponBonus: 1.8,
       armor: [1, 2, 1, 1],
+      armor10: [2, 2, 2, 1],
+      armor15: [2, 3, 2, 1],
       armor20: [2, 3, 2, 2],
+      // 4부위 풀세트 보너스 — 도적은 치명타. Lv.20 +2%p 는 기존값 그대로(LV20_ROGUE_SET_CRIT).
+      setBonus: { lv10: { crit: 0.01 }, lv15: { crit: 0.015 }, lv20: { hp: 4, crit: 0.02 } },
       advancements: ['assassin', 'dualist'],
       gear: ['kubejs:rogue_dagger', 'kubejs:rogue_helmet', 'kubejs:rogue_chestplate',
         'kubejs:rogue_leggings', 'kubejs:rogue_boots', 'kubejs:rogue_charm'],
       gearNames: ['도적 단검', '도적 두건', '도적 가죽갑옷', '도적 바지', '도적 신발', '도적 부적'],
+      gear10: ['kubejs:lv10_rogue_helmet', 'kubejs:lv10_rogue_chestplate',
+        'kubejs:lv10_rogue_leggings', 'kubejs:lv10_rogue_boots'],
+      gear10Names: ['그림자 추적자 두건', '그림자 추적자 가죽갑옷', '그림자 추적자 바지', '그림자 추적자 신발'],
+      gear15: ['kubejs:lv15_rogue_helmet', 'kubejs:lv15_rogue_chestplate',
+        'kubejs:lv15_rogue_leggings', 'kubejs:lv15_rogue_boots'],
+      gear15Names: ['검은달 두건', '검은달 가죽갑옷', '검은달 바지', '검은달 신발'],
       gear20: ['kubejs:lv20_rogue_helmet', 'kubejs:lv20_rogue_chestplate',
         'kubejs:lv20_rogue_leggings', 'kubejs:lv20_rogue_boots'],
       gear20Names: ['밤그림자 두건', '밤그림자 가죽갑옷', '밤그림자 바지', '밤그림자 신발']
@@ -127,11 +224,21 @@ global.RpgJob = (function () {
       //   (기존 minecraft:bow + custom_data raks_job=archer 표식 활도 서버 판정에서 계속 궁수 활로 호환한다)
       weapon: 'kubejs:archer_bow', weaponName: '궁수 활', weaponBonus: 2,
       armor: [1, 3, 1, 1],
+      armor10: [2, 3, 2, 1],
+      armor15: [2, 4, 2, 1],
       armor20: [2, 4, 2, 2],
+      // 4부위 풀세트 보너스 — 궁수는 치명타 중심(Lv.10·15) → Lv.20 은 체력 +6(기존) + 치명타 +3%p.
+      setBonus: { lv10: { crit: 0.01 }, lv15: { crit: 0.02 }, lv20: { hp: 6, crit: 0.03 } },
       advancements: ['ranger', 'sniper'],
       gear: ['kubejs:archer_bow', 'kubejs:archer_helmet', 'kubejs:archer_chestplate',
         'kubejs:archer_leggings', 'kubejs:archer_boots', 'kubejs:archer_charm'],
       gearNames: ['궁수 활', '궁수 모자', '궁수 갑옷', '궁수 바지', '궁수 신발', '궁수 부적'],
+      gear10: ['kubejs:lv10_archer_helmet', 'kubejs:lv10_archer_chestplate',
+        'kubejs:lv10_archer_leggings', 'kubejs:lv10_archer_boots'],
+      gear10Names: ['숲의 사냥꾼 모자', '숲의 사냥꾼 코트', '숲의 사냥꾼 바지', '숲의 사냥꾼 신발'],
+      gear15: ['kubejs:lv15_archer_helmet', 'kubejs:lv15_archer_chestplate',
+        'kubejs:lv15_archer_leggings', 'kubejs:lv15_archer_boots'],
+      gear15Names: ['폭풍 명사수 모자', '폭풍 명사수 코트', '폭풍 명사수 바지', '폭풍 명사수 신발'],
       gear20: ['kubejs:lv20_archer_helmet', 'kubejs:lv20_archer_chestplate',
         'kubejs:lv20_archer_leggings', 'kubejs:lv20_archer_boots'],
       gear20Names: ['마녀사냥꾼 모자', '마녀사냥꾼 코트', '마녀사냥꾼 바지', '마녀사냥꾼 신발']
@@ -141,12 +248,23 @@ global.RpgJob = (function () {
       mainStats: '지능 · 행운',
       passive: '지팡이 착용 시 최대 마나 +20',
       weapon: 'kubejs:mage_staff', weaponName: '법사 지팡이', weaponBonus: 4,
-      armor: [1, 1, 1, 1],
+      // 2026-12-30: Lv.1 공용(합계 4)보다 Lv.5 법사 세트가 높아야 해서 가슴을 1→2 로 올렸다(합계 5, Lv.10 6 → Lv.15 7 → Lv.20 8).
+      armor: [1, 2, 1, 1],
+      armor10: [1, 2, 2, 1],
+      armor15: [2, 2, 2, 1],
       armor20: [2, 2, 2, 2],
+      // 4부위 풀세트 보너스 — 법사는 마나 회복(Lv.10·15) → Lv.20 은 체력 +4(기존) + 마나 회복 +2/초.
+      setBonus: { lv10: { manaRegen: 1 }, lv15: { manaRegen: 1.5 }, lv20: { hp: 4, manaRegen: 2 } },
       advancements: ['elementalist', 'priest'],
       gear: ['kubejs:mage_staff', 'kubejs:mage_helmet', 'kubejs:mage_chestplate',
         'kubejs:mage_leggings', 'kubejs:mage_boots', 'kubejs:mage_charm'],
       gearNames: ['법사 지팡이', '법사 모자', '법사 로브', '법사 바지', '법사 신발', '법사 부적'],
+      gear10: ['kubejs:lv10_mage_helmet', 'kubejs:lv10_mage_chestplate',
+        'kubejs:lv10_mage_leggings', 'kubejs:lv10_mage_boots'],
+      gear10Names: ['별의 학도 모자', '별의 학도 로브', '별의 학도 바지', '별의 학도 신발'],
+      gear15: ['kubejs:lv15_mage_helmet', 'kubejs:lv15_mage_chestplate',
+        'kubejs:lv15_mage_leggings', 'kubejs:lv15_mage_boots'],
+      gear15Names: ['신비의 현자 모자', '신비의 현자 로브', '신비의 현자 바지', '신비의 현자 신발'],
       gear20: ['kubejs:lv20_mage_helmet', 'kubejs:lv20_mage_chestplate',
         'kubejs:lv20_mage_leggings', 'kubejs:lv20_mage_boots'],
       gear20Names: ['성운 대법관 모자', '성운 대법관 로브', '성운 대법관 바지', '성운 대법관 신발']
@@ -220,6 +338,9 @@ global.RpgJob = (function () {
     return null
   }
   // 아이템ID → { job, slot } (slot: 0 무기 · 1 투구 · 2 갑옷 · 3 바지 · 4 신발 · 5 장신구)
+  //   · 방어구 부위(1~4)는 티어 정보를 함께 돌려준다: tier('lv5'|'lv10'|'lv15'|'lv20') · reqLevel(5/10/15/20) · armor(티어 방어력 배열)
+  //     — 무기(0)·부적(5)·옛 도사 방어구는 tier/reqLevel 이 없다(옛 도사는 기존처럼 제한 없음).
+  //   · Lv.1 공용 방어구(kubejs:lv1_common_*)는 직업 제한이 없어 여기서 null — RpgGearStats_Shared.commonArmorOf 가 LV1_COMMON 표로 찾는다.
   //   · 궁수 기본 활은 전용 ID(kubejs:archer_bow)라 다른 직업 무기처럼 ID 만으로 판정한다.
   //   · 옛 바닐라 활(minecraft:bow + custom_data raks_job=archer)은 ID 로는 구분이 안 되므로
   //     서버(RpgJob_Server_v1.js isArcherBow)가 custom_data 표식으로 판정한다(여기 표에는 넣지 않는다).
@@ -227,14 +348,20 @@ global.RpgJob = (function () {
     var s = String(itemId || '')
     for (var i = 0; i < JOBS.length; i++) {
       for (var j = 0; j < JOBS[i].gear.length; j++) {
-        if (JOBS[i].gear[j] === s) return { job: JOBS[i], slot: j }
+        if (JOBS[i].gear[j] !== s) continue
+        // 기본(Lv.5) 세트 — 투구·갑옷·바지·신발(인덱스 1~4 = slot 1~4)
+        if (j >= 1 && j <= 4) return { job: JOBS[i], slot: j, tier: TIER_LV5, reqLevel: LV5_REQ_LEVEL, armor: JOBS[i].armor }
+        return { job: JOBS[i], slot: j }
       }
     }
-    // Lv.20 직업 방어구 — slot 1~4(투구·갑옷·바지·신발), tier 'lv20' · reqLevel 20 · armor = armor20
-    for (var a = 0; a < JOBS.length; a++) {
-      var g20 = JOBS[a].gear20 || []
-      for (var b = 0; b < g20.length; b++) {
-        if (g20[b] === s) return { job: JOBS[a], slot: b + 1, tier: LV20_TIER, reqLevel: LV20_REQ_LEVEL, armor: JOBS[a].armor20 }
+    // Lv.10 · Lv.15 · Lv.20 직업 방어구 — slot 1~4(투구·갑옷·바지·신발) · tier · reqLevel 10/15/20 · armor = armor10/armor15/armor20
+    for (var t = 1; t < TIER_DEFS.length; t++) {
+      var td = TIER_DEFS[t]
+      for (var a = 0; a < JOBS.length; a++) {
+        var arr = JOBS[a][td.gearKey] || []
+        for (var b = 0; b < arr.length; b++) {
+          if (arr[b] === s) return { job: JOBS[a], slot: b + 1, tier: td.tier, reqLevel: td.level, armor: JOBS[a][td.armorKey] }
+        }
       }
     }
     var mage = null
@@ -246,7 +373,7 @@ global.RpgJob = (function () {
     }
     return null
   }
-  // 직업 방어구 1부위의 목표 방어력 — Lv.20 세트는 armor20, 기본 세트는 job.armor
+  // 직업 방어구 1부위의 목표 방어력 — info.armor(티어 배열) 우선, 없으면 job.armor(기본·옛 도사)
   function jobArmorValueOf(info, slotIdx) {
     if (!info) return 0
     var arr = info.armor || (info.job && info.job.armor) || []
@@ -254,7 +381,7 @@ global.RpgJob = (function () {
     var v = Number(arr[idx])
     return (isFinite(v) && v > 0) ? v : 0
   }
-  // 직업 장비의 필요 레벨 — Lv.20 세트 20 · 기본 세트/옛 도사 0(제한 없음)
+  // 직업 장비의 필요 레벨 — Lv.5·10·15·20 세트는 그 레벨 · 무기·부적·옛 도사 0(제한 없음)
   function gearReqLevelOf(itemId) {
     var gi = gearOf(itemId)
     if (!gi) return 0
@@ -265,6 +392,13 @@ global.RpgJob = (function () {
   function isLv20Gear(itemId) {
     var gi = gearOf(itemId)
     return !!(gi && gi.tier === LV20_TIER)
+  }
+  // 아이템의 방어구 티어 — 'lv1'|'lv5'|'lv10'|'lv15'|'lv20', 방어구가 아니면 ''
+  function armorTierOf(itemId) {
+    if (isCommonGear(itemId)) return LV1_COMMON.tier
+    var gi = gearOf(itemId)
+    if (!gi || !(gi.slot >= 1 && gi.slot <= 4)) return ''
+    return String(gi.tier || '')
   }
 
   // ── 전직 조회 ────────────────────────────────────────────────────
@@ -433,11 +567,24 @@ global.RpgJob = (function () {
     LV20_REQ_LEVEL: LV20_REQ_LEVEL,
     LV20_SET_HP: LV20_SET_HP,
     LV20_ROGUE_SET_CRIT: LV20_ROGUE_SET_CRIT,
+    TIER_LV5: TIER_LV5,
+    TIER_LV10: TIER_LV10,
+    TIER_LV15: TIER_LV15,
+    LV5_REQ_LEVEL: LV5_REQ_LEVEL,
+    LV10_REQ_LEVEL: LV10_REQ_LEVEL,
+    LV15_REQ_LEVEL: LV15_REQ_LEVEL,
+    TIER_DEFS: TIER_DEFS,
+    LV1_COMMON: LV1_COMMON,
+    tierLevelOf: tierLevelOf,
+    isCommonGear: isCommonGear,
+    setBonusOf: setBonusOf,
+    setBonusTextOf: setBonusTextOf,
     jobById: jobById,
     gearOf: gearOf,
     jobArmorValueOf: jobArmorValueOf,
     gearReqLevelOf: gearReqLevelOf,
     isLv20Gear: isLv20Gear,
+    armorTierOf: armorTierOf,
     advById: advById,
     advancementsForJob: advancementsForJob,
     advOfJobStyle: advOfJobStyle,
@@ -528,39 +675,79 @@ global.RpgJob = (function () {
           try { b.rarity('uncommon') } catch (e3) {}
         }
       }
-      // ── Lv.20 직업 방어구 16종 (2026-12-25) ──────────────────────────
-      //   kubejs:lv20_{warrior,rogue,archer,mage}_{helmet,chestplate,leggings,boots}
-      //   기본(Lv.5) 방어구와 같은 가죽 재질 ArmorItem — RRPG 방어력은 RpgJob.JOBS[].armor20 을
-      //   RpgJob_Server.applyJob · RpgGearStats.pieceDefense 가 계산한다(필요 레벨 Lv.20 · 해당 직업 전용).
-      //   3D 착용 모델은 raks_mobs JobArmorGeoRender (geo/armor/lv20_<job>_armor · textures/armor/lv20_<job>_armor).
+      // ── Lv.10 · Lv.15 · Lv.20 직업 방어구 (2026-12-30 Lv.10·15 추가 · Lv.20 은 2026-12-25) ──
+      //   kubejs:lv10_<job>_<part> · kubejs:lv15_<job>_<part> · kubejs:lv20_<job>_<part>
+      //   기본(Lv.5) 방어구와 같은 가죽 재질 ArmorItem — RRPG 방어력은 RpgJob.JOBS[].armor10/armor15/armor20 을
+      //   RpgJob_Server.applyJob · RpgGearStats.pieceDefense 가 계산한다(필요 레벨 Lv.10/15/20 · 해당 직업 전용).
+      //   Lv.20 3D 착용 모델은 raks_mobs JobArmorGeoRender (geo/armor/lv20_<job>_armor · textures/armor/lv20_<job>_armor).
+      //   Lv.10·Lv.15 는 3D 모델 없이 바닐라 가죽 갑옷 외형이고, 아이콘은 임시 16×16 플레이스홀더다.
+      var TIER_ITEM = {
+        lv10: { durability: 420, rarity: 'rare' },
+        lv15: { durability: 520, rarity: 'epic' },
+        lv20: { durability: 600, rarity: 'epic' }
+      }
       try {
-        for (var j20 = 0; j20 < J.JOBS.length; j20++) {
-          var job20 = J.JOBS[j20]
-          var g20 = job20.gear20 || []
-          var n20 = job20.gear20Names || []
-          for (var s20 = 0; s20 < g20.length; s20++) {
-            var f20 = String(g20[s20] || '')
-            if (f20.indexOf('kubejs:') !== 0) continue
-            var id20 = f20.substring('kubejs:'.length)
-            var b20 = event.create(id20, ARMOR_TYPES[s20])
-            try {
-              var AM20 = Java.loadClass('net.minecraft.world.item.ArmorMaterials')
-              if (AM20 && AM20.LEATHER) b20.material(AM20.LEATHER)
-            } catch (eM20) { console.error('[RPG직업] Lv.20 방어구 재질 설정 실패 ' + id20 + ': ' + eM20) }
-            try { b20.maxDamage(600) } catch (eD20) {}
-            try { b20.displayName(String(n20[s20] || id20)) } catch (eN20) {}
-            try { b20.maxStackSize(1) } catch (eS20) {}
-            try { b20.rarity('epic') } catch (eR20) {}
-            var tip20 = 'RRPG ' + String(job20.label || '') + ' 전용 · 필요 레벨 Lv.20\n' +
-              'RRPG 차원에서 ' + String(job20.label || '') + '가 입을 때만 방어력이 적용됩니다.\n' +
-              '4부위 모두 착용하면 세트 보너스가 적용됩니다.'
-            try { b20.tooltip(Text.of(tip20)) } catch (eT20a) {
-              try { b20.tooltip(tip20) } catch (eT20b) {}
+        for (var ti = 1; ti < J.TIER_DEFS.length; ti++) {
+          var td = J.TIER_DEFS[ti]
+          var cfg = TIER_ITEM[td.tier] || TIER_ITEM.lv20
+          var tLevel = Number(td.level) || 20
+          for (var jt = 0; jt < J.JOBS.length; jt++) {
+            var jobT = J.JOBS[jt]
+            var gArr = jobT[td.gearKey] || []
+            var nArr = jobT[td.namesKey] || []
+            for (var sT = 0; sT < gArr.length; sT++) {
+              var fT = String(gArr[sT] || '')
+              if (fT.indexOf('kubejs:') !== 0) continue
+              var idT = fT.substring('kubejs:'.length)
+              var bT = event.create(idT, ARMOR_TYPES[sT])
+              try {
+                var AMT = Java.loadClass('net.minecraft.world.item.ArmorMaterials')
+                if (AMT && AMT.LEATHER) bT.material(AMT.LEATHER)
+              } catch (eMT) { console.error('[RPG직업] ' + td.tier + ' 방어구 재질 설정 실패 ' + idT + ': ' + eMT) }
+              try { bT.maxDamage(cfg.durability) } catch (eDT) {}
+              try { bT.displayName(String(nArr[sT] || idT)) } catch (eNT) {}
+              try { bT.maxStackSize(1) } catch (eST) {}
+              try { bT.rarity(cfg.rarity) } catch (eRT) {}
+              var setTxt = J.setBonusTextOf(jobT.id, td.tier)
+              var tipT = 'RRPG ' + String(jobT.label || '') + ' 전용 · 필요 레벨 Lv.' + String(tLevel) + '\n' +
+                'RRPG 차원에서 ' + String(jobT.label || '') + '가 입을 때만 방어력이 적용됩니다.\n' +
+                (setTxt ? ('4부위 세트 보너스: ' + setTxt) : '4부위 모두 착용하면 세트 보너스가 적용됩니다.')
+              try { bT.tooltip(Text.of(tipT)) } catch (eT20a) {
+                try { bT.tooltip(tipT) } catch (eT20b) {}
+              }
             }
           }
         }
       } catch (eReg20) {
-        console.error('[RPG직업] Lv.20 방어구 등록 실패: ' + eReg20)
+        console.error('[RPG직업] Lv.10·15·20 방어구 등록 실패: ' + eReg20)
+      }
+      // ── Lv.1 공용 방어구 4종 (2026-12-30) — kubejs:lv1_common_{helmet,chestplate,leggings,boots} 「초보 모험가」 ──
+      //   전 직업·무직 공용 · 필요 레벨 Lv.1 · 부위당 방어력 1(합계 4). 직업 제한이 없어 RpgJob.gearOf 에는 안 잡힌다.
+      //   RRPG 방어력 표는 RpgGearStats_Shared.commonArmorOf 가 LV1_COMMON 표를 읽는다.
+      try {
+        var C1 = J.LV1_COMMON
+        for (var c1 = 0; c1 < C1.gear.length; c1++) {
+          var f1 = String(C1.gear[c1] || '')
+          if (f1.indexOf('kubejs:') !== 0) continue
+          var id1 = f1.substring('kubejs:'.length)
+          var b1 = event.create(id1, ARMOR_TYPES[c1])
+          try {
+            var AM1 = Java.loadClass('net.minecraft.world.item.ArmorMaterials')
+            if (AM1 && AM1.LEATHER) b1.material(AM1.LEATHER)
+          } catch (eM1) { console.error('[RPG직업] Lv.1 공용 방어구 재질 설정 실패 ' + id1 + ': ' + eM1) }
+          try { b1.maxDamage(200) } catch (eD1) {}
+          try { b1.displayName(String(C1.gearNames[c1] || id1)) } catch (eN1) {}
+          try { b1.maxStackSize(1) } catch (eS1) {}
+          try { b1.rarity('common') } catch (eR1) {}
+          var tip1 = 'RRPG 전 직업 공용 · 필요 레벨 Lv.1\n' +
+            'RRPG 차원에서 방어력이 적용됩니다 (직업 제한 없음 · 부위당 1).\n' +
+            'Lv.1~4 직업 선택 전 입문 세트 — 직업을 고르면 직업 전용 방어구가 더 강합니다.'
+          try { b1.tooltip(Text.of(tip1)) } catch (eT1a) {
+            try { b1.tooltip(tip1) } catch (eT1b) {}
+          }
+        }
+      } catch (eLv1Reg) {
+        console.error('[RPG직업] Lv.1 공용 방어구 등록 실패: ' + eLv1Reg)
       }
       // ── 옛 도사 방어구·장신구 5종 등록 유지 — 이미 가진 아이템이 사라지지 않게 (법사 전용으로 통합) ──
       //    gear = [관, 예복, 바지, 신발, 성물] — 앞 4개는 방어구(ARMOR_TYPES[0..3]), 마지막 성물은 일반 장신구 아이템.

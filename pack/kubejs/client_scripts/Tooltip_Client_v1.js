@@ -821,7 +821,7 @@
       var r1 = 0
       var r2 = 0
       try { r1 = Number(GS.vanillaWeaponReqLevelOf(info.id)) || 0 } catch (e1) { r1 = 0 }
-      try { r2 = Number(GS.vanillaArmorReqLevelOf(info.id)) || 0 } catch (e2) { r2 = 0 }
+      try { r2 = Number(GS.rrpgTableArmorReqLevelOf(info.id)) || 0 } catch (e2) { r2 = 0 }
       if (r1 > 0 || r2 > 0) {
         out.req = r1 > 0 ? r1 : r2
         out.reqKnown = true

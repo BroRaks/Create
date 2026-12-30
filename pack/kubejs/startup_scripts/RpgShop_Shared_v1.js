@@ -15,14 +15,17 @@
 //                           바닐라 직업 무기 4종(minecraft:mace 철퇴 · minecraft:trident 삼지창 ·
 //                           minecraft:bow 마크 기본 활 · minecraft:crossbow 석궁) 판매 항목 삭제.
 //                           (RpgWeapon 직업 전용 무기표·전투 수치에는 그대로 남아 있다 — 상점에서만 뺐다)
-//   · 갑옷상인(armor)   : RRPG 직업 전용 방어구만 32종(기본 Lv.5 16 + Lv.20 16) — 직업 탭 + 부위 필터(투구/갑옷/바지/신발)
+//   · 갑옷상인(armor)   : RRPG 방어구 68종 — Lv.1 공용 4 + 직업별 Lv.5·10·15·20 각 16(2026-12-30 5단계) — 직업 탭 + 부위 필터(투구/갑옷/바지/신발)
 //   · 잡화상인(general) : RRPG 포션 8종 + 초기화권 4종 — 기존 가격 그대로 (수량 1/5/10 구매)
 //
 //   생활 건축·농사·음식 잡템은 0개다.
 //
 // ── 가격표 (원 · 임시 가격) ─────────────────────────────────────────
 //   무기: 필요 레벨 기준  Lv.1 10,000 · Lv.5 45,000 · Lv.10 150,000 · Lv.12 220,000 · Lv.15 500,000
-//   갑옷: 부위 방어력 기준  1 → 18,000 · 2 → 30,000 · 3 → 48,000 (기본 세트)
+//   갑옷: 부위 방어력 기준  1 → 18,000 · 2 → 30,000 · 3 → 48,000 (Lv.5 기본 세트)
+//         Lv.1 공용: 1 → 6,000
+//         Lv.10: 1 → 55,000 · 2 → 85,000 · 3 → 120,000 · 4 → 170,000
+//         Lv.15: 1 → 90,000 · 2 → 130,000 · 3 → 180,000 · 4 → 240,000
 //         Lv.20 세트: 2 → 120,000 · 3 → 180,000 · 4 → 240,000 · 5 → 320,000
 //   포션: 기존 상점 가격 그대로  120 / 320 / 800 / 650
 //   초기화권: 기존 가격 그대로  120,000 / 50,000 / 50,000 / 80,000
@@ -78,7 +81,11 @@ global.RpgShop = (function () {
   // 아이템별 별도 가격 예외 표 — 2026-12-24 구형 2D 무기 삭제로 현재 비어 있다(필요 레벨 기준 가격을 쓴다).
   var WEAPON_PRICE = {
   }
-  var ARMOR_PRICE_BY_DEF = { '1': 18000, '2': 30000, '3': 48000 }
+  // 갑옷 가격 — 부위 방어력 기준 임시 가격표(티어별). 테이블 숫자만 고치면 가격이 바뀐다.
+  var ARMOR_PRICE_BY_DEF = { '1': 18000, '2': 30000, '3': 48000 }                              // Lv.5 기본 세트
+  var ARMOR_PRICE_LV1_BY_DEF = { '1': 6000 }                                                    // Lv.1 공용 「초보 모험가」(2026-12-30)
+  var ARMOR_PRICE_LV10_BY_DEF = { '1': 55000, '2': 85000, '3': 120000, '4': 170000 }           // Lv.10 직업 세트(2026-12-30)
+  var ARMOR_PRICE_LV15_BY_DEF = { '1': 90000, '2': 130000, '3': 180000, '4': 240000 }          // Lv.15 직업 세트(2026-12-30)
   // Lv.20 직업 방어구(2026-12-25) — 부위 방어력 기준 임시 가격. 기본 세트보다 높은 가격대(4부위 합계 52~80만원).
   var ARMOR_PRICE_LV20_BY_DEF = { '2': 120000, '3': 180000, '4': 240000, '5': 320000 }
   var POTION_PRICE = {
@@ -189,49 +196,78 @@ global.RpgShop = (function () {
     return String(x.name) < String(y.name)
   }
 
-  // ── 갑옷 목록 (직업 방어구 32종 = 기본 16 + Lv.20 16) ───────────
+  // ── 갑옷 목록 — 2026-12-30 5단계 68종: Lv.1 공용 4 + Lv.5 기본 16 + Lv.10 16 + Lv.15 16 + Lv.20 16 ──
   var ARMORS = []
   ;(function buildArmors() {
     var J = (typeof global !== 'undefined' && global) ? global.RpgJob : null
     if (!J || !J.JOBS) return
-    for (var i = 0; i < J.JOBS.length; i++) {
-      var job = J.JOBS[i]
-      var total = 0
-      for (var s0 = 0; s0 < 4; s0++) total += Number(job.armor[s0]) || 0
-      for (var slot = 1; slot <= 4; slot++) {
-        var id = String(job.gear[slot] || '')
-        if (!id) continue
-        var def = Number(job.armor[slot - 1]) || 1
-        var rarity = def >= 3 ? 'rare' : (def >= 2 ? 'uncommon' : 'common')
+    var i, slot, job, id, def, price, jl, nm, setBonusTxt, flavor, setTotal, armorArr
+    // 1) Lv.1 공용 세트 「초보 모험가」 — 전 직업·무직 공용 · job 'common'(전체 탭에만 보인다) · 필요 레벨 Lv.1
+    var C1 = J.LV1_COMMON
+    if (C1 && C1.gear) {
+      var totalC = 0
+      for (i = 0; i < 4; i++) totalC += Number(C1.armor[i]) || 0
+      for (slot = 1; slot <= 4; slot++) {
+        def = Number(C1.armor[slot - 1]) || 1
         ARMORS.push({
-          shop: 'armor', id: id, name: String(job.gearNames[slot] || id), job: String(job.id),
-          jobLabel: JOB_LABEL[job.id] || String(job.label || job.id),
-          slot: String(slot), slotLabel: SLOT_LABELS[slot - 1], def: def, setDef: total,
-          rarity: rarity, price: ARMOR_PRICE_BY_DEF[String(def)] || 18000, qtyMax: 1,
-          badge: SLOT_LABELS[slot - 1], tier: 'base', reqLevel: 1,
-          flavor: (JOB_LABEL[job.id] || job.id) + '가 RRPG에서 입을 때만 방어력 +' + def + ' (4부위 세트 합계 ' + total + ').'
+          shop: 'armor', id: String(C1.gear[slot - 1] || ''), name: String(C1.gearNames[slot - 1] || ''),
+          job: 'common', jobLabel: '공용', slot: String(slot), slotLabel: SLOT_LABELS[slot - 1],
+          def: def, setDef: totalC, rarity: 'common',
+          price: ARMOR_PRICE_LV1_BY_DEF[String(def)] || 6000, qtyMax: 1,
+          badge: 'Lv.1', tier: 'lv1', reqLevel: 1,
+          flavor: 'Lv.1 전 직업 공용 갑옷 — RRPG에서 누구나 입을 때 방어력 +' + def + ' (4부위 세트 합계 ' + totalC + '). 직업을 고르기 전 입문 세트입니다.'
         })
       }
-      // Lv.20 세트 — 필요 레벨 Lv.20 · 해당 직업 전용 · 등급 전설(epic)
-      var g20 = job.gear20 || []
-      var n20 = job.gear20Names || []
-      var a20 = job.armor20 || []
-      var total20 = 0
-      var s1
-      for (s1 = 0; s1 < 4; s1++) total20 += Number(a20[s1]) || 0
-      for (var slot20 = 1; slot20 <= 4; slot20++) {
-        var id20 = String(g20[slot20 - 1] || '')
-        if (!id20) continue
-        var def20 = Number(a20[slot20 - 1]) || 1
-        ARMORS.push({
-          shop: 'armor', id: id20, name: String(n20[slot20 - 1] || id20), job: String(job.id),
-          jobLabel: JOB_LABEL[job.id] || String(job.label || job.id),
-          slot: String(slot20), slotLabel: SLOT_LABELS[slot20 - 1], def: def20, setDef: total20,
-          rarity: 'epic', price: ARMOR_PRICE_LV20_BY_DEF[String(def20)] || 120000, qtyMax: 1,
-          badge: 'Lv.20', tier: 'lv20', reqLevel: 20,
-          flavor: 'Lv.20 ' + (JOB_LABEL[job.id] || job.id) + ' 전용 갑옷 — RRPG에서 ' + (JOB_LABEL[job.id] || job.id) +
-            '가 입을 때만 방어력 +' + def20 + ' (4부위 세트 합계 ' + total20 + ' · 4부위 풀세트 시 체력 등 세트 보너스).'
-        })
+    }
+    // 2) 직업 세트 — Lv.5(기본) → Lv.10 → Lv.15 → Lv.20 순으로 티어·직업·부위 순
+    for (var td0 = 0; td0 < J.TIER_DEFS.length; td0++) {
+      var td = J.TIER_DEFS[td0]
+      var tierKey = String(td.tier || 'lv5')
+      var tierLabel = 'Lv.' + String(td.level || 1)
+      for (i = 0; i < J.JOBS.length; i++) {
+        job = J.JOBS[i]
+        armorArr = job[td.armorKey] || job.armor || []
+        jl = JOB_LABEL[job.id] || String(job.label || job.id)
+        setTotal = 0
+        for (var s0 = 0; s0 < 4; s0++) setTotal += Number(armorArr[s0]) || 0
+        setBonusTxt = ''
+        try { setBonusTxt = String(J.setBonusTextOf(job.id, tierKey) || '') } catch (eSB) { setBonusTxt = '' }
+        for (slot = 1; slot <= 4; slot++) {
+          // Lv.5 기본 세트는 gear[1..4] · gearNames[1..4], 나머지 티어는 gear10/15/20[0..3] · gear10Names/... [0..3]
+          if (td.base) {
+            id = String((job.gear || [])[slot] || '')
+            nm = String((job.gearNames || [])[slot] || id)
+          } else {
+            id = String((job[td.gearKey] || [])[slot - 1] || '')
+            nm = String((job[td.namesKey] || [])[slot - 1] || id)
+          }
+          if (!id) continue
+          def = Number(armorArr[slot - 1]) || 1
+          if (tierKey === 'lv5') {
+            // 기본 세트는 예전 등급·가격 규칙 그대로(부위 방어력 기준)
+            var rarity5 = def >= 3 ? 'rare' : (def >= 2 ? 'uncommon' : 'common')
+            price = ARMOR_PRICE_BY_DEF[String(def)] || 18000
+            ARMORS.push({
+              shop: 'armor', id: id, name: nm, job: String(job.id), jobLabel: jl,
+              slot: String(slot), slotLabel: SLOT_LABELS[slot - 1], def: def, setDef: setTotal,
+              rarity: rarity5, price: price, qtyMax: 1, badge: tierLabel, tier: tierKey, reqLevel: Number(td.level) || 5,
+              flavor: jl + '가 RRPG에서 입을 때만 방어력 +' + def + ' (4부위 세트 합계 ' + setTotal + ').'
+            })
+            continue
+          }
+          var rarityT = (tierKey === 'lv20') ? 'epic' : 'rare'
+          if (tierKey === 'lv10') price = ARMOR_PRICE_LV10_BY_DEF[String(def)] || 55000
+          else if (tierKey === 'lv15') price = ARMOR_PRICE_LV15_BY_DEF[String(def)] || 90000
+          else price = ARMOR_PRICE_LV20_BY_DEF[String(def)] || 120000
+          flavor = tierLabel + ' ' + jl + ' 전용 갑옷 — RRPG에서 ' + jl + '가 입을 때만 방어력 +' + def +
+            ' (4부위 세트 합계 ' + setTotal + (setBonusTxt ? (' · 4부위 세트 보너스: ' + setBonusTxt) : ' · 4부위 풀세트 시 세트 보너스') + ').'
+          ARMORS.push({
+            shop: 'armor', id: id, name: nm, job: String(job.id), jobLabel: jl,
+            slot: String(slot), slotLabel: SLOT_LABELS[slot - 1], def: def, setDef: setTotal,
+            rarity: rarityT, price: price, qtyMax: 1, badge: tierLabel, tier: tierKey, reqLevel: Number(td.level) || 1,
+            flavor: flavor
+          })
+        }
       }
     }
   })()
@@ -382,9 +418,11 @@ global.RpgShop = (function () {
       out.stats.push(out.rarityLabel + ' ' + (RARITY_STARS[e.rarity] || ''))
     } else if (e.shop === 'armor') {
       var aLv = Number(e.reqLevel) || 1
-      out.tag = (JOB_LABEL[e.job] || e.jobLabel || '') + ' 전용 · ' + e.slotLabel + (aLv > 1 ? ' · Lv.' + aLv + ' 이상' : '')
+      var isCommonA = (e.job === 'common')
+      var jlA = isCommonA ? '공용' : (JOB_LABEL[e.job] || e.jobLabel || '')
+      out.tag = jlA + (isCommonA ? '' : ' 전용') + ' · ' + e.slotLabel + ' · Lv.' + aLv + ' 이상'
       out.stats.push('방어력 +' + numText(e.def))
-      out.stats.push(out.rarityLabel + ' · ' + (JOB_LABEL[e.job] || e.jobLabel || '') + ' 세트 합계 ' + numText(e.setDef))
+      out.stats.push(out.rarityLabel + ' · ' + jlA + ' 세트 합계 ' + numText(e.setDef))
     } else if (e.cat === 'potion') {
       out.tag = (e.subLabel || '포션') + ' · ' + out.rarityLabel
       if (e.effectText) out.stats.push(e.effectText)
@@ -430,6 +468,9 @@ global.RpgShop = (function () {
     RARITY_STARS: RARITY_STARS,
     WEAPON_PRICE_BY_LEVEL: WEAPON_PRICE_BY_LEVEL,
     ARMOR_PRICE_BY_DEF: ARMOR_PRICE_BY_DEF,
+    ARMOR_PRICE_LV1_BY_DEF: ARMOR_PRICE_LV1_BY_DEF,
+    ARMOR_PRICE_LV10_BY_DEF: ARMOR_PRICE_LV10_BY_DEF,
+    ARMOR_PRICE_LV15_BY_DEF: ARMOR_PRICE_LV15_BY_DEF,
     ARMOR_PRICE_LV20_BY_DEF: ARMOR_PRICE_LV20_BY_DEF,
     POTION_PRICE: POTION_PRICE,
     TICKET_PRICE: TICKET_PRICE,

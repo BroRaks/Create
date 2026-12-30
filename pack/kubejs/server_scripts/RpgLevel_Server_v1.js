@@ -384,6 +384,10 @@
         if (st.job && JJc && JJc.srv && typeof JJc.srv.critBaseOf === 'function') {
           try { baseC = Number(JJc.srv.critBaseOf(p)) || 0 } catch (eBC0) {}
         }
+        // 2026-12-30: 직업 방어구 4부위 풀세트의 마나 회복 보너스(job.setBonus.manaRegen — 법사 세트)를 표시값에 합산한다.
+        if (st.job && JJc && JJc.srv && typeof JJc.srv.setBonusOf === 'function') {
+          try { accMr += Number(JJc.srv.setBonusOf(p).manaRegen) || 0 } catch (eSB0) {}
+        }
         var cs = R.combatStats(st.job, st, level, { crit: accCrit, cdr: accCdr, manaRegen: accMr, baseCrit: baseC })
         st.critChance = cs.critChance
         st.critDmg = cs.critDmg

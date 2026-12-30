@@ -460,7 +460,11 @@
     var eff = statEffectsOf(attacker)
     var critChance = baseCrit + crit + (eff ? Number(eff.crit) || 0 : 0)
     // 2026-12-25 형락님 — 도적이 적 등 뒤(±70°)에서 때리면 치명타 확률 +25%p (데미지 배율 자체는 그대로 ×1.5+)
-    if (baseCrit > 0 && isBehindTarget(attacker, target)) critChance += BACK_CRIT_BONUS
+    //   2026-12-30: 궁수도 세트 치명타(baseCrit > 0)를 받게 돼서, 등 뒤 보너스는 직업을 직접 확인해 도적만 적용한다.
+    var critJob = ''
+    try { critJob = pdStr(attacker, K_JOB) } catch (eCJ) { critJob = '' }
+    if (critJob === 'shaman') critJob = 'mage'
+    if (critJob === 'rogue' && isBehindTarget(attacker, target)) critChance += BACK_CRIT_BONUS
     if (critChance > 0.75) critChance = 0.75
     if (!(critChance > 0)) return
     if (Math.random() < critChance) {

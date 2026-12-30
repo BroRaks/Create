@@ -153,13 +153,14 @@
     return lv
   }
 
-  // 바닐라 장비 RRPG 레벨 제한 줄 — [필요 레벨 Lv.N] (레벨 충족 초록 / 부족 빨강)
+  // 바닐라·공용 장비 RRPG 레벨 제한 줄 — [필요 레벨 Lv.N] (레벨 충족 초록 / 부족 빨강)
   // 2026-12-25: 직업 Lv.20 방어구(필요 레벨 Lv.20)도 같은 줄을 붙인다.
+  // 2026-12-30: Lv.5/10/15/20 직업 방어구(jobArmorReqLevelOf) · Lv.1 공용 방어구(rrpgTableArmorReqLevelOf) 전 티어 공통.
   function levelLineFor(id) {
     var wReq = 0
     var aReq = 0
     try { wReq = Number(GS.vanillaWeaponReqLevelOf(id)) || 0 } catch (e0) { wReq = 0 }
-    try { aReq = Number(GS.vanillaArmorReqLevelOf(id)) || 0 } catch (e1) { aReq = 0 }
+    try { aReq = Number(GS.rrpgTableArmorReqLevelOf(id)) || 0 } catch (e1) { aReq = 0 }
     var jReq = 0
     try { jReq = Number(GS.jobArmorReqLevelOf(id)) || 0 } catch (eJ) { jReq = 0 }
     if (!(wReq > 0) && !(aReq > 0) && !(jReq > 0)) return ''
@@ -288,14 +289,14 @@
     if (!isJobArmor) {
       if (!(rawA > 0) && !(rawT > 0)) return out
       var listed = false
-      try { listed = GS.hasVanillaRrpgArmor(id) } catch (eL) { listed = false }
+      try { listed = GS.hasRrpgTableArmor(id) } catch (eL) { listed = false }
       if (listed) {
-        // 바닐라 철·다이아·네더라이트 방어구 — 부위당 1/2/3 (레벨 미달 부위는 0)
+        // 바닐라 철·다이아·네더라이트 방어구(부위당 1/2/3) · Lv.1 공용 방어구(부위당 1) — 레벨 미달 부위는 0
         if (piece > 0) {
           text = '§b§l[방어력] §r§f' + fmt1(piece)
         } else {
           var req = 0
-          try { req = Number(GS.vanillaArmorReqLevelOf(id)) || 0 } catch (eR) { req = 0 }
+          try { req = Number(GS.rrpgTableArmorReqLevelOf(id)) || 0 } catch (eR) { req = 0 }
           text = '§b§l[방어력] §r§f0 §8· 레벨 부족 (필요 Lv.' + String(req) + ' · 현재 Lv.' + String(lv) + ')'
         }
       } else {

@@ -522,7 +522,7 @@
 
   // ── 직업 보정 적용 (1초 점검 + 전직/접속/리스폰 때) ──────────────
   var APPLIED = {}
-  // 직업 방어구 1부위의 RRPG 목표 방어력 — Lv.20 세트는 armor20, 기본 세트는 job.armor
+  // 직업 방어구 1부위의 RRPG 목표 방어력 — info.armor(티어 배열: lv5 job.armor · lv10 armor10 · lv15 armor15 · lv20 armor20)
   function jobArmorValue(aInfo, slotIdx) {
     if (!aInfo) return 0
     var arr = aInfo.armor || (aInfo.job && aInfo.job.armor) || []
@@ -548,6 +548,33 @@
     }
     return n
   }
+  // ── 4부위 풀세트 보너스 (2026-12-30 — Lv.10 · 15 · 20 직업 세트 공통) ──────
+  //   RRPG 차원 · 해당 직업 · 그 부위 필요 레벨 충족 · 4부위 모두 같은 티어의 직업 방어구일 때만 그 티어의 job.setBonus 가 켜진다.
+  //   (섞어 입으면 세트 보너스 없음 — Lv.20 기존 규칙과 같다.) 반환 { tier, hp, crit, manaRegen }
+  function setBonusOf(p) {
+    var out = { tier: '', hp: 0, crit: 0, manaRegen: 0 }
+    if (!p) return out
+    var jobId = jobIdOf(p)
+    if (!jobId) return out
+    if (entityDimId(p) !== DIM) return out
+    var lvl = levelOf(p)
+    var eq = null
+    try { eq = equippedStacks(p) } catch (e0) { return out }
+    var tier = ''
+    for (var i = 0; i < 4; i++) {
+      var info = gearInfoOf(eq.armor[i])
+      if (!info || info.slot !== i + 1) return out
+      if (!info.job || info.job.id !== jobId) return out
+      var req = Number(info.reqLevel) || 0
+      if (req > 0 && lvl < req) return out
+      var t = String(info.tier || '')
+      if (!t) return out
+      if (i === 0) tier = t
+      else if (t !== tier) return out
+    }
+    if (!tier) return out
+    return J.setBonusOf(jobId, tier)
+  }
   function applyJob(p, force) {
     if (!p || !isPlayerLike(p)) return
     migrateJobIfNeeded(p)
@@ -557,12 +584,13 @@
     var eq = equippedStacks(p)
     var lvlNow = levelOf(p)
 
-    // 장비 조건 판정 — RRPG + 해당 직업일 때만 보정
-    //   기본(Lv.5) 장비는 레벨 조건 없음 · Lv.20 세트는 레벨 < 20 이면 그 부위 방어 효과 0(기본 방어력까지 상생)
+    // 장비 조건 판정 — RRPG + 해당 직업 + 그 티어의 필요 레벨(Lv.5/10/15/20)일 때만 보정
+    //   레벨 미달이면 그 부위 방어 효과 0(기본 방어력까지 상쇄 — 외형만)
     var weaponOk = false
     var armorBonus = 0
     var charmOk = false
-    var lv20Pieces = 0
+    var tierCount = {}
+    var fullTier = ''
     if (inRrpg && job) {
       var wInfo = gearInfoOf(eq.weapon)
       weaponOk = !!(wInfo && wInfo.slot === 0 && wInfo.job.id === jobId)
@@ -577,7 +605,11 @@
               pieceVal = 0   // 레벨 미달 — 그 부위 방어 효과 없음
             } else {
               pieceVal = jobArmorValue(aInfo, i)
-              if (aInfo.tier === (J.LV20_TIER || 'lv20')) lv20Pieces++
+              var aTier = String(aInfo.tier || '')
+              if (aTier) {
+                tierCount[aTier] = (tierCount[aTier] || 0) + 1
+                if (tierCount[aTier] >= 4) fullTier = aTier   // 4부위 모두 같은 티어 → 세트 보너스
+              }
             }
           }
           armorBonus += pieceVal - LEATHER_BASE[i]
@@ -596,18 +628,18 @@
     var hpBonus = 0
     var atkBonus = 0
     var spdBonus = 0
-    // Lv.20 풀세트(4부위 · 해당 직업 · Lv.20 이상 · RRPG) — 최대 체력 세트 보너스
-    var lv20Set = (inRrpg && job && lv20Pieces >= 4) ? true : false
+    // 세트 보너스(4부위 · 해당 직업 · 필요 레벨 충족 · RRPG) — 최대 체력은 여기서, 치명타는 J.srv.critBaseOf,
+    //   마나 회복은 onTick 이 J.setBonusOf(jobId, fullTier).manaRegen 으로 읽는다.
     if (inRrpg && job) {
       if (jobId === 'warrior') hpBonus += 4 + (charmOk ? 2 : 0)
-      if (lv20Set) hpBonus += Number((J.LV20_SET_HP && J.LV20_SET_HP[jobId]) || 0)
+      if (fullTier) hpBonus += Number(J.setBonusOf(jobId, fullTier).hp) || 0
       // 도적 '스텝/구르기 재충전 +20%' 는 모디파이어가 아니라 J.srv.dodgeRechargeBonus → RpgCombatMotion_Server 회피 쿨타임에 반영한다
       // 무기 레벨 보정 — KubejsRPG gear_curve weapon(40+6L)을 정규화해 직업 무기 보너스에 더한다
       if (weaponOk && jobId !== 'archer') atkBonus = job.weaponBonus + R.weaponCurveBonus(levelOf(p), job.weaponBonus)
     }
 
     var sig = (inRrpg ? 'rrpg' : 'life') + '|' + jobId + '|' + hpBonus + '|' + atkBonus +
-      '|' + armorBonus + '|' + (charmOk ? 1 : 0) + '|' + spdBonus + '|' + lv20Pieces
+      '|' + armorBonus + '|' + (charmOk ? 1 : 0) + '|' + spdBonus + '|' + fullTier
     var key = uuidStr(p)
     if (!force && key && APPLIED[key] === sig) return
 
@@ -1181,20 +1213,28 @@
       J.srv.isAdvUnlocked = function (p) { return J.isAdvUnlocked(p, levelOf(p)) }
       J.srv.advancementOf = chosenAdvIdOf
       J.srv.setAdvancement = setAdvancement
-      // 도적 기본 치명타 확률 — 10% + 직업 부적 3%. 치명타 판정은 RpgAccessory_Server(LivingDamageEvent$Pre LOW) 한 곳에서
-      // 스탯·장신구 치명타와 합산해 굴린다 (2026-12-24 2차)
+      // 직업 기본 치명타 확률 — 도적 10% + 직업 부적 3% (기존) + 4부위 풀세트 치명타 보너스(직업 세트 Lv.10·15·20).
+      //   2026-12-30: 궁수도 세트 치명타(job.setBonus.crit)를 받는다 — 기본 치명타는 0.
+      //   치명타 판정은 RpgAccessory_Server(LivingDamageEvent$Pre LOW) 한 곳에서 스탯·장신구 치명타와 합산해 굴린다.
       J.srv.critBaseOf = function (p) {
-        if (!p || jobIdOf(p) !== 'rogue') return 0
-        var ok = false
-        try {
-          var eqC = equippedStacks(p)
-          var cInfo = gearInfoOf(eqC.charm)
-          ok = !!(cInfo && cInfo.slot === 5 && cInfo.job.id === 'rogue')
-        } catch (eCBC) {}
-        var setCrit = lv20SetCountOf(p, 'rogue') >= 4 ? Number(J.LV20_ROGUE_SET_CRIT || 0) : 0
-        return 0.10 + (ok ? 0.03 : 0) + setCrit
+        if (!p) return 0
+        var cj = jobIdOf(p)
+        if (cj !== 'rogue' && cj !== 'archer') return 0
+        var baseCrit = 0
+        if (cj === 'rogue') {
+          var ok = false
+          try {
+            var eqC = equippedStacks(p)
+            var cInfo = gearInfoOf(eqC.charm)
+            ok = !!(cInfo && cInfo.slot === 5 && cInfo.job.id === 'rogue')
+          } catch (eCBC) {}
+          baseCrit = 0.10 + (ok ? 0.03 : 0)
+        }
+        var sbC = setBonusOf(p)
+        return baseCrit + (Number(sbC.crit) || 0)
       }
       J.srv.lv20SetCountOf = lv20SetCountOf
+      J.srv.setBonusOf = setBonusOf
       J.srv.migrateJob = migrateJobIfNeeded
       J.srv.jobIdOf = jobIdOf
       // Lv.5 직업 선택 해금 · 초보자 나무검 다리 (RpgLevel_Server.grantExp · 차원 이동 훅에서 호출)
@@ -1273,7 +1313,9 @@
         var effM = statEffectsOf(p)
         var maxMana = J.manaMax(levelOf(p)) + (jobId === 'mage' && weaponOk ? 20 : 0) +
           (effM ? Math.round(Number(effM.manaMax) || 0) : 0)
-        var regen = 2 * (charmOk ? 1.5 : 1) + (effM ? Number(effM.manaRegen) || 0 : 0)
+        // 2026-12-30: 법사 풀세트의 마나 회복 보너스(job.setBonus.manaRegen — Lv.10 +1 · Lv.15 +1.5 · Lv.20 +2/초)를 더한다.
+        var sbM = setBonusOf(p)
+        var regen = 2 * (charmOk ? 1.5 : 1) + (effM ? Number(effM.manaRegen) || 0 : 0) + (Number(sbM.manaRegen) || 0)
         // 2026-12-22 전 직업 마나 통일: 예전에 마나 키가 없던 물리 직업은 첫 점검 때 최대치로 채운다
         if (!hasManaKey(p)) setMana(p, maxMana)
         var cur = manaOf(p)

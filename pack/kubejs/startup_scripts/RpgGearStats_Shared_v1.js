@@ -48,9 +48,16 @@
 // ── RRPG 방어력 (방어구) ─────────────────────────────────────────
 //   · 직업 전용 방어구(RpgJob):
 //       해당 직업이 RRPG에서 입을 때만 직업별 목표 방어력
-//       기본 세트(Lv.5): 전사 [2,3,2,1]=8 · 도적 [1,2,1,1]=5 · 궁수 [1,3,1,1]=6 · 법사 [1,1,1,1]=4 · 도사 [1,2,1,1]=5
-//       Lv.20 세트(2026-12-25 · 필요 레벨 Lv.20): 전사 [3,5,3,2]=13 · 도적 [2,3,2,2]=9 · 궁수 [2,4,2,2]=10 · 법사 [2,2,2,2]=8
-//       다른 직업·무직이 입으면 0 (기존 규칙과 같음). Lv.20 세트는 레벨 미달(level 인자)도 0.
+//       2026-12-30 5단계 체계 — 필요 레벨 Lv.5 / 10 / 15 / 20 (부위별 투구·갑옷·바지·신발):
+//         Lv.5  전사 [2,3,2,1]=8 · 도적 [1,2,1,1]=5 · 궁수 [1,3,1,1]=6 · 법사 [1,2,1,1]=5
+//         Lv.10 전사 [2,4,2,2]=10 · 도적 [2,2,2,1]=7 · 궁수 [2,3,2,1]=8 · 법사 [1,2,2,1]=6
+//         Lv.15 전사 [3,4,3,2]=12 · 도적 [2,3,2,1]=8 · 궁수 [2,4,2,1]=9 · 법사 [2,2,2,1]=7
+//         Lv.20 전사 [3,5,3,2]=13 · 도적 [2,3,2,2]=9 · 궁수 [2,4,2,2]=10 · 법사 [2,2,2,2]=8
+//       다른 직업·무직이 입으면 0 (기존 규칙과 같음). 각 세트는 레벨 미달(level 인자)도 0.
+//   · Lv.1 공용 방어구(kubejs:lv1_common_*, 2026-12-30 — "1렙은 공용으로"):
+//       전 직업·무직 공용 · 필요 레벨 Lv.1 · 부위당 1 (4부위 합계 4). 직업 제한이 없어 RpgJob.gearOf 에는 잡히지 않고
+//       아래 표(commonArmorOf — RpgJob_Shared.LV1_COMMON 이 원본)로 바닐라 철·다이아·네더라이트 방어구와 같은 길을 탄다.
+//       레벨 미달(Lv.0)이면 0 + 안내. 생활 월드에서는 바닐라 가죽 방어구 그대로다.
 //   · 바닐라 철·다이아·네더라이트 방어구 (2026-12-23 추가 — "철 1 / 다이아 2 / 네더 3 / 이렇게 방어구 부위당 방어력주자"):
 //       투구·갑옷·바지·신발 구분 없이 부위당 철 1 · 다이아 2 · 네더라이트 3
 //       4부위 풀세트 합계: 철 4 (14%) · 다이아 8 (24%) · 네더라이트 12 (32%)
@@ -69,8 +76,9 @@
 //   ※ startup 파일이라 바꾸면 게임을 "재시작"해야 적용됩니다.
 //   Rhino 규칙: var 만 · 화살표 함수/템플릿 금지 · 8자리 색은 |0.
 global.RpgGearStats = (function () {
-  var VERSION = 3
+  var VERSION = 4
   var DIM = 'kubejs:rrpg'
+  var COMMON_ARMOR_TIER = 'lv1'
   var CH_SYNC = 'rpg:gear'
 
   var ATK_SCALE = 0.8          // 모드 일반 무기 바닐라 공격력을 RRPG로 옮기는 배율
@@ -429,6 +437,57 @@ global.RpgGearStats = (function () {
     if (n === undefined) return 0
     return normReqLevel(n)
   }
+  // Lv.1 공용 방어구 — RpgJob_Shared.LV1_COMMON 표(gear 4부위 · armor 4값 · reqLevel 1)에서 찾는다. 없으면 null.
+  //   startup 로드 순서상 RpgGearStats_Shared 가 먼저 로드되므로 표는 호출 시점에 global.RpgJob 에서 읽는다.
+  function commonArmorOf(itemId) {
+    var id = normId(itemId)
+    if (!id) return null
+    try {
+      if (typeof global !== 'undefined' && global && global.RpgJob && global.RpgJob.LV1_COMMON) {
+        var C1 = global.RpgJob.LV1_COMMON
+        var arr = C1.gear || []
+        for (var i = 0; i < arr.length; i++) {
+          if (arr[i] === id) {
+            var d = Number((C1.armor || [])[i])
+            var rq = Number(C1.reqLevel)
+            return { def: (isFinite(d) && d > 0) ? round2(d) : 0, slot: i + 1, req: (isFinite(rq) && rq > 0) ? Math.floor(rq) : 1 }
+          }
+        }
+      }
+    } catch (e) {}
+    return null
+  }
+  function hasCommonArmor(itemId) { return !!commonArmorOf(itemId) }
+  function commonArmorReqLevelOf(itemId) {
+    var c = commonArmorOf(itemId)
+    return c ? normReqLevel(c.req) : 0
+  }
+  // Lv.1 공용 방어구의 RRPG 부위 방어력 — 필요 레벨 Lv.1 미만(Lv.0)이면 0. level 미지정이면 값 그대로.
+  function commonArmorDefenseOf(itemId, level) {
+    var c = commonArmorOf(itemId)
+    if (!c) return 0
+    if (level !== undefined && level !== null) {
+      var lv = Number(level)
+      if (!isFinite(lv) || lv < 0) lv = 0
+      if (lv < Number(c.req)) return 0
+    }
+    return round2(Number(c.def) || 0)
+  }
+  // RRPG 방어력 표(바닐라 철·다이아·네더라이트 + Lv.1 공용) 공통 조회
+  function hasRrpgTableArmor(itemId) {
+    return hasVanillaRrpgArmor(itemId) || hasCommonArmor(itemId)
+  }
+  function rrpgTableArmorReqLevelOf(itemId) {
+    var w = vanillaArmorReqLevelOf(itemId)
+    if (w > 0) return w
+    return commonArmorReqLevelOf(itemId)
+  }
+  function rrpgTableArmorDefenseOf(itemId, level) {
+    var v = vanillaArmorDefenseOf(itemId, level)
+    if (v > 0) return v
+    return commonArmorDefenseOf(itemId, level)
+  }
+
   // 바닐라 무기·방어구 어느 쪽이든 필요 레벨(없으면 1)
   function vanillaReqLevelOf(itemId) {
     var w = vanillaWeaponReqLevelOf(itemId)
@@ -505,6 +564,9 @@ global.RpgGearStats = (function () {
       // 직업 방어구는 가죽 재질([1,3,2,1])로 등록된다
       return { a: LEATHER_BASE[gi.slot - 1] || 0, t: 0, k: 0, s: gi.slot }
     }
+    // Lv.1 공용 방어구도 가죽 재질([1,3,2,1])로 등록된다 (2026-12-30)
+    var c1 = commonArmorOf(id)
+    if (c1) return { a: LEATHER_BASE[c1.slot - 1] || 0, t: 0, k: 0, s: c1.slot }
     var va = VANILLA_ARMOR[id]
     if (va) return { a: va.a, t: va.t, k: va.k, s: va.s }
     return { a: 0, t: 0, k: 0, s: armorSlotOf(id) }
@@ -554,10 +616,11 @@ global.RpgGearStats = (function () {
     }
     return d
   }
-  // 방어구 한 부위의 RRPG 방어력 — 직업 갑옷은 직업 일치 시 목표값(기본 job.armor · Lv.20 은 armor20),
-  // 바닐라 철·다이아·네더라이트는 부위당 1/2/3(level 인자가 있으면 레벨 미달 시 0),
+  // 방어구 한 부위의 RRPG 방어력 — 직업 갑옷은 직업 일치 시 목표값(job.armor · armor10 · armor15 · armor20),
+  // 바닐라 철·다이아·네더라이트는 부위당 1/2/3 · Lv.1 공용 방어구는 부위당 1 (level 인자가 있으면 레벨 미달 시 0),
   // 그 외 일반·모드 방어구는 0(외형만)이다. rawArmor/rawToughness 는 쓰지 않는다.
   // 2026-12-25: 직업 Lv.20 갑옷은 level 인자가 있고 레벨 < 20 이면 그 부위 0(외형만).
+  // 2026-12-30: 직업 Lv.5/10/15/20 갑옷은 각각 필요 레벨 5/10/15/20 미만이면 0 · Lv.1 공용은 Lv.1 미만이면 0.
   function pieceDefense(itemId, rawArmor, rawToughness, jobId, level) {
     var id = normId(itemId)
     if (!id) return 0
@@ -576,7 +639,7 @@ global.RpgGearStats = (function () {
       }
       return 0
     }
-    return vanillaArmorDefenseOf(id, level)
+    return rrpgTableArmorDefenseOf(id, level)
   }
 
   // RRPG 방어력 → 피해 감소율 (0 ~ 0.75)
@@ -645,6 +708,14 @@ global.RpgGearStats = (function () {
     attackSpeedOf: attackSpeedOf,
     RANGED_BASE: RANGED_BASE,
     VANILLA_RRPG_ARMOR: VANILLA_RRPG_ARMOR,
+    COMMON_ARMOR_TIER: COMMON_ARMOR_TIER,
+    commonArmorOf: commonArmorOf,
+    hasCommonArmor: hasCommonArmor,
+    commonArmorReqLevelOf: commonArmorReqLevelOf,
+    commonArmorDefenseOf: commonArmorDefenseOf,
+    hasRrpgTableArmor: hasRrpgTableArmor,
+    rrpgTableArmorReqLevelOf: rrpgTableArmorReqLevelOf,
+    rrpgTableArmorDefenseOf: rrpgTableArmorDefenseOf,
     VANILLA_WEAPON_REQ_LEVEL: VANILLA_WEAPON_REQ_LEVEL,
     VANILLA_ARMOR_REQ_LEVEL: VANILLA_ARMOR_REQ_LEVEL,
     vanillaWeaponReqLevelOf: vanillaWeaponReqLevelOf,

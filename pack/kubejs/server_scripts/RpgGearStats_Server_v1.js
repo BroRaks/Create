@@ -9,10 +9,11 @@
 //      RRPG 공식 값(RpgGearStats.weaponAttack)으로 바꾼다.
 //      모디파이어 id `raks:gear_atk` = RRPG 공격력 − 바닐라 총 공격력.
 //      힘·직업 무기 보너스·장신구·물약·강화 등 기존 RRPG 보정은 그대로 위에 더해진다.
-//   2) 방어력: 직업 갑옷 + 바닐라 철·다이아·네더라이트 방어구가 RRPG 방어력을 준다 (2026-12-23).
-//      - 직업 갑옷(RpgJob): 해당 직업이 입을 때만 직업별 목표 방어력
+//   2) 방어력: 직업 갑옷 + 바닐라 철·다이아·네더라이트 방어구 + Lv.1 공용 방어구가 RRPG 방어력을 준다 (2026-12-23 · 2026-12-30).
+//      - 직업 갑옷(RpgJob): 해당 직업이 그 티어 필요 레벨(Lv.5/10/15/20) 이상으로 입을 때만 직업별 목표 방어력
 //      - 바닐라 철·다이아·네더라이트 방어구: 부위당 철 1 · 다이아 2 · 네더라이트 3
-//        (4부위 합계 4/8/12, 레벨 미달 부위는 기존처럼 0)
+//      - Lv.1 공용 방어구(kubejs:lv1_common_*, 2026-12-30): 전 직업·무직 공용 · 필요 레벨 Lv.1 · 부위당 1 (합계 4)
+//        (4부위 합계 4/8/12 · 공용 4, 레벨 미달 부위는 0 — RpgGearStats_Shared.hasRrpgTableArmor/rrpgTableArmorDefenseOf)
 //      - 그 외 일반·모드 방어구(가죽·사슬·금·거북 등딱지 등)는 입은 부위의 ARMOR·
 //        ARMOR_TOUGHNESS 기여를 전부 빼서 외형만으로 만든다 (강화분 포함).
 //      남은 ARMOR 합(직업 보정·물약·장신구) + ARMOR_TOUGHNESS × 0.5 + 바닐라 표 방어력 합을
@@ -409,8 +410,8 @@
       if (t === null) t = va.t
       a = Number(a) || 0
       t = Number(t) || 0
-      var req = GS.vanillaArmorReqLevelOf(id)
-      var pd = GS.vanillaArmorDefenseOf(id, lv)
+      var req = GS.rrpgTableArmorReqLevelOf(id)
+      var pd = GS.rrpgTableArmorDefenseOf(id, lv)
       if (!(a > 0) && !(t > 0) && !(pd > 0)) continue
       out.armor += a
       out.tough += t
@@ -738,7 +739,7 @@
     var i
     for (i = 0; i < blocked.list.length; i++) {
       var bi = blocked.list[i]
-      if (GS.hasVanillaRrpgArmor(bi.id)) {
+      if (GS.hasRrpgTableArmor(bi.id)) {
         if (bi.def <= 0 && bi.req > lv && bi.req > lvMaxReq) lvMaxReq = bi.req
       } else {
         extIds += (extIds ? ',' : '') + bi.id
