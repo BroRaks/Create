@@ -2963,6 +2963,8 @@
   var sharedPos = []
   var sharedAt = 0
   var DIRS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW']
+  // HUD 편집 모드 공통 모듈(2026-12-30) — 없으면 100% 기존 동작
+  var sharedHudEdit = (typeof global !== 'undefined' && global && global.HudEdit) ? global.HudEdit : null
 
   function myDim() {
     var d = ''
@@ -2988,33 +2990,47 @@
     var y = 4
     var w = 104
     var h = 15 + rows * 10
-    fillRect(g, x + 2, y + 3, w, h, (0x50000000 | 0))
-    if (!txNineScale(g, 'frame', N9.card, x, y, w, h)) {
-      fillRect(g, x, y, w, h, TH.paper)
-      boxBorder(g, x, y, w, h, TH.ink)
-      boxBorder(g, x + 1, y + 1, w - 2, h - 2, TH.paperEdge)
+    // HUD 편집(2026-12-30) — 숨김·오프셋·배율. 기본값이면 pose 변환 없음(0px 동일)
+    var heOff = null
+    if (sharedHudEdit && typeof sharedHudEdit.getOffset === 'function') {
+      heOff = sharedHudEdit.getOffset('life_shared')
+      if (heOff && heOff.hidden) return
     }
-    txIcon(g, 'map', x + 3, y + 1, 16)
-    drawStr(g, font, '공유 위치', x + 16, y + 3, TH.ink, false)
-    fillRect(g, x + 3, y + 13, w - 6, 1, (0x606E6654 | 0))
-
-    for (var i = 0; i < rows; i++) {
-      var e = sharedPos[i]
-      var ly = y + 15 + i * 10
-      var name = fitText(font, e.name, 46)
-      drawStr(g, font, name, x + 5, ly, TH.ink, false)
-      var info = ''
-      if (me && dim && e.dim === dim) {
-        var dx = e.x - me.x
-        var dz = e.z - me.z
-        var dist = Math.round(Math.sqrt(dx * dx + dz * dz))
-        var ang = Math.atan2(dx, -dz) * 180 / Math.PI
-        var idx = Math.round((ang < 0 ? ang + 360 : ang) / 45) % 8
-        info = DIRS[idx] + ' ' + dist + 'm'
-      } else {
-        info = '다른 차원'
+    var hePose = false
+    if (heOff && heOff.active && typeof sharedHudEdit.beginPose === 'function') {
+      hePose = !!sharedHudEdit.beginPose(g, 'life_shared', x, y, w, h)
+    }
+    try {
+      fillRect(g, x + 2, y + 3, w, h, (0x50000000 | 0))
+      if (!txNineScale(g, 'frame', N9.card, x, y, w, h)) {
+        fillRect(g, x, y, w, h, TH.paper)
+        boxBorder(g, x, y, w, h, TH.ink)
+        boxBorder(g, x + 1, y + 1, w - 2, h - 2, TH.paperEdge)
       }
-      drawRightStr(g, font, info, x + w - 5, ly, TH.emerald, false)
+      txIcon(g, 'map', x + 3, y + 1, 16)
+      drawStr(g, font, '공유 위치', x + 16, y + 3, TH.ink, false)
+      fillRect(g, x + 3, y + 13, w - 6, 1, (0x606E6654 | 0))
+
+      for (var i = 0; i < rows; i++) {
+        var e = sharedPos[i]
+        var ly = y + 15 + i * 10
+        var name = fitText(font, e.name, 46)
+        drawStr(g, font, name, x + 5, ly, TH.ink, false)
+        var info = ''
+        if (me && dim && e.dim === dim) {
+          var dx = e.x - me.x
+          var dz = e.z - me.z
+          var dist = Math.round(Math.sqrt(dx * dx + dz * dz))
+          var ang = Math.atan2(dx, -dz) * 180 / Math.PI
+          var idx = Math.round((ang < 0 ? ang + 360 : ang) / 45) % 8
+          info = DIRS[idx] + ' ' + dist + 'm'
+        } else {
+          info = '다른 차원'
+        }
+        drawRightStr(g, font, info, x + w - 5, ly, TH.emerald, false)
+      }
+    } finally {
+      if (hePose && sharedHudEdit && typeof sharedHudEdit.endPose === 'function') { try { sharedHudEdit.endPose(g) } catch (eHeP) {} }
     }
   }
 
@@ -3212,6 +3228,20 @@
     sharedPos = out
     sharedAt = Date.now()
   }))
+
+  // HUD 편집 등록(2026-12-30) — 기본 자리: 왼쪽 위 4,4 · 폭 104 · 높이 15+행×10 (없으면 3행 자리)
+  try {
+    if (sharedHudEdit && typeof sharedHudEdit.register === 'function') {
+      sharedHudEdit.register('life_shared', {
+        label: '위치 공유 수첩',
+        bounds: function (sw, sh) {
+          var rows = sharedPos.length > 6 ? 6 : sharedPos.length
+          if (rows <= 0) rows = 3
+          return { x: 4, y: 4, w: 104, h: 15 + rows * 10 }
+        }
+      })
+    }
+  } catch (eHeReg) {}
 
   console.info(logTag + '생활 수첩 클라이언트(v17.1 · 6종 카드 3×2 · 8탭 1열 · 출석·랭킹·거래소) 준비 완료 (탭 ' + ALL_TABS.length + '개)')
 })()

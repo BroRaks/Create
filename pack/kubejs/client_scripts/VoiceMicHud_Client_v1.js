@@ -43,6 +43,8 @@
   var mc = null
   try { mc = Java.loadClass('net.minecraft.client.Minecraft').getInstance() } catch (eMc) { mc = null }
   if (!mc) { console.warn(TAG + 'Minecraft 인스턴스를 얻지 못했습니다.'); return }
+  // HUD 편집 모드 공통 모듈(2026-12-30) — 없으면 100% 기존 동작
+  var HudEditApi = (typeof global !== 'undefined' && global && global.HudEdit) ? global.HudEdit : null
 
   // ── 배치 (GUI 픽셀) — MoneyHud_Client_v1.js 와 같은 값 ──────────────
   var ICON = 16
@@ -278,7 +280,19 @@
     var x = sw - RIGHT_MARGIN - ICON
     var y = sh - Y_ABOVE - ICON
     if (y < 0) y = 0
-    drawIcon(g, st, x, y)
+    // HUD 편집(2026-12-30) — 숨김·오프셋·배율. 기본값이면 pose 변환 없음(0px 동일)
+    var heOff = null
+    if (HudEditApi && typeof HudEditApi.getOffset === 'function') {
+      heOff = HudEditApi.getOffset('voice_mic', sw, sh)
+      if (heOff && heOff.hidden) return
+    }
+    var hePose = false
+    if (heOff && heOff.active && HudEditApi && typeof HudEditApi.beginPose === 'function') {
+      hePose = !!HudEditApi.beginPose(g, 'voice_mic', x, y, ICON, ICON)
+    }
+    try { drawIcon(g, st, x, y) } finally {
+      if (hePose && HudEditApi && typeof HudEditApi.endPose === 'function') { try { HudEditApi.endPose(g) } catch (eHeP) {} }
+    }
   }
 
   function registerRender() {
@@ -331,6 +345,16 @@
       ICON_TEX: ICON_TEX
     }
   } catch (eCli) {}
+
+  // HUD 편집 등록(2026-12-30) — 기본 자리: 오른쪽 8px · 돈 HUD 위 6px · 16×16
+  try {
+    if (HudEditApi && typeof HudEditApi.register === 'function') {
+      HudEditApi.register('voice_mic', {
+        label: '마이크 상태',
+        bounds: function (w, h) { return { x: w - RIGHT_MARGIN - ICON, y: h - Y_ABOVE - ICON, w: ICON, h: ICON } }
+      })
+    }
+  } catch (eHeReg) {}
 
   console.info(TAG + '클라 v1 준비 완료 — 마이크 음소거 UI 를 오른쪽 아래(돈 HUD 바로 위 6px)로 이동')
 })()

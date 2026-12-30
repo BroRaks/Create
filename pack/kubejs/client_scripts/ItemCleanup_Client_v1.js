@@ -39,6 +39,8 @@
   var TAG = '[청소UI] '
   var CH_BANNER = 'cleanup:banner'   // startup_scripts/ItemCleanup_Shared_v1.js 의 CHANNEL 과 같은 값
   var SH = (typeof global !== 'undefined' && global.ItemCleanupShared) ? global.ItemCleanupShared : null
+  // HUD 편집 모드 공통 모듈(2026-12-30) — 없으면 100% 기존 동작
+  var HudEditApi = (typeof global !== 'undefined' && global && global.HudEdit) ? global.HudEdit : null
 
   // ── 기본값 (Shared 가 없을 때를 위한 폴백 · Shared 값이 있으면 아래에서 덮어쓴다) ──
   var COL_BG = (0x88000000 | 0)
@@ -398,15 +400,29 @@
     if (w < 20) w = 20
     var x = Math.round((sw - w) / 2)
     var y = Math.round(sh - TOP_FROM_BOTTOM)
-    fillRect(g, x, y, w, BANNER_H, fadeColor(COL_BG, a))
-    var cx = sw / 2
-    var titleCol = COL_TITLE_WARN
-    if (view.kind === 'done') titleCol = COL_TITLE_DONE
-    else if (view.kind === 'error') titleCol = COL_TITLE_ERR
-    var maxTextW = w - PAD_X * 2
-    if (maxTextW < 20) maxTextW = w
-    drawScaledCentered(g, font, view.title, cx, y + TITLE_DY, fadeColor(titleCol, a), TITLE_SCALE, maxTextW)
-    if (view.sub) drawScaledCentered(g, font, view.sub, cx, y + SUB_DY, fadeColor(COL_SUB, a), SUB_SCALE, maxTextW)
+    // HUD 편집(2026-12-30) — 숨김·오프셋·배율. 기본값이면 pose 변환 없음(0px 동일)
+    var heOff = null
+    if (HudEditApi && typeof HudEditApi.getOffset === 'function') {
+      heOff = HudEditApi.getOffset('cleanup_banner', sw, sh)
+      if (heOff && heOff.hidden) return
+    }
+    var hePose = false
+    if (heOff && heOff.active && HudEditApi && typeof HudEditApi.beginPose === 'function') {
+      hePose = !!HudEditApi.beginPose(g, 'cleanup_banner', x, y, w, BANNER_H)
+    }
+    try {
+      fillRect(g, x, y, w, BANNER_H, fadeColor(COL_BG, a))
+      var cx = sw / 2
+      var titleCol = COL_TITLE_WARN
+      if (view.kind === 'done') titleCol = COL_TITLE_DONE
+      else if (view.kind === 'error') titleCol = COL_TITLE_ERR
+      var maxTextW = w - PAD_X * 2
+      if (maxTextW < 20) maxTextW = w
+      drawScaledCentered(g, font, view.title, cx, y + TITLE_DY, fadeColor(titleCol, a), TITLE_SCALE, maxTextW)
+      if (view.sub) drawScaledCentered(g, font, view.sub, cx, y + SUB_DY, fadeColor(COL_SUB, a), SUB_SCALE, maxTextW)
+    } finally {
+      if (hePose && HudEditApi && typeof HudEditApi.endPose === 'function') { try { HudEditApi.endPose(g) } catch (eHeP) {} }
+    }
   }
 
   function onHud(event) {
@@ -434,6 +450,30 @@
   NetworkEvents.dataReceived(CH_BANNER, function (event) {
     safe('packet', function () { onPacket(event) })
   })
+
+  // HUD 편집 등록(2026-12-30) — 기본 자리: 화면 아래에서 82px 위 · 높이 26 · 폭은 배너 글자에 맞춤(없으면 220)
+  try {
+    if (HudEditApi && typeof HudEditApi.register === 'function') {
+      HudEditApi.register('cleanup_banner', {
+        label: '청소 알림 배너',
+        bounds: function (sw, sh) {
+          var w = 220
+          try {
+            if (banner && mc && mc.font) {
+              var titleW = tw(mc.font, banner.title) * TITLE_SCALE
+              var subW = banner.sub ? tw(mc.font, banner.sub) * SUB_SCALE : 0
+              w = Math.ceil(Math.max(titleW, subW)) + PAD_X * 2
+              var mx = Math.round(sw - MARGIN_X * 2)
+              if (mx < 20) mx = Math.round(sw)
+              if (w > mx) w = mx
+              if (w < 20) w = 20
+            }
+          } catch (eB) { w = 220 }
+          return { x: Math.round((sw - w) / 2), y: Math.round(sh - TOP_FROM_BOTTOM), w: w, h: BANNER_H }
+        }
+      })
+    }
+  } catch (eHeReg) {}
 
   // HUD 렌더 — 모든 바닐라 HUD 뒤(Post)
   try {

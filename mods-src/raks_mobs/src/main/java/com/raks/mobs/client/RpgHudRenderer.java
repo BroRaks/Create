@@ -32,6 +32,8 @@ public final class RpgHudRenderer {
     private static final Skill[] skills = new Skill[5];
     private static volatile double potHp, potMp, healRem, healCd = 12000, manaRem, manaCd = 12000;
     private static volatile double dodgeAvail, dodgeActive, dodgeProgress = 1, dodgeRemainMs, dodgeFlashA;
+    // HUD 편집 모드(2026-12-30) — KubeJS HudEdit_Client_v1.js 가 틱마다 밀어 넣는다
+    private static volatile double layoutDx, layoutDy, layoutScale = 1, layoutEditing;
     // 피격/마나 섬광은 자바에서 직접 감지
     private static double lastHp = -1, lastMana = -1;
     private static long hitFlashUntil = 0, manaFlashUntil = 0;
@@ -70,6 +72,12 @@ public final class RpgHudRenderer {
         dodgeRemainMs = remainMs; dodgeFlashA = flashA;
     }
     public static void clearState() { lastPushAt = 0; lastHp = -1; lastMana = -1; }
+    public static void pushLayout(double dx, double dy, double scale, double editing) {
+        layoutDx = dx;
+        layoutDy = dy;
+        layoutScale = (scale > 0.01 && scale < 10) ? scale : 1;
+        layoutEditing = editing;
+    }
 
     // ── 상수 (JS 원본과 동일) ────────────────────────────────────
     private static final double PADB_D = 3, HUD_W_D = 560, HUD_H_D = 132, SCALE_K = 0.44;
@@ -554,7 +562,8 @@ public final class RpgHudRenderer {
     @SubscribeEvent(priority = EventPriority.LOW)
     public static void onHud(RenderGuiEvent.Post event) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null || mc.level == null || mc.screen != null) return;
+        boolean editing = layoutEditing != 0;
+        if (mc.player == null || mc.level == null || (mc.screen != null && !editing)) return;
         if (mc.options.hideGui) return;
         if (!isRrpg(mc) || !fresh()) { lastHp = -1; lastMana = -1; return; }
         GuiGraphics g = event.getGuiGraphics();
@@ -574,32 +583,48 @@ public final class RpgHudRenderer {
         int x0 = Math.max(1, (int) Math.round((w - totalW) / 2.0));
         int y0 = h - hudPadB(s) - totalH - hotbarLift();
 
-        RenderSystem.enableBlend(); RenderSystem.defaultBlendFunc(); RenderSystem.setShaderColor(1, 1, 1, 1);
-        int shX = x0 + (int) Math.round(SHADOW_X_D * s);
-        int shY = y0 + (int) Math.round(SHADOW_Y_D * s);
-        int shW = (int) Math.round(SHADOW_W_D * s);
-        int shH = (int) Math.round(SHADOW_H_D * s);
-        if (shY + shH > h) shH = h - shY;
-        if (shY < 0) { shH += shY; shY = 0; }
-        if (!(shW > 0 && shH > 0) || !blitFull(g, "panelShadow", shX, shY, shW, shH)) {
-            fillRect(g, x0 + Math.round(30 * s), y0 + Math.round(112 * s),
-                    Math.round(500 * s), Math.round(14 * s), withAlpha(0x000000, 46));
+        // HUD 편집(2026-12-30) — 오프셋·배율. 기본값(0,0,1)이면 pose 변환을 아예 하지 않는다(기존과 픽셀 동일)
+        double ldx = layoutDx, ldy = layoutDy, lsc = layoutScale;
+        if (!(lsc >= 0.6 && lsc <= 1.6)) lsc = 1.0;
+        boolean posed = Math.abs(ldx) > 0.001 || Math.abs(ldy) > 0.001 || Math.abs(lsc - 1.0) > 0.0001;
+        if (posed) {
+            double cx0 = x0 + totalW / 2.0;
+            double cy0 = y0 + totalH / 2.0;
+            g.pose().pushPose();
+            g.pose().translate(cx0 + ldx, cy0 + ldy, 0);
+            g.pose().scale((float) lsc, (float) lsc, 1);
+            g.pose().translate(-cx0, -cy0, 0);
         }
-        if (hasJob != 0) drawSkillBar(g, font, w, y0, s, now);
-        drawDodge(g, font, x0, y0, s);
-        drawLevel(g, font, x0, y0, s);
-        int bx = x0 + (int) Math.round(BAR_X_D * s);
-        int bw = (int) Math.round(BAR_W_D * s);
-        drawHp(g, font, bx, y0 + (int) Math.round(86.5 * s), bw,
-                Math.max(1, (int) Math.round(7.4 * s)), s, y0, hp, maxHp, absorb, now);
-        drawMp(g, font, bx, y0 + (int) Math.round(104.6 * s), bw,
-                Math.max(1, (int) Math.round(6.2 * s)), s, y0, now);
-        drawExp(g, font, bx, s, y0, bw);
-        long pushAge = now - lastPushAt;
-        drawPotion(g, font, x0 + (int) Math.round(POT1_X_D * s), s, y0, "1", true, potHp,
-                Math.max(0, healRem - pushAge), healCd);
-        drawPotion(g, font, x0 + (int) Math.round(POT2_X_D * s), s, y0, "2", false, potMp,
-                Math.max(0, manaRem - pushAge), manaCd);
-        RenderSystem.enableBlend(); RenderSystem.defaultBlendFunc(); RenderSystem.setShaderColor(1, 1, 1, 1);
+        try {
+            RenderSystem.enableBlend(); RenderSystem.defaultBlendFunc(); RenderSystem.setShaderColor(1, 1, 1, 1);
+            int shX = x0 + (int) Math.round(SHADOW_X_D * s);
+            int shY = y0 + (int) Math.round(SHADOW_Y_D * s);
+            int shW = (int) Math.round(SHADOW_W_D * s);
+            int shH = (int) Math.round(SHADOW_H_D * s);
+            if (shY + shH > h) shH = h - shY;
+            if (shY < 0) { shH += shY; shY = 0; }
+            if (!(shW > 0 && shH > 0) || !blitFull(g, "panelShadow", shX, shY, shW, shH)) {
+                fillRect(g, x0 + Math.round(30 * s), y0 + Math.round(112 * s),
+                        Math.round(500 * s), Math.round(14 * s), withAlpha(0x000000, 46));
+            }
+            if (hasJob != 0) drawSkillBar(g, font, w, y0, s, now);
+            drawDodge(g, font, x0, y0, s);
+            drawLevel(g, font, x0, y0, s);
+            int bx = x0 + (int) Math.round(BAR_X_D * s);
+            int bw = (int) Math.round(BAR_W_D * s);
+            drawHp(g, font, bx, y0 + (int) Math.round(86.5 * s), bw,
+                    Math.max(1, (int) Math.round(7.4 * s)), s, y0, hp, maxHp, absorb, now);
+            drawMp(g, font, bx, y0 + (int) Math.round(104.6 * s), bw,
+                    Math.max(1, (int) Math.round(6.2 * s)), s, y0, now);
+            drawExp(g, font, bx, s, y0, bw);
+            long pushAge = now - lastPushAt;
+            drawPotion(g, font, x0 + (int) Math.round(POT1_X_D * s), s, y0, "1", true, potHp,
+                    Math.max(0, healRem - pushAge), healCd);
+            drawPotion(g, font, x0 + (int) Math.round(POT2_X_D * s), s, y0, "2", false, potMp,
+                    Math.max(0, manaRem - pushAge), manaCd);
+            RenderSystem.enableBlend(); RenderSystem.defaultBlendFunc(); RenderSystem.setShaderColor(1, 1, 1, 1);
+        } finally {
+            if (posed) g.pose().popPose();
+        }
     }
 }

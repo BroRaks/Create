@@ -29,6 +29,8 @@
   var DIM = MC.DIM
   var CH = MC.CH
   var POST_EVENT = 'net.neoforged.neoforge.client.event.RenderGuiEvent$Post'
+  // HUD 편집 모드 공통 모듈(2026-12-30) — 없으면 100% 기존 동작
+  var HudEditApi = (typeof global !== 'undefined' && global && global.HudEdit) ? global.HudEdit : null
 
   // 캐스팅 바 배치 — 화면 하단 중앙, RpgHud_Client 스킬 5칸(위 줄) 바로 위
   //   2026-12-23: 고정 BAR_BOTTOM(96) 대신 GUI 배율에 따라 스킬 바 상단 위 6px 로 올린다.
@@ -468,7 +470,8 @@
     var g = evGui(event)
     if (!g) return
     if (!mc || !mc.player || !mc.level) return
-    if (screenOpen()) return
+    var heEditing = !!(HudEditApi && typeof HudEditApi.isEditing === 'function' && HudEditApi.isEditing())
+    if (screenOpen() && !heEditing) return
     try { if (mc.options && mc.options.hideGui) return } catch (eH) {}
     if (!isRrpgClient()) return
     var now = Date.now()
@@ -482,9 +485,23 @@
     var size = screenSize(g)
     var px = Math.floor((size.w - BAR_W) / 2)
     var py = castBarY(size.w, size.h)
-    if (hasCast) drawActive(g, font, px, py, now)
-    else if (hasFail) drawFail(g, font, px, py)
-    else if (hasFlash) drawFlash(g, px, py, now)
+    // HUD 편집(2026-12-30) — 숨김·오프셋·배율. 기본값이면 pose 변환 없음(0px 동일)
+    var heOff = null
+    if (HudEditApi && typeof HudEditApi.getOffset === 'function') {
+      heOff = HudEditApi.getOffset('mage_cast', size.w, size.h)
+      if (heOff && heOff.hidden) return
+    }
+    var hePose = false
+    if (heOff && heOff.active && HudEditApi && typeof HudEditApi.beginPose === 'function') {
+      hePose = !!HudEditApi.beginPose(g, 'mage_cast', px - 2, py - 2, BAR_W + 4, BAR_H + 4)
+    }
+    try {
+      if (hasCast) drawActive(g, font, px, py, now)
+      else if (hasFail) drawFail(g, font, px, py)
+      else if (hasFlash) drawFlash(g, px, py, now)
+    } finally {
+      if (hePose && HudEditApi && typeof HudEditApi.endPose === 'function') { try { HudEditApi.endPose(g) } catch (eHeP) {} }
+    }
   }
 
   // ── 이벤트 등록 ──────────────────────────────────────────────────
@@ -560,6 +577,20 @@
       resetAll: resetAll
     }
   } catch (eCli) {}
+
+  // HUD 편집 등록(2026-12-30) — 기본 자리: 화면 하단 중앙 · 스킬 바 위 6px · 프레임 포함 BAR_W+4 × BAR_H+4
+  try {
+    if (HudEditApi && typeof HudEditApi.register === 'function') {
+      HudEditApi.register('mage_cast', {
+        label: '법사 캐스팅 바',
+        bounds: function (w, h) {
+          var px = Math.floor((w - BAR_W) / 2)
+          var py = castBarY(w, h)
+          return { x: px - 2, y: py - 2, w: BAR_W + 4, h: BAR_H + 4 }
+        }
+      })
+    }
+  } catch (eHeReg) {}
 
   console.info(TAG + ' 클라 준비 완료 — 로아풍 금속 캐스팅 바(금빛 테두리 · 원소색 그라데이션 · 선두 커서 · 스킬명/남은 초 · 0.18초 완료 플래시) · 스킬 선택 동기화 · 우클릭 해제/GUI 취소(' + CH + ')')
 })()

@@ -43,6 +43,8 @@
   var MAX_LEVEL = (R && R.MAX_LEVEL) ? R.MAX_LEVEL : 100
   var CH_STATE = 'rpg:state'
   var CH_CD = 'rpg:hud_cd'
+  // HUD 편집 모드 공통 모듈(2026-12-30) — 없으면 100% 기존 동작
+  var HudEditApi = (typeof global !== 'undefined' && global && global.HudEdit) ? global.HudEdit : null
 
   // 숨기는 바닐라 GUI 레이어 — NeoForge 1.21.1 VanillaGuiLayers 실제 ID (javap 확인)
   var HIDE_LAYERS = {
@@ -1894,7 +1896,8 @@
     var g = evGui(event)
     if (!g) return
     if (!mc || !mc.player || !mc.level) return
-    try { if (mc.screen != null) return } catch (eS) {}
+    var heEditing = !!(HudEditApi && typeof HudEditApi.isEditing === 'function' && HudEditApi.isEditing())
+    try { if (mc.screen != null && !heEditing) return } catch (eS) {}
     try { if (mc.options && mc.options.hideGui) return } catch (eH) {}
     if (!isRrpgClient()) { lastHp = -1; lastMana = -1; return }
     var font = null
@@ -1908,9 +1911,30 @@
       snap = hudSnap
       if (!snap) return
     }
+    // HUD 편집(2026-12-30) — 숨김·오프셋·배율. 기본값이면 pose 변환 없음(기존과 0px 동일)
+    var heOff = null
+    if (HudEditApi && typeof HudEditApi.getOffset === 'function') {
+      heOff = HudEditApi.getOffset('rpg_hud', size.w, size.h)
+      if (heOff && heOff.hidden) return
+    }
     // HUD 전체(반투명 fill 포함)를 블렌드 켜진 상태로 그린다 — 끝나면 셰이더 색 원복
     var blendPrev = blendBegin()
-    try { drawHud(g, font, size.w, size.h, now, snap) } finally { blendEnd(blendPrev) }
+    var hePose = false
+    try {
+      if (heOff && heOff.active && HudEditApi && typeof HudEditApi.beginPose === 'function') {
+        var heSc = hudScaleFor(size.w, size.h)
+        var heTw = Math.round(HUD_W_D * heSc)
+        var heTh = Math.round(HUD_H_D * heSc)
+        var heX = Math.round((size.w - heTw) / 2)
+        if (heX < 1) heX = 1
+        var heY = size.h - hudPadB(heSc) - heTh - vanillaHotbarLift()
+        hePose = !!HudEditApi.beginPose(g, 'rpg_hud', heX, heY, heTw, heTh)
+      }
+      drawHud(g, font, size.w, size.h, now, snap)
+    } finally {
+      if (hePose && HudEditApi && typeof HudEditApi.endPose === 'function') { try { HudEditApi.endPose(g) } catch (eHeP) {} }
+      blendEnd(blendPrev)
+    }
   }
 
 
@@ -1923,6 +1947,12 @@
   function pushJavaHud() {
     if (!JavaHud) return
     try {
+      // HUD 편집(2026-12-30) — 자바 렌더러에 오프셋·배율·편집중 플래그를 넘긴다(틱마다)
+      if (typeof JavaHud.pushLayout === 'function') {
+        var heLay = (HudEditApi && typeof HudEditApi.getOffset === 'function') ? HudEditApi.getOffset('rpg_hud') : null
+        var heEd = !!(HudEditApi && typeof HudEditApi.isEditing === 'function' && HudEditApi.isEditing())
+        JavaHud.pushLayout(heLay ? (Number(heLay.dx) || 0) : 0, heLay ? (Number(heLay.dy) || 0) : 0, heLay ? (Number(heLay.scale) || 1) : 1, heEd ? 1 : 0)
+      }
       var snap = hudSnap
       if (!snap) return
       var st = snap.st
@@ -2160,6 +2190,24 @@
       ClientEvents.tick(function () { onClientTick() })
     }
   } catch (eRegTick) { console.error(TAG + ' ClientEvents.tick 등록 실패: ' + eRegTick) }
+
+  // HUD 편집 등록(2026-12-30) — 기본 자리: 화면 하단 정중앙 · 설계 560×132 × hudScaleFor(w,h) · 바닐라 핫바 모드면 24px 위
+  try {
+    if (HudEditApi && typeof HudEditApi.register === 'function') {
+      HudEditApi.register('rpg_hud', {
+        label: 'RRPG 전투 HUD',
+        bounds: function (w, h) {
+          var sc = hudScaleFor(w, h)
+          var tw = Math.round(HUD_W_D * sc)
+          var th = Math.round(HUD_H_D * sc)
+          var xx = Math.round((w - tw) / 2)
+          if (xx < 1) xx = 1
+          var yy = h - hudPadB(sc) - th - vanillaHotbarLift()
+          return { x: xx, y: yy, w: tw, h: th }
+        }
+      })
+    }
+  } catch (eHeReg) {}
 
   console.info(TAG + '클라 v1 준비 완료 (RRPG 전용 바닐라 HUD 6종 숨김[+핫바] · 5번 울트라 미니멀 클린 HUD — 하단 정중앙 납작 2단[설계 560×132 · 노 프레임 드롭 섀도우] · 위 줄 떠 있는 스킬 5칸[체력바 바로 위 2~3px 밀착 · 아이콘 타일·키캡 글자·쿨타임·잠금·프라이밍] · 아래 줄 Lv(아이콘 없음)·얇은 HP/MP/EXP 직선 바·[1] HP/[2] MP 떠 있는 포션 · 핫바 1번칸 고정·키1~9 소비(무기 교체 모션 0%)·휠 차단·Q 버리기 차단·채팅/액션바 HUD 위로 · 생활 월드 기본 UI 복귀)')
 })()

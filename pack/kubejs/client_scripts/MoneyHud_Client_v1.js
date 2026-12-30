@@ -44,6 +44,8 @@
   var DRAW_STR_SIG = 'drawString(net.minecraft.client.gui.Font,java.lang.String,int,int,int,boolean)'
   var RW = (typeof global !== 'undefined' && global) ? global.RRPGWorld : null
   var DIM = (RW && RW.DIM) ? String(RW.DIM) : 'kubejs:rrpg'
+  // HUD 편집 모드 공통 모듈(2026-12-30) — 없으면 100% 기존 동작
+  var HudEditApi = (typeof global !== 'undefined' && global && global.HudEdit) ? global.HudEdit : null
 
   // ── 레이아웃 (GUI 픽셀) ────────────────────────────────────────
   var RIGHT_MARGIN = 8
@@ -425,28 +427,42 @@
     if (x < 0) x = 0
     if (y < 0) y = 0
 
-    // 1) 옅은 다크 필 — 테두리 없음
-    fillRect(g, x, y, w, H, bgCol)
+    // HUD 편집(2026-12-30) — 숨김·오프셋·배율. 기본값이면 pose 변환 없음(기존과 0px 동일)
+    var heOff = null
+    if (HudEditApi && typeof HudEditApi.getOffset === 'function') {
+      heOff = HudEditApi.getOffset('money', sw, sh)
+      if (heOff && heOff.hidden) return
+    }
+    var hePose = false
+    if (heOff && heOff.active && HudEditApi && typeof HudEditApi.beginPose === 'function') {
+      hePose = !!HudEditApi.beginPose(g, 'money', x, y, w, H)
+    }
+    try {
+      // 1) 옅은 다크 필 — 테두리 없음
+      fillRect(g, x, y, w, H, bgCol)
 
-    // 2) 골드 코인 (왼쪽) — 텍스처 없으면 fill 폴백
-    var coinX = x + PAD_L
-    var coinY = y + Math.round((H - ICON) / 2)
-    if (!blitCoin(g, coinX, coinY, ICON)) drawCoinFallback(g, coinX, coinY, ICON)
+      // 2) 골드 코인 (왼쪽) — 텍스처 없으면 fill 폴백
+      var coinX = x + PAD_L
+      var coinY = y + Math.round((H - ICON) / 2)
+      if (!blitCoin(g, coinX, coinY, ICON)) drawCoinFallback(g, coinX, coinY, ICON)
 
-    // 3) 숫자 — 천 단위 콤마 · 아이보리 (긴 금액은 비례 축소)
-    var numX = x + PAD_L + ICON + GAP_ICON
-    var numTop = y + Math.round((H - 8 * numScale) / 2)
-    if (numScale >= 0.999) drawStr(g, font, numText, numX, numTop, numCol, true)
-    else if (numScale > 0) drawStrScaled(g, font, numText, numX, numTop, numScale, numCol, true)
+      // 3) 숫자 — 천 단위 콤마 · 아이보리 (긴 금액은 비례 축소)
+      var numX = x + PAD_L + ICON + GAP_ICON
+      var numTop = y + Math.round((H - 8 * numScale) / 2)
+      if (numScale >= 0.999) drawStr(g, font, numText, numX, numTop, numCol, true)
+      else if (numScale > 0) drawStrScaled(g, font, numText, numX, numTop, numScale, numCol, true)
 
-    // 4) '원' — 살짝 작게 · 따뜻한 골드 (숫자 바로 오른쪽)
-    var unitX = numX + numW + GAP_UNIT
-    var unitTop = y + Math.round((H - 8 * UNIT_SCALE) / 2)
-    drawStrScaled(g, font, unitText, unitX, unitTop, UNIT_SCALE, unitCol, true)
+      // 4) '원' — 살짝 작게 · 따뜻한 골드 (숫자 바로 오른쪽)
+      var unitX = numX + numW + GAP_UNIT
+      var unitTop = y + Math.round((H - 8 * UNIT_SCALE) / 2)
+      drawStrScaled(g, font, unitText, unitX, unitTop, UNIT_SCALE, unitCol, true)
 
-    // 5) 펄스 중에만 — 아래쪽 1px 강조선
-    if (strength > 0.02 && lineCol) {
-      fillRect(g, x + 1, y + H - 1, w - 2, 1, withAlpha(lineCol, Math.round(255 * strength * 0.9)))
+      // 5) 펄스 중에만 — 아래쪽 1px 강조선
+      if (strength > 0.02 && lineCol) {
+        fillRect(g, x + 1, y + H - 1, w - 2, 1, withAlpha(lineCol, Math.round(255 * strength * 0.9)))
+      }
+    } finally {
+      if (hePose && HudEditApi && typeof HudEditApi.endPose === 'function') { try { HudEditApi.endPose(g) } catch (eHeP) {} }
     }
   }
 
@@ -454,7 +470,8 @@
     var g = evGui(event)
     if (!g) return
     if (!mc || !mc.player || !mc.level) return
-    try { if (mc.screen != null) return } catch (eS) {}
+    var heEditing = !!(HudEditApi && typeof HudEditApi.isEditing === 'function' && HudEditApi.isEditing())
+    try { if (mc.screen != null && !heEditing) return } catch (eS) {}
     try { if (mc.options && mc.options.hideGui) return } catch (eH) {}
     if (isRrpgClient()) return          // kubejs:rrpg 차원 → 숨김 ("생활 월드에서만")
     if (!isLivingWorld()) return        // 월드 정보 없음(로딩·타이틀) → 숨김
@@ -547,6 +564,27 @@
   try {
     if (ClientEvents.loggedOut) ClientEvents.loggedOut(function () { resetSync() })
   } catch (eLogout) { logOnce('logoutReg', eLogout) }
+
+  // HUD 편집 등록(2026-12-30) — 기본 자리: 오른쪽 아래 8px · 높이 20 · 폭은 현재 금액 글자 폭 기준
+  try {
+    if (HudEditApi && typeof HudEditApi.register === 'function') {
+      HudEditApi.register('money', {
+        label: '생활 돈 HUD',
+        bounds: function (sw, sh) {
+          var numText = formatNumber(money.value)
+          var numW = 54
+          try { if (mc && mc.font) numW = Number(mc.font.width(String(numText))) || 54 } catch (eB) { numW = 54 }
+          if (numW < 20) numW = 54
+          var unitW = 8
+          try { if (mc && mc.font) unitW = Math.max(1, Math.ceil(Number(mc.font.width('원')) * UNIT_SCALE)) } catch (eU) { unitW = 8 }
+          var ww = PAD_L + ICON + GAP_ICON + numW + GAP_UNIT + unitW + PAD_R
+          var maxWw = sw - RIGHT_MARGIN * 2
+          if (ww > maxWw) ww = maxWw
+          return { x: sw - RIGHT_MARGIN - ww, y: sh - BOTTOM_MARGIN - H, w: ww, h: H }
+        }
+      })
+    }
+  } catch (eHeReg) {}
 
   console.info(TAG + '클라 v1 준비 완료 (우하단 8/8px · 생활 월드 전용 · life:bar_info 실시간 · 평시 draw 4회 · 펄스 0.8초)')
 })()
