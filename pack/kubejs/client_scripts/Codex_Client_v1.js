@@ -564,6 +564,11 @@
   var MY_Y = 218, MY_H = 80
   var PV_Y = 50, PV_H = 98
   var GRID_COLS = 8, GRID_ROWS = 4, CELL = 24, CELL_GAP = 3, PER_PAGE = 32
+  // 2026-12-30 — 몬스터 도감 탭은 8×3 (24칸 · 페이지당 24) 그리드 + 아래 상세 상자(체력·공격·방어·드롭·약점)
+  var BPER_PAGE = 24
+  var B_GRID_Y = 103
+  var B_GRID_PANEL_H = 83
+  var B_DETAIL_Y = 185, B_DETAIL_H = 113
   var GRID_X = RX + 8, GRID_Y = 104, GRID_PANEL_Y = 100, GRID_PANEL_H = 118
   var RWD_Y = 222, RWD_H = 76
   var SB_X = RX, SB_Y = 62, SB_W = RW, SB_H = 16
@@ -573,6 +578,8 @@
   // 6. 차원 · 상태 · 수집 기록
   // ══════════════════════════════════════════════════════════════
   var REC = { map: {}, at: 0 }
+  // 몬스터 도감 처치 수 — 서버 persistentData 'raks_monsterdex_v1' ({ "md:<id>": 처치 수 }) 을 'codex:sync' 의 kills 로 받는다
+  var KILLS = { map: {}, at: 0 }
 
   function parseRec(text) {
     var out = {}
@@ -590,8 +597,35 @@
     REC.map = parseRec(text)
     REC.at = nowMs()
   }
+  function parseKills(text) {
+    var out = {}
+    var s = String(text || '')
+    if (!s) return out
+    try {
+      var d = JSON.parse(s)
+      if (d && typeof d === 'object' && !(d instanceof Array)) {
+        for (var k in d) if (d.hasOwnProperty(k)) out[String(k)] = Number(d[k]) || 0
+      }
+    } catch (e) {}
+    return out
+  }
+  function applyKillsJson(text) {
+    KILLS.map = parseKills(text)
+    KILLS.at = nowMs()
+  }
+  function killsOf(e) {
+    if (!e || !e.key) return 0
+    var v = KILLS.map[e.key]
+    return (v === undefined || v === null) ? 0 : (Number(v) || 0)
+  }
+  function totalKills() {
+    var sum = 0
+    for (var k in KILLS.map) if (KILLS.map.hasOwnProperty(k)) sum += Number(KILLS.map[k]) || 0
+    return sum
+  }
   function isOwned(e) {
     if (!e || !e.key) return false
+    if (e.cat === 'bestiary' && killsOf(e) > 0) return true
     var v = REC.map[e.key]
     return v !== undefined && v !== null
   }
@@ -616,6 +650,13 @@
       }
       if (txt && txt.length >= 2 && txt.charAt(0) === '"' && txt.charAt(txt.length - 1) === '"') txt = txt.substring(1, txt.length - 1)
       applySyncJson(txt)
+      var ktxt = ''
+      if (data) {
+        try { if (typeof data.getString === 'function') ktxt = String(data.getString('kills') || '') } catch (e3) {}
+        if (!ktxt) { try { ktxt = String(data.kills || '') } catch (e4) {} }
+      }
+      if (ktxt && ktxt.length >= 2 && ktxt.charAt(0) === '"' && ktxt.charAt(ktxt.length - 1) === '"') ktxt = ktxt.substring(1, ktxt.length - 1)
+      if (ktxt) applyKillsJson(ktxt)
     } catch (eAll) { console.error(logTag + '수집 기록 처리 실패: ' + eAll) }
   }
   try {
@@ -822,7 +863,7 @@
       var e = list[i]
       if (only && isOwned(e)) continue
       if (toks.length > 0) {
-        var hay = (nameOf(e) + ' ' + e.id + ' ' + (e.src || '') + ' ' + (e.sub || '') + ' ' + catLabel).toLowerCase()
+        var hay = (nameOf(e) + ' ' + e.id + ' ' + (e.src || '') + ' ' + (e.sub || '') + ' ' + (e.searchExtra || '') + ' ' + catLabel).toLowerCase()
         var ok = true
         for (var t = 0; t < toks.length; t++) {
           if (toks[t] && hay.indexOf(toks[t]) < 0) { ok = false; break }
@@ -833,7 +874,8 @@
     }
     return out
   }
-  function pagesOf(list) { return Math.max(1, Math.ceil(list.length / PER_PAGE)) }
+  function perPageOf(catId) { return (String(catId) === 'bestiary') ? BPER_PAGE : PER_PAGE }
+  function pagesOf(list, catId) { return Math.max(1, Math.ceil(list.length / perPageOf(catId))) }
   function ensureSel(side, fl) {
     var sel = ST.sel[side]
     var idx = -1
@@ -871,7 +913,7 @@
     var all = CC.entriesOf(catId)
     var fl = filteredOf(side, catId)
     ensureSel(side, fl)
-    var pages = pagesOf(fl)
+    var pages = pagesOf(fl, catId)
     if (!(ST.page[side] >= 0)) ST.page[side] = 0
     if (ST.page[side] > pages - 1) ST.page[side] = pages - 1
     var selKey = ST.sel[side]
@@ -1031,8 +1073,9 @@
     drawCircle(g, cx, cy, 5, sel ? JC.cream : col)
     drawCircle(g, cx, cy, 3, sel ? JC.sage : JC.bg)
   }
+  function glyphOf(e) { return (e && e.glyph) ? String(e.glyph) : (KIND_ICON[e.kind] || 'book') }
   function drawEntryGlyph(g, e, cx, cy, size) {
-    var ic = KIND_ICON[e.kind] || 'book'
+    var ic = glyphOf(e)
     if (!txIcon(g, ic, Math.round(cx - size / 2), Math.round(cy - size / 2), size)) {
       drawCircle(g, cx, cy, Math.round(size / 3), JC.sage)
     }
@@ -1044,7 +1087,7 @@
       if (st) return drawItem(g, st, cx, cy, 1)
       return false
     }
-    var ic = KIND_ICON[e.kind] || 'book'
+    var ic = glyphOf(e)
     return txIcon(g, ic, Math.round(cx - 8), Math.round(cy - 8), 16)
   }
 
@@ -1077,8 +1120,9 @@
     if (side === 'rrpg' && y < MY_Y - 14) {
       var noteY = y + 8
       fillRect(g, LX + 2, noteY, LW - 4, 1, JC.lineSoft)
-      var nLines = wrapText(font, 'kubejs:rrpg · kubejs:rrpg_boss 차원에서만 보여요', LW - 6)
-      for (var n = 0; n < nLines.length && n < 3; n++) drawStr(g, font, nLines[n], LX + 3, noteY + 6 + n * 10, JC.inkFaint, false)
+      var nLines = wrapText(font, 'kubejs:rrpg · rrpg_boss 차원 전용', LW - 6)
+      var maxNote = Math.floor((MY_Y - 6 - (noteY + 6)) / 10) + 1
+      for (var n = 0; n < nLines.length && n < maxNote; n++) drawStr(g, font, nLines[n], LX + 3, noteY + 6 + n * 10, JC.inkFaint, false)
     }
   }
 
@@ -1115,6 +1159,7 @@
 
   // ── 중열 ① 미리보기 + 상세 ────────────────────────────────────
   function drawCenter(g, font) {
+    if (VIEW.catId === 'bestiary') { drawCenterBestiary(g, font); return }
     roundRect(g, CX, PV_Y, CW, PV_H, 4, JC.paper, JC.line)
     fillRect(g, CX + 4, PV_Y + 2, CW - 8, 1, (0x66FFF7E8 | 0))
     fillRect(g, CX + 4, PV_Y + PV_H - 4, CW - 8, 1, (0x336A6151 | 0))
@@ -1166,6 +1211,55 @@
     }
   }
 
+  // ── 몬스터 도감 — 중열 (미리보기 + 처치 수 · 첫 처치 · 최근 등록) ──
+  function drawCenterBestiary(g, font) {
+    roundRect(g, CX, PV_Y, CW, PV_H, 4, JC.paper, JC.line)
+    fillRect(g, CX + 4, PV_Y + 2, CW - 8, 1, (0x66FFF7E8 | 0))
+    fillRect(g, CX + 4, PV_Y + PV_H - 4, CW - 8, 1, (0x336A6151 | 0))
+    var e = VIEW.selE
+    if (!e) {
+      drawSilhouette(g, CX + CW / 2, PV_Y + 48, 3)
+      drawCenterScaled(g, font, '???', CX + CW / 2, 153, 1.4, JC.ink, false)
+      drawCenterStr(g, font, '몬스터 도감 · 항목 없음', CX + CW / 2, 170, JC.inkFaint, false)
+      drawCenterStr(g, font, '아직 등록된 항목이 없어요', CX + CW / 2, 193, JC.inkSoft, false)
+      drawStr(g, font, '최근 등록', CX, 220, JC.sageDeep, false)
+      return
+    }
+    var owned = isOwned(e)
+    if (owned) drawEntryGlyph(g, e, CX + CW / 2, PV_Y + 49, 46)
+    else drawSilhouette(g, CX + CW / 2, PV_Y + 48, 3)
+    if (owned) drawCenterScaled(g, font, fit(font, nameOf(e), CW - 14), CX + CW / 2, 154, 1.15, JC.ink, false)
+    else drawCenterScaled(g, font, '???', CX + CW / 2, 153, 1.4, JC.ink, false)
+    var typeTxt = (e.boss ? '보스' : '필드 몹') + ' · ' + e.noText + (e.aka ? (' · ' + e.aka) : '')
+    drawCenterStr(g, font, fit(font, typeTxt, CW - 8), CX + CW / 2, 170, JC.inkFaint, false)
+    drawCenterStr(g, font, fit(font, String(e.zone || '') + ' · ' + String(e.lv || ''), CW - 10), CX + CW / 2, 181, JC.sageDeep, false)
+    if (owned) {
+      var kc = killsOf(e)
+      if (kc < 1) kc = 1
+      drawCenterStr(g, font, '처치 ' + fmtNum(kc) + '회', CX + CW / 2, 193, JC.ink, false)
+      drawCenterStr(g, font, fit(font, '첫 처치 · ' + dateLine(e), CW - 10), CX + CW / 2, 205, JC.inkSoft, false)
+    } else {
+      drawCenterStr(g, font, '아직 미발견', CX + CW / 2, 193, JC.inkSoft, false)
+      drawCenterStr(g, font, '첫 처치로 해금', CX + CW / 2, 205, JC.inkFaint, false)
+    }
+    drawStr(g, font, '최근 등록', CX, 220, JC.sageDeep, false)
+    var rec = recentOf(VIEW.side)
+    if (rec.length === 0) {
+      drawStr(g, font, '아직 등록한 항목이 없어요', CX, 236, JC.inkFaint, false)
+      return
+    }
+    var x0 = CX + 9
+    var y0 = 232
+    for (var i = 0; i < rec.length && i < 16; i++) {
+      var col = i % 8
+      var row = Math.floor(i / 8)
+      var px = x0 + col * 18
+      var py = y0 + row * 19
+      roundRect(g, px, py, 16, 16, 3, JC.cell, JC.lineSoft)
+      if (!drawMiniEntry(g, rec[i].e, px + 8, py + 8)) drawMiniSilhouette(g, px + 8, py + 8, 2)
+    }
+  }
+
   // ── 우열 — 분류 헤더 · 검색 · 못 얻은 것만 · 그리드 · 보상 ──────
   function drawStepRewards(g, font, x, y0, w, ms, own, total) {
     if (!ms || ms.length === 0) return
@@ -1190,6 +1284,7 @@
   }
 
   function drawRight(g, font, mx, my, pushClick) {
+    if (VIEW.catId === 'bestiary') { drawRightBestiary(g, font, mx, my, pushClick); return }
     var side = VIEW.side
     var catObj = VIEW.catObj
     var catL = catObj ? catObj.label : ''
@@ -1285,6 +1380,144 @@
     drawStepRewards(g, font, RX, RWD_Y + 2, RW, ms, own, total)
   }
 
+  // ── 몬스터 도감 — 우열 (8×3 그리드 + 상세 상자: 체력·공격·방어·드롭·약점) ──
+  function drawRightScaledFit(g, font, text, right, y, maxW, color) {
+    var s = String(text === undefined || text === null ? '' : text)
+    if (!s) return
+    var w = strW(font, s)
+    if (w <= maxW || w <= 0) { drawRightStr(g, font, s, right, y, color, false); return }
+    var sc = maxW / w
+    if (sc < 0.6) sc = 0.6
+    drawTextScaled(g, font, s, Math.round(right - strW(font, s) * sc), y, sc, color, false)
+  }
+  function drawBestiaryDetail(g, font, e) {
+    var x = RX, y = B_DETAIL_Y, w = RW, h = B_DETAIL_H
+    roundRect(g, x, y, w, h, 4, JC.card, JC.line)
+    fillRect(g, x + 4, y + 2, w - 8, 1, JC.hiLine)
+    if (!e) {
+      drawCenterStr(g, font, '몬스터를 선택하세요', x + w / 2, y + 48, JC.inkSoft, false)
+      return
+    }
+    var owned = isOwned(e)
+    if (!owned) {
+      drawCenterScaled(g, font, '???', x + w / 2, y + 22, 1.2, JC.ink, false)
+      drawCenterStr(g, font, '미발견 몬스터', x + w / 2, y + 42, JC.inkSoft, false)
+      drawCenterStr(g, font, '1마리 처치하면 도감에 등록됩니다', x + w / 2, y + 56, JC.inkFaint, false)
+      drawCenterStr(g, font, fit(font, '등장 · ' + String(e.zone || '') + ' · ' + String(e.lv || ''), w - 16), x + w / 2, y + 76, JC.inkFaint, false)
+      return
+    }
+    var lx = x + 8, vx = x + 38, vw = w - 46
+    var note = String(e.statNote || '')
+    if (e.dropNote) note = note ? (note + ' · 드롭 ' + String(e.dropNote)) : ('드롭 ' + String(e.dropNote))
+    if (note) drawRightScaledFit(g, font, note, x + w - 8, y + 4, w - 16, JC.inkFaint)
+    drawStr(g, font, '체력', lx, y + 13, JC.sageDeep, false)
+    drawScaledFit(g, font, String(e.hp || '—'), vx, y + 13, vw, JC.ink, false)
+    drawStr(g, font, '공격', lx, y + 23, JC.sageDeep, false)
+    drawScaledFit(g, font, String(e.atk || '—'), vx, y + 23, vw, JC.ink, false)
+    drawStr(g, font, '방어', lx, y + 33, JC.sageDeep, false)
+    drawScaledFit(g, font, String(e.def || '—'), vx, y + 33, vw, JC.ink, false)
+    fillRect(g, x + 8, y + 44, w - 16, 1, JC.lineSoft)
+    drawStr(g, font, '드롭', lx, y + 47, JC.sageDeep, false)
+    var dl = wrapText(font, String(e.drops || '—'), vw)
+    var dlMax = 3
+    for (var i = 0; i < dl.length && i < dlMax; i++) {
+      var lineTxt = (i === dlMax - 1 && dl.length > dlMax) ? fit(font, dl[i] + '…', vw) : dl[i]
+      drawStr(g, font, lineTxt, vx, y + 47 + i * 10, JC.inkSoft, false)
+    }
+    var wy = y + 47 + Math.min(dl.length, dlMax) * 10 + 1
+    drawStr(g, font, '약점', lx, wy, JC.sageDeep, false)
+    var wl = wrapText(font, String(e.weak || '—'), vw)
+    var wlMax = Math.floor((h - 12 - (wy - y)) / 10) + 1
+    if (wlMax > 3) wlMax = 3
+    if (wlMax < 1) wlMax = 1
+    for (var k = 0; k < wl.length && k < wlMax; k++) {
+      var wtxt = (k === wlMax - 1 && wl.length > wlMax) ? fit(font, wl[k] + '…', vw) : wl[k]
+      drawStr(g, font, wtxt, vx, wy + k * 10, JC.inkSoft, false)
+    }
+  }
+  function drawRightBestiary(g, font, mx, my, pushClick) {
+    var side = VIEW.side
+    var all = VIEW.all
+    var found = 0
+    for (var i = 0; i < all.length; i++) if (isOwned(all[i])) found++
+    var total = all.length
+    drawTextScaled(g, font, '몬스터 도감', RX + 2, 50, 1.15, JC.sageDeep, false)
+    drawRightScaledFit(g, font, '발견 ' + found + '/' + total + ' · 총 처치 ' + fmtNum(totalKills()), RX + RW - 2, 51, RW - 72, JC.inkSoft)
+
+    var hov = hit(mx, my, SB_X, SB_Y, SB_W, SB_H)
+    roundRect(g, SB_X, SB_Y, SB_W, SB_H, 4, JC.paper, hov ? JC.sage : JC.line)
+    fillRect(g, SB_X + 3, SB_Y + 2, SB_W - 6, 1, (0x33FFF7E8 | 0))
+    if (trimStr(ST.search[side]) === '') drawStr(g, font, '이름 · 얻는 곳 검색', SB_X + 7, SB_Y + 4, JC.inkFaint, false)
+
+    var only = !!ST.only[side]
+    var label = '미발견만'
+    var plainW = strW(font, label) + 16
+    var ohov = hit(mx, my, ONLY_X, ONLY_Y, plainW, ONLY_H)
+    if (only) roundRect(g, ONLY_X, ONLY_Y, plainW, ONLY_H, 3, JC.sage, JC.sageDk)
+    else roundRect(g, ONLY_X, ONLY_Y, plainW, ONLY_H, 3, ohov ? JC.cardHi : JC.card, ohov ? JC.sage : JC.line)
+    drawCenterStr(g, font, label, ONLY_X + plainW / 2, ONLY_Y + 4, only ? JC.cream : (ohov ? JC.ink : JC.inkSoft), false)
+    pushClick(ONLY_X, ONLY_Y, plainW, ONLY_H, 'cx:only')
+    drawStr(g, font, '표시 ' + VIEW.filtered.length + '종', ONLY_X + plainW + 7, ONLY_Y + 4, JC.inkFaint, false)
+    var pages = VIEW.pages
+    var pgTxt = (ST.page[side] + 1) + '/' + pages
+    var nextX = RX + RW - 14
+    var pgW = strW(font, pgTxt)
+    var pgX = nextX - 4 - pgW
+    var prevX = pgX - 4 - 12
+    var canPrev = ST.page[side] > 0
+    var canNext = ST.page[side] < pages - 1
+    var prevHov = canPrev && hit(mx, my, prevX, ONLY_Y, 12, ONLY_H)
+    var nextHov = canNext && hit(mx, my, nextX, ONLY_Y, 12, ONLY_H)
+    if (canPrev) {
+      if (prevHov) fillRect(g, prevX, ONLY_Y, 12, ONLY_H, JC.sageWash)
+      drawCenterStr(g, font, '◀', prevX + 6, ONLY_Y + 4, prevHov ? JC.sageDeep : JC.inkSoft, false)
+      pushClick(prevX, ONLY_Y, 12, ONLY_H, 'cx:page:-1')
+    } else drawCenterStr(g, font, '◀', prevX + 6, ONLY_Y + 4, (0x55776C5C | 0), false)
+    drawStr(g, font, pgTxt, pgX, ONLY_Y + 4, JC.inkSoft, false)
+    if (canNext) {
+      if (nextHov) fillRect(g, nextX, ONLY_Y, 12, ONLY_H, JC.sageWash)
+      drawCenterStr(g, font, '▶', nextX + 6, ONLY_Y + 4, nextHov ? JC.sageDeep : JC.inkSoft, false)
+      pushClick(nextX, ONLY_Y, 12, ONLY_H, 'cx:page:1')
+    } else drawCenterStr(g, font, '▶', nextX + 6, ONLY_Y + 4, (0x55776C5C | 0), false)
+
+    roundRect(g, RX, GRID_PANEL_Y, RW, B_GRID_PANEL_H, 4, JC.card, JC.line)
+    fillRect(g, RX + 4, GRID_PANEL_Y + 2, RW - 8, 1, JC.hiLine)
+    var fl = VIEW.filtered
+    var start = ST.page[side] * BPER_PAGE
+    if (fl.length === 0) {
+      drawCenterStr(g, font, '조건에 맞는 몬스터가 없어요', RX + RW / 2, GRID_PANEL_Y + 30, JC.inkSoft, false)
+      drawCenterStr(g, font, only ? '모두 발견했어요!' : '검색어를 바꿔 보세요', RX + RW / 2, GRID_PANEL_Y + 44, JC.inkFaint, false)
+    } else {
+      var selKey = ST.sel[side]
+      for (var k = 0; k < BPER_PAGE; k++) {
+        var idx = start + k
+        if (idx >= fl.length) break
+        var e = fl[idx]
+        var col = k % GRID_COLS
+        var row = Math.floor(k / GRID_COLS)
+        var cxp = GRID_X + col * (CELL + CELL_GAP)
+        var cyp = B_GRID_Y + row * (CELL + CELL_GAP)
+        var sel = (e.key === selKey)
+        var chov = !sel && hit(mx, my, cxp, cyp, CELL, CELL)
+        if (sel) {
+          roundRect(g, cxp, cyp, CELL, CELL, 3, JC.sel, JC.sage)
+          boxBorder(g, cxp + 1, cyp + 1, CELL - 2, CELL - 2, JC.sageHi)
+        } else if (chov) {
+          roundRect(g, cxp, cyp, CELL, CELL, 3, JC.cardHi, JC.sageHi)
+        } else {
+          roundRect(g, cxp, cyp, CELL, CELL, 3, JC.cell, JC.lineSoft)
+        }
+        if (isOwned(e) && drawMiniEntry(g, e, cxp + CELL / 2, cyp + CELL / 2)) {
+          // 발견한 몬스터 — 분류 글리프 (보스 왕관 · 필드 기사)
+        } else {
+          drawMiniSilhouette(g, cxp + CELL / 2, cyp + CELL / 2, 2)
+        }
+        pushClick(cxp, cyp, CELL, CELL, 'cx:cell:' + e.key)
+      }
+    }
+    drawBestiaryDetail(g, font, VIEW.selE)
+  }
+
   // ══════════════════════════════════════════════════════════════
   // 10. 조작 — 분류 · 선택 · 필터 · 검색 · 페이지
   // ══════════════════════════════════════════════════════════════
@@ -1325,7 +1558,7 @@
   function pageStep(dir) {
     var side = ST.side
     var fl = filteredOf(side, curCatId())
-    var pages = pagesOf(fl)
+    var pages = pagesOf(fl, curCatId())
     var np = (ST.page[side] || 0) + (dir < 0 ? -1 : 1)
     if (np < 0) np = 0
     if (np > pages - 1) np = pages - 1
@@ -1596,6 +1829,18 @@
       record: function (key, ts) { REC.map[String(key)] = Number(ts); REC.at = nowMs(); return true },
       clearRecords: function () { REC.map = {}; REC.at = nowMs(); return true },
       records: function () { return REC.map },
+      setKills: function (obj) {
+        var next = {}
+        if (obj) { for (var k in obj) if (obj.hasOwnProperty(k)) next[String(k)] = Number(obj[k]) || 0 }
+        KILLS.map = next
+        KILLS.at = nowMs()
+        return true
+      },
+      kill: function (key, n) { KILLS.map[String(key)] = Number(n) || 0; KILLS.at = nowMs(); return true },
+      clearKills: function () { KILLS.map = {}; KILLS.at = nowMs(); return true },
+      kills: function () { return KILLS.map },
+      totalKills: totalKills,
+      killsOf: killsOf,
       recent: function (side) {
         var arr = recentOf(side || ST.side)
         var out = []
@@ -1619,5 +1864,5 @@
     console.error(logTag + '다리 연결 실패: ' + eCl)
   }
 
-  console.info(logTag + '클라 v2 준비 완료 (도감 탭 — 생활 도감 8종 / RRPG 도감 6종 차원 분리 · 3열 수집 도감)')
+  console.info(logTag + '클라 v2 준비 완료 (도감 탭 — 생활 도감 8종 / RRPG 도감 7종 차원 분리 · 3열 수집 도감 · 몬스터 도감)')
 })()

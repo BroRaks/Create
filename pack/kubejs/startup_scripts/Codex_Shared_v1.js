@@ -80,7 +80,12 @@ global.CodexCore = (function () {
     { id: 'hunt', side: 'rrpg', label: '사냥터', src: '구역 탐험', color: (0xFF4E8A52 | 0),
       ms: [[25, '초원 나그네'], [50, '사냥터 탐험가'], [100, '대륙의 발자취']] },
     { id: 'boss', side: 'rrpg', label: '보스', src: '보스 처치', color: (0xFFA0453C | 0),
-      ms: [[25, '보스 도전자'], [50, '보스 사냥꾼'], [100, '균사체 정복자']] }
+      ms: [[25, '보스 도전자'], [50, '보스 사냥꾼'], [100, '균사체 정복자']] },
+    // 2026-12-30 — 몬스터 도감 탭 (처치 수 · 드롭 · 권장 레벨 · 약점 · 발견/총 처치).
+    //   수집 기록은 처치 수(persistentData 'raks_monsterdex_v1') 기준 — 1마리 처치 시 해금(발견).
+    //   기존 '몬스터' 분류(스폰 표)는 그대로 두고 새 분류로 추가한다.
+    { id: 'bestiary', side: 'rrpg', label: '몬스터 도감', src: '처치 기록', color: (0xFF7A3B3B | 0),
+      ms: [[25, '견습 생태학자'], [50, '몬스터 생태학자'], [100, '몬스터 도감 완성']] }
   ]
   var CAT_BY_ID = {}
   for (var ci = 0; ci < CATS.length; ci++) CAT_BY_ID[CATS[ci].id] = CATS[ci]
@@ -201,6 +206,108 @@ global.CodexCore = (function () {
     { id: 'minecraft:slime', name: '늪지 슬라임', zone: 4, lv: 'Lv.15~20', kind: '적대', desc: '4구역 늪지 전용 스폰 · 크기 2 (소환 NBT Size:2)' }
   ]
   var ZONE_NAME = { 1: '초원', 2: '숲', 3: '어두운 숲', 4: '늪지' }
+
+  // ── 몬스터 도감 (2026-12-30) — 실제 존재하는 RRPG 스폰 몹 + 보스만 수록 ──────
+  //   출처 (지어낸 값 없음 · 없는 몹 금지):
+  //     · 갈색/붉은 포자쟁이 : server_scripts/RRPG_MeadowMushroomSpawn_Server_v1.js (1구역 초원 스폰 · 붉은은 minOffset 1 → Lv.2~4)
+  //     · 숲 곰/숲 멧돼지   : server_scripts/RRPG_MobSpawner_Server_v1.js ZONES[2] (2구역 숲 전용 스폰)
+  //     · 필드 몹 체력·공격·방어: RpgLevel_Shared_v1.js mobHpTarget / mobAtkTarget / mobArmorAdd 를
+  //       구역 Lv 최소~최대에 넣어 계산한 범위값 (Lv.1 갈색 15 / Lv.4 갈색 21 등).
+  //     · 보스 12종 : RpgBossSpore_Shared(BOSS · diffs) · RpgBossVoid_Shared(diffs) · RpgBossKnight_Server(DIFFS)
+  //                   RpgBossCataclysm_Server(BOSSES[].diffs · tip · rew) · RpgDragonBoss_Server(DIFFS · MOB_ID)
+  //     · 3·4구역(어두운 숲·늪지)과 2·3섬(5~12구역)은 현재 필드 스폰 0 (스포너 미연결) → 가짜 몹을 넣지 않는다.
+  //     · 모험 월드(kubejs:rrpg · kubejs:rrpg_boss)는 바닐라 아이템 드롭이 막혀 있어(RRPG_NoVanillaLoot),
+  //       필드 몹의 드롭은 '없음 · RRPG 경험치만'. 보스 드롭은 각 보스 스크립트의 보상 표(보통 기준) 그대로.
+  //   hp/atk/def 문자열은 화면 표시용. 보스는 '쉬움 / 보통 / 어려움' 순(statNote), 필드는 'Lv.최소~최대 범위'.
+  var BESTIARY = [
+    { id: 'raks_mobs:brown_sporeling', name: '갈색 포자쟁이', kind: 'field', zone: '1구역 초원', lv: 'Lv.1~4',
+      statNote: 'Lv.1~4 범위', hp: '15 ~ 21', atk: '3.0 ~ 4.1', def: '0 ~ 0.15',
+      drops: '드롭 없음 · RRPG 경험치만 지급',
+      weak: '중립 — 먼저 공격하지 않음 · 맞으면 반격 · 추적 20블록 · 햇빛 면역' },
+    { id: 'raks_mobs:red_sporeling', name: '붉은 포자쟁이', kind: 'field', zone: '1구역 초원', lv: 'Lv.2~4',
+      statNote: 'Lv.2~4 범위', hp: '19.7 ~ 24.6', atk: '3.8 ~ 4.7', def: '0.05 ~ 0.15',
+      drops: '드롭 없음 · RRPG 경험치만 지급',
+      weak: '선공 · 추적 20블록 · 초원 전체 최대 3마리 (30초마다 1마리)' },
+    { id: 'naturalist:bear', name: '숲 곰', kind: 'field', zone: '2구역 숲', lv: 'Lv.5~9',
+      statNote: 'Lv.5~9 범위', hp: '37.5 ~ 58.6', atk: '6.6 ~ 10.2', def: '0.2 ~ 0.4',
+      drops: '드롭 없음 · RRPG 경험치만 지급',
+      weak: '선공화 — 20블록 안에서 먼저 달려듦 · 크기 2배(히트박스 2.8×3.4) · 맞으면 반격' },
+    { id: 'naturalist:boar', name: '숲 멧돼지', kind: 'field', zone: '2구역 숲', lv: 'Lv.5~9',
+      statNote: 'Lv.5~9 범위', hp: '32 ~ 50', atk: '6.0 ~ 9.3', def: '0.2 ~ 0.4',
+      drops: '드롭 없음 · RRPG 경험치만 지급',
+      weak: '선공 · 크기 1.5배 · 반피 이하에서 50% 항전 / 50% 도주 후 유턴 돌진' },
+    { id: 'raks_mobs:spore_lord', name: '균사체 포자 군주', aka: '균사체기사', kind: 'boss', zone: '균사체 심장부', lv: 'Lv.20',
+      statNote: '쉬움 / 보통 / 어려움', hp: '8,800 / 16,000 / 28,000', atk: '30 · 패턴 피해 ×0.6 / ×1.0 / ×1.35', def: '4',
+      drops: '포자 코어 1~2 · 강화석 8~12 (확정) · 마력 결정 50% · 성공률 보석 30% · 파괴 방지석 10% · 포자군주의 인장 12% · 균사핵 목걸이 20%',
+      dropNote: '보통 기준',
+      weak: '광역 포자 폭발 → 청록 안전 구역 3곳으로 피하기 · HP 50%에서 2페이즈 광폭화 · 4구역 늪지 제단(500,38)에서 입장',
+      searchExtra: '보스 던전 4구역 늪지 기사 rrpg보스 입장 균사체기사' },
+    { id: 'bosses_of_mass_destruction:void_blossom', name: '공허의 꽃', aka: '식물', kind: 'boss', zone: '공허의 꽃 동굴', lv: 'Lv.20',
+      statNote: '쉬움 / 보통 / 어려움', hp: '5,000 / 9,000 / 15,000', atk: '7.5 / 12 / 16', def: '4',
+      drops: '강화석 8~12 (확정) · 마력 결정 45% · 성공률 보석 25% · 파괴 방지석 8%',
+      dropNote: '보통 기준',
+      weak: '바닥 예고 타일(가시 · 포자탄 · 꽃잎 칼날) 밖으로 회피 · 꽃봉오리 회복 차단 · 4구역 늪지 제단(487,38)에서 입장',
+      searchExtra: '보스 던전 4구역 늪지 rrpg보스 입장 식물 보이드' },
+    { id: 'mowziesmobs:ferrous_wroughtnaut', name: '강철 기사', kind: 'boss', zone: '강철 성채', lv: 'Lv.20',
+      statNote: '쉬움 / 보통 / 어려움', hp: '7,000 / 12,000 / 19,000', atk: '12 / 18 / 26 (내려찍기 18 / 27 / 39)', def: '4 / 6 / 8',
+      drops: '강화석 8~12 (확정) · 마력 결정 50% · 성공률 보석 30% · 파괴 방지석 10%',
+      dropNote: '보통 기준',
+      weak: '내려찍기 도끼가 박힌 동안(27~84틱) 등 뒤 140°에서만 피해 · 정면 220° 무적 · /rrpg보스 입장 기사',
+      searchExtra: '보스 던전 성채 rrpg보스 입장 기사' },
+    { id: 'cataclysm:maledictus', name: '말레딕투스', kind: 'boss', zone: '서리 감옥', lv: 'Lv.20',
+      statNote: '쉬움 / 보통 / 어려움', hp: '8,500 / 14,500 / 22,000', atk: '14 / 21 / 30', def: '5 / 7 / 9',
+      drops: '강화석 9~14 (확정) · 마력 결정 47% · 성공률 보석 25% · 파괴 방지석 8%',
+      dropNote: '보통 기준',
+      weak: '내려찍기·함성 폭발은 보스 발밑 원형입니다. 공중 강타(유령 미늘창)는 착지 지점이 넓게 퍼집니다.',
+      searchExtra: '보스 던전 서리 감옥 카타클리즘 rrpg보스 입장 말레딕투스' },
+    { id: 'cataclysm:ignis', name: '이그니스', kind: 'boss', zone: '불타는 투기장', lv: 'Lv.20',
+      statNote: '쉬움 / 보통 / 어려움', hp: '9,500 / 16,000 / 24,000', atk: '15 / 22 / 32', def: '6 / 8 / 10',
+      drops: '강화석 10~16 (확정) · 마력 결정 52% · 성공률 보석 28% · 파괴 방지석 9%',
+      dropNote: '보통 기준',
+      weak: '대지울림(지진 파동)은 보스 주변 넓은 원형입니다. 궁극기 불기둥은 보스 정면 직선을 따라 터집니다.',
+      searchExtra: '보스 던전 불타는 투기장 카타클리즘 rrpg보스 입장 이그니스' },
+    { id: 'cataclysm:scylla', name: '스킬라', kind: 'boss', zone: '아크로폴리스', lv: 'Lv.20',
+      statNote: '쉬움 / 보통 / 어려움', hp: '9,000 / 15,500 / 23,000', atk: '15 / 22 / 31', def: '5 / 7 / 9',
+      drops: '강화석 10~16 (확정) · 마력 결정 52% · 성공률 보석 28% · 파괴 방지석 9%',
+      dropNote: '보통 기준',
+      weak: '방패 강타는 정면 3~6블록 앞 낙뢰입니다. 벼락 폭풍(넓은 원형)과 뇌전 고리(파동)는 반드시 밖으로 빠지세요.',
+      searchExtra: '보스 던전 아크로폴리스 카타클리즘 rrpg보스 입장 스킬라' },
+    { id: 'cataclysm:ender_guardian', name: '엔더가디언', kind: 'boss', zone: '무너진 성채', lv: 'Lv.20',
+      statNote: '쉬움 / 보통 / 어려움', hp: '10,000 / 17,000 / 25,500', atk: '16 / 23 / 33', def: '6 / 8 / 10',
+      drops: '강화석 11~18 (확정) · 마력 결정 57% · 성공률 보석 31% · 파괴 방지석 11%',
+      dropNote: '보통 기준',
+      weak: '발구르기(보이드 룬 고리)는 보스 반경 17블록까지 퍼집니다. 거대 파괴(페이즈)의 붉은 폭발은 더 넓습니다.',
+      searchExtra: '보스 던전 무너진 성채 카타클리즘 rrpg보스 입장 엔더가디언' },
+    { id: 'cataclysm:the_harbinger', name: '하빈저', kind: 'boss', zone: '고대 공장', lv: 'Lv.20',
+      statNote: '쉬움 / 보통 / 어려움', hp: '11,000 / 18,500 / 27,500', atk: '17 / 24 / 34', def: '6 / 8 / 10',
+      drops: '강화석 12~20 (확정) · 마력 결정 62% · 성공률 보석 34% · 파괴 방지석 12%',
+      dropNote: '보통 기준',
+      weak: '죽음의 레이저와 돌진은 보스 정면 직선입니다. 미사일은 플레이어 발밑에 떨어지니 즉시 이동하세요.',
+      searchExtra: '보스 던전 고대 공장 카타클리즘 rrpg보스 입장 하빈저' },
+    { id: 'cataclysm:netherite_monstrosity', name: '네더라이트몬스트로시티', aka: '몬스트로시티', kind: 'boss', zone: '영혼의 대장간', lv: 'Lv.20',
+      statNote: '쉬움 / 보통 / 어려움', hp: '12,000 / 20,000 / 30,000', atk: '18 / 26 / 37', def: '7 / 9 / 11',
+      drops: '강화석 13~22 (확정) · 마력 결정 67% · 성공률 보석 37% · 파괴 방지석 14%',
+      dropNote: '보통 기준',
+      weak: '화염 분출(고리형)은 보스 반경 15블록까지입니다. 용암 폭탄은 발밑 예고 원에서 벗어나세요.',
+      searchExtra: '보스 던전 영혼의 대장간 카타클리즘 rrpg보스 입장 네더라이트몬스트로시티 몬스트로시티' },
+    { id: 'cataclysm:ancient_remnant', name: '고대유물', kind: 'boss', zone: '저주받은 피라미드', lv: 'Lv.20',
+      statNote: '쉬움 / 보통 / 어려움', hp: '13,000 / 22,000 / 32,500', atk: '19 / 27 / 38', def: '7 / 9 / 12',
+      drops: '강화석 14~24 (확정) · 마력 결정 72% · 성공률 보석 40% · 파괴 방지석 15%',
+      dropNote: '보통 기준',
+      weak: '꼬리 내려찍기(반경 10)와 모래 폭풍(보스 주변 넓은 원)이 가장 위험합니다. 돌진은 직선 예고를 보고 피하세요.',
+      searchExtra: '보스 던전 저주받은 피라미드 카타클리즘 rrpg보스 입장 고대유물' },
+    { id: 'cataclysm:the_leviathan', name: '레비아탄', kind: 'boss', zone: '침몰한 도시', lv: 'Lv.20',
+      statNote: '쉬움 / 보통 / 어려움', hp: '14,000 / 23,500 / 35,000', atk: '20 / 28 / 40', def: '8 / 10 / 12',
+      drops: '강화석 15~26 (확정) · 마력 결정 77% · 성공률 보석 43% · 파괴 방지석 16%',
+      dropNote: '보통 기준',
+      weak: '물 밖에서는 레비아탄이 불멸입니다 — 물 수조 안에서 싸우세요. 심연 빔·돌진은 정면 직선, 꼬리 휩쓸기는 보스 주변 고리입니다.',
+      searchExtra: '보스 던전 침몰한 도시 카타클리즘 rrpg보스 입장 레비아탄' },
+    { id: 'raks_mobs:tri_obsidian_dragon', name: '삼두 흑요석 드래곤', aka: '드래곤', kind: 'boss', zone: '흑요석 투기장', lv: 'OP 테스트',
+      statNote: '쉬움 / 보통 / 어려움', hp: '18,000 / 30,000 / 52,000', atk: '27 / 45 / 60.75', def: '10',
+      drops: '없음 — OP 테스트 보스 (처치 보상 미지급)',
+      weak: '전방 14블록 콘 물기(0.8초 전조) · 3두 포격 3발(6~48블록) · 넉백 면역 · /rrpg보스 입장 드래곤',
+      searchExtra: '보스 던전 흑요석 투기장 rrpg보스 입장 드래곤' }
+  ]
 
   // ── 몬스터 재료 — RpgBossSpore REWARD · Forge/Attendance 강화 재료 ──
   //   [아이템 id, 얻는 곳, 설명]
@@ -457,6 +564,23 @@ global.CodexCore = (function () {
     }
     return out
   }
+  // ── 몬스터 도감 항목 — 1마리 처치(처치 수 ≥ 1) 시 발견/해금 ──────────
+  function bestiaryEntries() {
+    var out = []
+    for (var i = 0; i < BESTIARY.length; i++) {
+      var m = BESTIARY[i]
+      var isBoss = (m.kind === 'boss')
+      out.push({
+        key: 'md:' + m.id, cat: 'bestiary', kind: 'bestiary', id: m.id, name: m.name,
+        price: 0, src: m.zone, sub: m.zone + ' · ' + m.lv + ' · ' + (isBoss ? '보스' : '필드 몹'),
+        desc: m.weak, zone: m.zone, lv: m.lv, boss: isBoss, aka: m.aka || '',
+        glyph: isBoss ? 'crown' : 'knight',
+        hp: m.hp, atk: m.atk, def: m.def, statNote: m.statNote || '', drops: m.drops, dropNote: m.dropNote || '', weak: m.weak,
+        searchExtra: (isBoss ? '보스 ' : '필드 몹 ') + (m.aka || '') + ' ' + (m.searchExtra || '') + ' ' + m.drops + ' ' + m.weak
+      })
+    }
+    return out
+  }
   function materialEntries() {
     var out = []
     for (var i = 0; i < MATERIALS.length; i++) {
@@ -535,6 +659,7 @@ global.CodexCore = (function () {
     if (cat.side === 'life') out = lifeEntries(id)
     else if (id === 'gear') out = gearEntries()
     else if (id === 'monster') out = monsterEntries()
+    else if (id === 'bestiary') out = bestiaryEntries()
     else if (id === 'material') out = materialEntries()
     else if (id === 'dungeon') out = dungeonEntries()
     else if (id === 'hunt') out = huntEntries()
@@ -582,6 +707,12 @@ global.CodexCore = (function () {
     for (var i = 0; i < list.length; i++) set[list[i].key] = 1
     return set
   }
+  // 몬스터 도감 — 엔티티 id → 도감 키('md:<id>') O(1) 색인 (서버 처치 카운트가 매 처치마다 쓴다)
+  function bestiaryKeyMap() {
+    var map = {}
+    for (var i = 0; i < BESTIARY.length; i++) map[String(BESTIARY[i].id)] = 'md:' + String(BESTIARY[i].id)
+    return map
+  }
   function huntKeyForZone(zone, island) {
     var list = entriesOf('hunt')
     var want = Number(zone) || 0
@@ -601,6 +732,7 @@ global.CodexCore = (function () {
     SIDES: SIDES,
     CATS: CATS,
     MONSTERS: MONSTERS,
+    BESTIARY: BESTIARY,
     RARITY: RARITY,
     FISH_GRADE: FISH_GRADE,
     JOB_IDS: JOB_IDS,
@@ -614,6 +746,7 @@ global.CodexCore = (function () {
     itemKeyMap: itemKeyMap,
     fishBaseMap: fishBaseMap,
     monsterKeySet: monsterKeySet,
+    bestiaryKeyMap: bestiaryKeyMap,
     huntKeyForZone: huntKeyForZone,
     cli: {}
   }

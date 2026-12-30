@@ -8,6 +8,11 @@
 //       { "<entryKey>": <처음 얻은 시각 ms> }  JSON 문자열
 //       entryKey: 아이템 'i:<itemId>' · 몬스터 'm:z<구역>:<엔티티Id>' ·
 //                 던전 'd:boss_spore' / 'd:poi:<poiId>' · 사냥터 'h:<poiId>' · 보스 'b:<엔티티Id>'
+//                 몬스터 도감 'md:<엔티티Id>' (첫 처치 시각)
+//   · 2026-12-30 몬스터 도감 — 처치 수를 persistentData 'raks_monsterdex_v1' 에 따로 저장한다.
+//       { "md:<엔티티Id>": <처치 수> }  JSON 문자열 (기존 raks_codex_v1 형식·기존 키는 그대로)
+//       처치는 maps().bestiary[엔티티Id] O(1) 조회만 한다 — 목록 순회·문자열 누적 없음.
+//       'codex:sync' 에 kills 필드로 함께 내려 준다(기존 rec 필드 그대로).
 //   · 기록 시점
 //       1) 1초(20틱)마다 인벤토리(41칸: 핫바·가방·방어구·보조손)를 훑어 도감 품목이 있으면 기록
 //       2) 낚시 기록(persistentData 'fishing_records_v1' — Fishing_Server_v1.js)을 그대로 읽어
@@ -26,6 +31,7 @@
   }
   var TAG = '[도감] '
   var KEY = CC.REC_KEY || 'raks_codex_v1'
+  var KILLS_KEY = 'raks_monsterdex_v1'
   var FISH_KEY = 'fishing_records_v1'
   var CH_SYNC = 'codex:sync'
   var CH_REQ = 'codex:req'
@@ -38,7 +44,8 @@
       MAPS = {
         item: CC.itemKeyMap(),
         fish: CC.fishBaseMap(),
-        monster: CC.monsterKeySet()
+        monster: CC.monsterKeySet(),
+        bestiary: CC.bestiaryKeyMap()
       }
     }
     return MAPS
@@ -149,11 +156,28 @@
       st.dirty = false
     } catch (e1) { warnOnce('save', e1) }
   }
+  function readKills(p) {
+    var raw = readJson(p, KILLS_KEY)
+    var out = {}
+    for (var k in raw) {
+      if (!raw.hasOwnProperty(k)) continue
+      var n = Number(raw[k]) || 0
+      if (n > 0) out[String(k)] = Math.floor(n)
+    }
+    return out
+  }
+  function saveKills(p, st) {
+    if (!st || !st.killsDirty) return
+    try {
+      p.persistentData.putString(KILLS_KEY, JSON.stringify(st.kills))
+      st.killsDirty = false
+    } catch (e2) { warnOnce('save_kills', e2) }
+  }
   function stateOf(p) {
     var u = uuidOf(p)
     var st = PLAYERS[u]
     if (!st) {
-      st = { rec: readJson(p, KEY), dirty: false, needSync: true, lastSync: 0 }
+      st = { rec: readJson(p, KEY), kills: readKills(p), dirty: false, killsDirty: false, needSync: true, lastSync: 0 }
       PLAYERS[u] = st
     }
     return st
@@ -229,7 +253,7 @@
   function sendSync(p, st) {
     if (!st) return false
     try {
-      p.sendData(CH_SYNC, { rec: JSON.stringify(st.rec), ts: nowMs() })
+      p.sendData(CH_SYNC, { rec: JSON.stringify(st.rec), kills: JSON.stringify(st.kills), ts: nowMs() })
       st.lastSync = nowMs()
       st.needSync = false
       return true
@@ -254,6 +278,7 @@
       }
     }
     if (changed) saveRec(p, st)
+    if (st.killsDirty) saveKills(p, st)
     if (st.needSync && nowMs() - st.lastSync > 400) sendSync(p, st)
   }
 
@@ -270,6 +295,15 @@
     var id = entityTypeId(ent)
     var st = stateOf(killer)
     var changed = false
+    // ── 몬스터 도감 — 처치 수 +1 (O(1) 해시 조회 · 표에 있는 실제 RRPG 몹·보스만) ──
+    var bkey = maps().bestiary[id]
+    if (bkey) {
+      var prevK = Number(st.kills[bkey]) || 0
+      st.kills[bkey] = prevK + 1
+      st.killsDirty = true
+      st.needSync = true
+      if (prevK === 0) { if (mark(st, bkey)) changed = true }   // 첫 처치 시각 — 기존 raks_codex_v1 형식 그대로
+    }
     var BS = global.RpgBossSpore
     var bossId = (BS && BS.BOSS && BS.BOSS.id) ? String(BS.BOSS.id) : 'raks_mobs:spore_lord'
     var isBoss = (id === bossId)
@@ -287,6 +321,7 @@
         if (mset[mk] && mark(st, mk)) changed = true
       }
     }
+    if (st.killsDirty) saveKills(killer, st)
     if (changed) saveRec(killer, st)
   }
 
@@ -312,7 +347,7 @@
         if (!p) return
         var u = uuidOf(p)
         var st = PLAYERS[u]
-        if (st) saveRec(p, st)
+        if (st) { saveRec(p, st); saveKills(p, st) }
         delete PLAYERS[u]
       })
     })
@@ -357,11 +392,12 @@
         scanInventory(p, st)
         mergeFish(p, st)
         saveRec(p, st)
+        saveKills(p, st)
         st.needSync = true
         sendSync(p, st)
       })
     })
   } catch (eReq) { console.error(TAG + ' NetworkEvents.dataReceived 등록 실패: ' + eReq) }
 
-  console.info(TAG + '서버 v1 준비 완료 — 도감 수집 기록 · 생활/RRPG 차원 분리 (raks_codex_v1)')
+  console.info(TAG + '서버 v1 준비 완료 — 도감 수집 기록 · 생활/RRPG 차원 분리 · 몬스터 도감 처치 수 (raks_codex_v1 · raks_monsterdex_v1)')
 })()

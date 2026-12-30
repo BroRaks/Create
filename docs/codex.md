@@ -104,3 +104,70 @@ KJ_PACK=work/Create_codexsplit/pack/kubejs python3 codex_qa/preview_split.py   #
 * `codex_qa/run_qa_split.py` — 정적(분류 14종·생활 8/RRPG 6·`스킬 연동` 금지·새 단축키 없음) · 카탈로그(레지스트리 id·상점 매입가 일치·FishingCore 22종·실제 몬스터/장소/보스) · 생활 월드(오버월드·네더·엔더 → 생활 도감만) · RRPG 월드(`kubejs:rrpg`·`kubejs:rrpg_boss` → RRPG 도감만) · 수집 기록(owned·달성률·보상·최근 등록·`이전 기록`) · 조작(분류·선택·`못 얻은 것만`·검색·페이지·ESC 두 번·작은 화면·닫기·독 탭) · 서버(로그인 동기화·인벤토리 스캔·낚시 기록 합치기/원본 보존·몬스터/보스 처치·보스 던전/사냥터 위치·`codex:req`·persistentData).
 * `codex_qa/preview_split.py` — 코드 재현 미리보기(인게임 스크린샷 아님) `downloads/도감_생활_RRPG_분리_미리보기.png` (생활 도감 vs RRPG 도감 나란히).
 * 미검증: 실제 NeoForge 클라이언트에서의 인게임 확인(EditBox 한글 입력, 실제 아이템 아이콘 렌더, 서버 `codex:sync` 패킷 실수신, 차원 이동 중 화면 전환).
+
+---
+
+## 2026-12-30 — 「몬스터 도감」 탭 (처치 수 · 드롭 · 권장 레벨 · 약점)
+
+형락님 선택: 추가 10종 중 **`1`번 몬스터 도감** + **"전부 메인에 일단넣고 보고"** (2026-12-30).
+기존 도감 v2(생활 도감 8종 / RRPG 도감 6종)는 그대로 두고, RRPG 도감 왼쪽 분류 목록의 **7번째 분류 `몬스터 도감`**
+(`id: 'bestiary'`)을 추가했다. 새 루트 명령어·새 단축키·새 채널·릴리즈 태그 변경 없음.
+
+| 파일 | 변경 |
+|---|---|
+| `startup_scripts/Codex_Shared_v1.js` | `CATS` 에 `{ id:'bestiary', side:'rrpg', label:'몬스터 도감' }` · `BESTIARY` 16종(실제 스폰 몹 4 + 보스 12) · `bestiaryEntries()` · `bestiaryKeyMap()` (엔티티 id → `md:<id>` O(1)) |
+| `client_scripts/Codex_Client_v1.js` | 몬스터 도감 탭 그리기(`drawCenterBestiary`·`drawRightBestiary`·`drawBestiaryDetail`) · 처치 수 맵 `KILLS` · `codex:sync` 의 `kills` 수신 · `미발견만` 필터 · 검색에 드롭·약점·별칭 포함 |
+| `server_scripts/Codex_Server_v1.js` | `EntityEvents.death` 에서 `maps().bestiary[id]` 해시 조회 → 처치 수 +1 · 첫 처치 시각은 기존 `raks_codex_v1` 에 `md:<id>` 로 (형식 그대로) · 처치 수는 새 키 `raks_monsterdex_v1` (`{ "md:<id>": 처치 수 }`) · `codex:sync` 가 `{ rec, kills, ts }` |
+
+### 수록 16종 (실제 존재하는 몹 id 만 · 가짜 몹 0)
+
+* **필드 몹 4** — `RRPG_MeadowMushroomSpawn_Server_v1.js`(1구역 초원) · `RRPG_MobSpawner_Server_v1.js ZONES[2]`(2구역 숲)의 실제 스폰 그대로.
+  체력·공격·방어는 `RpgLevel_Shared_v1.js` 의 `mobHpTarget`/`mobAtkTarget`/`mobArmorAdd` 를 구역 Lv 최소~최대에 넣어 계산한 범위값.
+
+| No. | 이름 | id | 구역 · Lv | 체력 | 공격 | 방어 |
+|---|---|---|---|---|---|---|
+| 001 | 갈색 포자쟁이 | `raks_mobs:brown_sporeling` | 1구역 초원 · Lv.1~4 | 15 ~ 21 | 3.0 ~ 4.1 | 0 ~ 0.15 |
+| 002 | 붉은 포자쟁이 | `raks_mobs:red_sporeling` | 1구역 초원 · Lv.2~4 | 19.7 ~ 24.6 | 3.8 ~ 4.7 | 0.05 ~ 0.15 |
+| 003 | 숲 곰 | `naturalist:bear` | 2구역 숲 · Lv.5~9 | 37.5 ~ 58.6 | 6.6 ~ 10.2 | 0.2 ~ 0.4 |
+| 004 | 숲 멧돼지 | `naturalist:boar` | 2구역 숲 · Lv.5~9 | 32 ~ 50 | 6.0 ~ 9.3 | 0.2 ~ 0.4 |
+
+* **보스 12** — `RpgBossSpore_Shared` · `RpgBossVoid_Shared` · `RpgBossKnight_Server` · `RpgBossCataclysm_Server` · `RpgDragonBoss_Server` 의
+  난이도별 실제 HP/ATK/방어 · 보상 표(보통 기준) · 원작 `tip`/문서 약점 메모 그대로.
+  `균사체 포자 군주`(명령어 `/rrpg보스 입장 균사체기사`, 별칭 `균사체기사`) · `공허의 꽃`(식물) · `강철 기사` ·
+  Cataclysm 8종(`말레딕투스`·`이그니스`·`스킬라`·`엔더가디언`·`하빈저`·`네더라이트몬스트로시티`·`고대유물`·`레비아탄`) · `삼두 흑요석 드래곤`.
+* **넣지 않은 것**: 3구역(어두운 숲)·4구역(늪지)과 2·3섬(5~12구역)은 현재 자동 스폰이 없다(2026-12-29 초원·숲만 남김 · 2·3섬 스포너 미연결).
+  `raks_mobs:skeleton_warrior`·`forest_guardian`·옛 바닐라 늪지/숲 몹들도 스폰되지 않으므로 넣지 않는다.
+* 모험 월드는 바닐라 아이템 드롭이 차단되어(`RRPG_NoVanillaLoot`) 필드 몹 드롭은 `드롭 없음 · RRPG 경험치만 지급`, 삼두 흑요석 드래곤은 OP 테스트 보스라 `보상 없음`.
+
+### 발견 · 처치 수
+
+* **발견 = 처치 수 ≥ 1** (1마리 처치 시 해금). 기존 유저는 저장된 `raks_monsterdex_v1` 이 없으니 0부터 시작한다.
+* 저장: ① `raks_codex_v1` — `md:<엔티티Id>` → **첫 처치 시각 ms** (기존 `{ key: ms }` 형식·기존 키 100% 보존)
+  ② `raks_monsterdex_v1` — `md:<엔티티Id>` → **처치 수** (`{ "md:<id>": 처치 수 }`).
+* 서버 처치 처리: `EntityEvents.death` → 플레이어 공격자 + `kubejs:rrpg`/`kubejs:rrpg_boss` 확인 후 `maps().bestiary[id]` **O(1) 해시 조회**.
+  표에 없으면 즉시 종료(목록 순회·문자열 누적 없음). 기존 `b:`/`d:`/`m:z` 기록은 그대로.
+* 동기화: `codex:sync` payload `{ rec: JSON, kills: JSON, ts }` — 클라는 `rec`(기존) + `kills`(신규, 없으면 무시).
+* 카운트 대상은 **처치자(플레이어) 본인**. 생활 월드 처치·환경사, 표에 없는 몹은 세지 않는다. 파티원 공유 카운트는 없다.
+
+### 화면
+
+* **좌열**: 기존 6분류 아래 7번째 `몬스터 도감` (달성률 = 발견/16). 아래 `내 도감` 은 그대로.
+* **중열**: 미리보기 상자(발견: 보스=왕관 글리프 / 필드=기사 글리프, 미발견: 실루엣 + `???`) · 이름 또는 `???` ·
+  `보스/필드 몹 · No.00N · 별칭` · `구역 · Lv` · `처치 N회` · `첫 처치 · YYYY.MM.DD` (미발견: `아직 미발견` · `첫 처치로 해금`) · `최근 등록`.
+* **우열**: `몬스터 도감` · `발견 N/16 · 총 처치 K` · 검색(이름·구역·드롭·약점·별칭) · `미발견만` · `표시 N종` · 페이지 ·
+  **8×3 = 24칸**(몬스터 도감은 페이지당 24) 그리드 · 아래 **상세 상자**(104px): `쉬움/보통/어려움 · 드롭 보통 기준` 머리줄 ·
+  `체력` / `공격` / `방어` / `드롭`(최대 3줄, 넘치면 `…`) / `약점`(최대 3줄, 넘치면 `…`).
+  미발견 항목은 상세 상자에 `??? · 미발견 몬스터 · 1마리 처치하면 도감에 등록됩니다 · 등장 · 구역 · Lv` 만 보여 준다.
+
+### QA
+
+```
+KJ_PACK=codex_monster_work/repo/pack/kubejs python3 codex_monster_qa/run_qa.py     # 320/320 ALL PASS
+KJ_PACK=codex_monster_work/repo/pack/kubejs python3 codex_monster_qa/preview.py    # downloads/codex_monster_tab_preview.png
+KJ_PACK=codex_monster_work/repo/pack/kubejs python3 audit_qa/run_all.py            # 9/9 ALL PASS
+```
+
+* `codex_monster_qa/run_qa.py` — 정적(분류 15종 · 실제 id 만 · 새 명령어/채널 0 · `maps().bestiary[id]` O(1)) · 데이터 대조(필드 4종 = RpgLevel 계산값, 보스 12종 = 각 보스 스크립트의 HP/ATK/방어/tip/보상 tier 계산값) ·
+  클라 UI(미발견 실루엣·`???`·해금·처치 수·요약·필터·검색·클릭·페이지·ESC·작은 화면·기존 도감 회귀) · 서버(카운트 누적·첫 처치 시각·비-RRPG/비플레이어 무시·보스 6종·저장 키 분리·재접속 영속화·`codex:sync` `kills`).
+* 재시작 필요: `Codex_Shared_v1.js` 는 **startup 스크립트 → 게임(서버·클라) 재시작**해야 분류가 뜬다. `Codex_Client_v1.js`는 `F3+T`, `Codex_Server_v1.js`는 `/reload`.
+* 미검증: 실제 NeoForge 서버에서 보스 처치 시 `event.source` 로 플레이어가 잡히는지(원작 모드 피해원), `codex:sync` `kills` 필드 실수신, 인게임 화면 확인.
