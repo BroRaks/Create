@@ -50,6 +50,12 @@ global.RpgSkill = (function () {
   var K_SP_TOTAL = 'raks_skill_sp'
   var ADV_TREE_IDS = ['guardian', 'berserker', 'assassin', 'dualist', 'ranger', 'sniper', 'elementalist', 'priest']
   var BASE_TREE_IDS = ['warrior', 'rogue', 'archer', 'mage']
+  // ── 2026-12-30 전 직업 Lv.1 회피 선택 — 「구르기」 / 「스텝」 (상호 배타 택1) ──
+  //   common: true · job: '*' · tree: 'common' — 직업 4종·전직 8종 어디서나 Lv.1(SP 1)부터 배운다.
+  //   exclusive: 'evade' — 하나를 배우면 다른 하나는 잠기고, 스킬 초기화로만 다시 고른다.
+  var EVADE_GROUP = 'evade'
+  var EVADE_IDS = ['evade_roll', 'evade_step']
+  var EVADE_COUNTERPART = { evade_roll: 'evade_step', evade_step: 'evade_roll' }
 
   // 직업별 스킬 공격력 몫(p%) — KubejsRPG skill_res_coef.json 의 p 값을 그대로 쓴다.
   var JOB_COEF = {
@@ -84,6 +90,11 @@ global.RpgSkill = (function () {
   //   tier = 해금 레벨(unlock 과 같다) · slot = 티어 안 순서 0~3
   //   ult: true = Lv.30 궁극기
   var SKILLS = [
+    // ── 2026-12-30 Lv.1 전 직업 공통 회피 — 「구르기」 / 「스텝」 중 하나 (상호 배타) ──
+    //   evadeDist(칸) · iframeTicks(무적 1틱=50ms) 는 스킬 레벨마다 +10% (atLevel).
+    //   구르기: 긴 거리 · 넉넉한 무적 · 보통 쿨타임 / 스텝: 짧은 거리 · 짧은 쿨타임 · 적은 마나.
+    { id: 'evade_roll', baseId: 'evade_roll', tree: 'common', tier: 1, unlock: 1, slot: 0, job: '*', common: true, exclusive: 'evade', style: 'evade', name: '구르기', trigger: 'key_only', triggerShort: '지정 키 · 구르기', triggerLong: '스킬 탭에서 지정한 키 — 바라보는 방향으로 4.5칸 구르기 · 잠깐 무적', cooldownMs: 8000, cooldownSec: 8, manaCost: 8, coef: 0, manaPower: 0, range: 4.5, radius: 0, knockback: 0, hits: 0, evadeDist: 4.5, iframeTicks: 12, fxStyle: 'evade', effectShort: '전방 4.5칸 구르기 · 무적 0.6초', effectLong: '바라보는 방향으로 4.5칸 구르며 잠깐 무적 — 낙하·세계 밖·kill 피해는 무적 제외 · 쿨타임 8초 · 마나 8 · 스킬 레벨이 오를 때마다 거리·무적 시간 +10%' },
+    { id: 'evade_step', baseId: 'evade_step', tree: 'common', tier: 1, unlock: 1, slot: 0, job: '*', common: true, exclusive: 'evade', style: 'evade', name: '스텝', trigger: 'key_only', triggerShort: '지정 키 · 스텝', triggerLong: '스킬 탭에서 지정한 키 — 바라보는 방향으로 2.5칸 빠른 스텝 · 잠깐 무적', cooldownMs: 4000, cooldownSec: 4, manaCost: 4, coef: 0, manaPower: 0, range: 2.5, radius: 0, knockback: 0, hits: 0, evadeDist: 2.5, iframeTicks: 6, fxStyle: 'evade', effectShort: '전방 2.5칸 스텝 · 무적 0.3초', effectLong: '바라보는 방향으로 2.5칸 빠르게 스텝 — 낙하·세계 밖·kill 피해는 무적 제외 · 쿨타임 4초 · 마나 4 · 스킬 레벨이 오를 때마다 거리·무적 시간 +10%' },
     { id: 'w_slash', baseId: 'whirl_slash', tree: 'warrior', tier: 1, unlock: 1, slot: 0, job: 'warrior', style: 'shield', name: '검 휘두르기', trigger: 'key_only', triggerShort: '지정 키 · 검 휘두르기', triggerLong: '스킬 탭에서 지정한 키 — 내 둘레 360° 검 휘두르기', cooldownMs: 4000, cooldownSec: 4, manaCost: 5, coef: 1, manaPower: 0, range: 0, radius: 3.2, knockback: 0.5, fxStyle: 'shield', effectShort: '내 둘레 360° 검 휘두르기', effectLong: '내 둘레 360° 검 휘두르기 — 공격력 100% 피해 · 쿨타임 4초 · 마나 5 · 스킬 레벨이 오를 때마다 피해·효과 +15%' },
     { id: 'w_bash', baseId: 'earth_shatter', tree: 'warrior', tier: 1, unlock: 1, slot: 1, job: 'warrior', style: 'shield', name: '방패 치기', trigger: 'key_only', triggerShort: '지정 키 · 방패 치기', triggerLong: '스킬 탭에서 지정한 키 — 전방 원뿔 방패 강타 · 둔화', cooldownMs: 6000, cooldownSec: 6, manaCost: 7, coef: 1.1, manaPower: 0, range: 4.5, radius: 2.6, knockback: 0.4, slowTicks: 40, resistTicks: 40, fxStyle: 'shield', effectShort: '전방 원뿔 방패 강타 · 둔화', effectLong: '전방 원뿔 방패 강타 · 둔화 — 공격력 110% 피해 · 쿨타임 6초 · 마나 7 · 스킬 레벨이 오를 때마다 피해·효과 +15%' },
     { id: 'w_rush', baseId: 'shield_rush', tree: 'warrior', tier: 1, unlock: 1, slot: 2, job: 'warrior', style: 'shield', name: '돌진 박치기', trigger: 'key_only', triggerShort: '지정 키 · 돌진 박치기', triggerLong: '스킬 탭에서 지정한 키 — 전방 돌진 박치기 · 넉백', cooldownMs: 6000, cooldownSec: 6, manaCost: 7, coef: 1.3, manaPower: 0, range: 4, radius: 2, knockback: 0.9, resistTicks: 40, fxStyle: 'shield', effectShort: '전방 돌진 박치기 · 넉백', effectLong: '전방 돌진 박치기 · 넉백 — 공격력 130% 피해 · 쿨타임 6초 · 마나 7 · 스킬 레벨이 오를 때마다 피해·효과 +15%' },
@@ -267,8 +278,15 @@ global.RpgSkill = (function () {
   // 스킬(또는 트리)에 지금 접근할 수 있나 — 기본 트리는 직업만 맞으면, 전직 트리는 그 전직을 골라야 한다.
   function treeAccessible(treeOrSkill, jobId, advId) {
     var tid = ''
-    if (treeOrSkill && typeof treeOrSkill === 'object') tid = String(treeOrSkill.tree || '')
-    else tid = String(treeOrSkill || '')
+    var j0 = String(jobId === undefined || jobId === null ? '' : jobId)
+    if (j0 === 'shaman') j0 = 'mage'
+    if (treeOrSkill && typeof treeOrSkill === 'object') {
+      if (isCommonSkill(treeOrSkill)) return !!j0
+      tid = String(treeOrSkill.tree || '')
+    } else {
+      tid = String(treeOrSkill || '')
+      if (tid === 'common') return !!j0
+    }
     var t = TREE_BY_ID[tid]
     if (!t) return false
     var j = String(jobId === undefined || jobId === null ? '' : jobId)
@@ -338,6 +356,28 @@ global.RpgSkill = (function () {
   }
   function allSkills() { return SKILLS }
   function byId(id) { return BY_ID[String(id === undefined || id === null ? '' : id)] || null }
+  // ── 2026-12-30 전 직업 공통 스킬(구르기·스텝) 도우미 ──────────────────
+  function isCommonSkill(skillOrId) {
+    if (!skillOrId) return false
+    if (typeof skillOrId === 'object') return skillOrId.common === true || String(skillOrId.job || '') === '*'
+    var sk = BY_ID[String(skillOrId)]
+    return !!(sk && (sk.common === true || String(sk.job || '') === '*'))
+  }
+  function commonSkills() {
+    var out = []
+    for (var i = 0; i < SKILLS.length; i++) if (isCommonSkill(SKILLS[i])) out.push(SKILLS[i])
+    return out
+  }
+  function evadeCounterpart(skillOrId) {
+    var id = ''
+    if (skillOrId && typeof skillOrId === 'object') id = String(skillOrId.id || '')
+    else id = String(skillOrId === undefined || skillOrId === null ? '' : skillOrId)
+    return String(EVADE_COUNTERPART[id] || '')
+  }
+  function isEvadeSkill(skillOrId) {
+    if (skillOrId && typeof skillOrId === 'object') return String(skillOrId.exclusive || '') === EVADE_GROUP
+    return !!EVADE_COUNTERPART[String(skillOrId === undefined || skillOrId === null ? '' : skillOrId)]
+  }
   function bySlot(jobId, idx, style) {
     var list = forJob(jobId, style)
     var n = Math.floor(Number(idx) || 0)
@@ -401,12 +441,14 @@ global.RpgSkill = (function () {
     if (Number(skill.ambushCoef) > 0) out.ambushCoef = round3(skill.ambushCoef * cm)
     if (Number(skill.splashCoef) > 0) out.splashCoef = round3(skill.splashCoef * cm)
     if (Number(skill.healPerTick) > 0) out.healPerTick = round3(skill.healPerTick * cm)
-    var durKeys = ['durationTicks', 'burnTicks', 'poisonTicks', 'slowTicks', 'resistTicks', 'freezeTicks']
+    var durKeys = ['durationTicks', 'burnTicks', 'poisonTicks', 'slowTicks', 'resistTicks', 'freezeTicks', 'iframeTicks']
     for (k = 0; k < durKeys.length; k++) {
       var dk = durKeys[k]
       if (Number(skill[dk]) > 0) out[dk] = Math.max(1, Math.round(skill[dk] * dm))
     }
     if (Number(skill.reduce) > 0) out.reduce = round3(Math.min(0.6, skill.reduce * cm))
+    // 2026-12-30 회피 스킬(구르기·스텝) — 이동 거리도 지속 시간과 같은 +10%/Lv 로 늘어난다
+    if (Number(skill.evadeDist) > 0) out.evadeDist = round3(skill.evadeDist * dm)
     return out
   }
   // 전직 트리(전직 후 Lv.20·30) 스킬 id 전부 — 전직 초기화·전직 변경 때 그 투자를 비운다.
@@ -444,6 +486,9 @@ global.RpgSkill = (function () {
     K_SP_TOTAL: K_SP_TOTAL,
     ADV_TREE_IDS: ADV_TREE_IDS,
     BASE_TREE_IDS: BASE_TREE_IDS,
+    EVADE_GROUP: EVADE_GROUP,
+    EVADE_IDS: EVADE_IDS,
+    EVADE_COUNTERPART: EVADE_COUNTERPART,
     JOB_COEF: JOB_COEF,
     WEAPON_ATK_FIX: WEAPON_ATK_FIX,
     TREES: TREES,
@@ -462,6 +507,10 @@ global.RpgSkill = (function () {
     allForJob: allForJob,
     allSkills: allSkills,
     byId: byId,
+    isCommonSkill: isCommonSkill,
+    commonSkills: commonSkills,
+    evadeCounterpart: evadeCounterpart,
+    isEvadeSkill: isEvadeSkill,
     bySlot: bySlot,
     coefOf: coefOf,
     weaponFixOf: weaponFixOf,

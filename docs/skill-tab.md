@@ -147,3 +147,26 @@ KJ_PACK=work/Create_tier15/pack/kubejs python3 audit_qa/run_all.py
 - **SP 기반 12트리 스킬 개편 호환** — `SkillTabCore.SKILL_RESET_ITEM` · `K_SKILL_LV_PREFIX` · `K_SP_TOTAL` 상수와 `RpgSkill.srv.investedSpOf/resetSkills` 다리를 그대로 쓴다.
 - **버튼 눌림 좌표** — 슬롯 5칸(66 + 5×36 − 1 = 245) 아래 249..269, 안내 272·282.
 - **2026-12-25** — Lv.0 시작과 함께 레벨당 SP 1 → **2** (`RpgSkill_Shared.SP_PER_LEVEL = 2` · 총 SP = 레벨×2) · 스킬 초기화권 보유 수는 `rpg:state.skillTickets`(서버 1초 틱 동기화 — 4종 초기화권 보유 수를 서명에 포함)과 `skilltab:state.tickets` 중 큰 값. 자세한 내용은 `docs/rrpg-lv0-hotbar-plate.md`.
+
+## 10. Lv.1 전 직업 회피 선택 — 「구르기」 / 「스텝」 (2026-12-30)
+
+> 형락님 지시: **"스킬에 1렙에 구르기 배울수있게해줘 모든직업"** → **"구르기아니면 스탭 선택지로"**
+> `main` only · 릴리즈 태그·`PATCH_NOTES.txt` 무변경 · 기존 스킬·전직·슬롯·단축키 데이터 100% 보존.
+
+- **전 직업 공통 Lv.1 스킬 2종 (상호 배타 택1)** — `RpgSkill_Shared_v1.js` `SKILLS` 에 `common: true · job: '*' · tree: 'common' · exclusive: 'evade'` 로 추가. 직업 4종·전직 8종 모두 `treeAccessible` 통과 · 스킬 탭에서 SP 1로 배우고 슬롯(1~5)에 장착해 지정 키로 발동한다.
+- **수치** (`iframeTicks` 1틱 = 50ms · `evadeDist` 칸 · 둘 다 스킬 레벨마다 +10% — `atLevel`):
+
+| | 구르기 `evade_roll` | 스텝 `evade_step` |
+|---|---|---|
+| 해금 · SP | Lv.1 · SP 1 (최대 Lv.5) | Lv.1 · SP 1 (최대 Lv.5) |
+| 이동 거리 | 전방 4.5칸 (Lv.5 6.3칸) | 전방 2.5칸 (Lv.5 3.5칸) |
+| 무적 프레임 | 0.6초 (12틱 → Lv.5 17틱 0.85초) | 0.3초 (6틱 → Lv.5 8틱 0.4초) |
+| 쿨타임 | 8초 | 4초 |
+| 마나 | 8 | 4 |
+
+- **상호 배타** — 하나를 배우면(투자 Lv.1 이상) 다른 하나는 잠김: 카드에 자물쇠 + `잠김 — 구르기 선택 중`, 클릭 시 `구르기/스텝을 배우는 중이라 … 잠겨 있어요 — 바꾸려면 [스킬 초기화]` 안내. 서버 `applySkillBatch` 도 최종 상태에 둘 다 >0 · 이미 배운 쪽을 0으로 내리기 · 반대쪽으로 갈아타기를 거부한다. **스킬 초기화(resetSkills)로 둘 다 비운 뒤 다시 고른다.**
+- **발동** (`RpgSkill_Server_v1.js` `castEvade`) — 바라보는 방향(수평)으로 `evadeDist` 칸 이동(그림자 선풍과 같은 안전 경로 `isOpenCell` 판정 · 0.5칸 격자 + 남은 거리 보정 · `execute in kubejs:rrpg run tp`). 못 갈 공간이면 실패 안내 후 쿨타임·마나 미차감. 무적 프레임은 켜진 뒤 `iframeTicks×50ms` 동안 `LivingIncomingDamageEvent` 를 취소 — **낙하 · 세계 밖 · kill(BYPASSES_INVULNERABILITY) 피해는 제외**(옛 회피기 규칙 그대로). 전 직업 공통 스킬이라 직업 일치·주손 무기 검사는 하지 않는다(기존 직업 스킬은 그대로 검사).
+- **연출** (`RpgSkillFx_Server_v1.js` `fxEvade`) — 출발·도착 먼지 고리 + 경로 잔상(구르기: 몸통 높이 나선 · 스텝: 낮은 직선) + 바닐라 `CLOUD/SMOKE` · 구르기 `ITEM_TRIDENT_RIPTIDE_2`+`PLAYER_ATTACK_SWEEP` · 스텝 `ITEM_TRIDENT_RIPTIDE_1`+`PLAYER_ATTACK_SWEEP`.
+- **HUD** — `RpgCombatHud_Server_v1.js` `skillListOf` 가 보유한 공통 스킬을 `rpg:hud_cd` 목록에 포함 → 슬롯 5칸의 쿨타임 덮개·남은 초·발동 번쩍임이 그대로 동작한다. `RpgHud_Client_v1.js` `iconKeyOf` 는 `evade_roll`/`evade_step` → `shadow_step` 아이콘 키로 넘긴다(raks_mobs 자바 HUD 아이콘표에 있는 키, 모드 수정 없음).
+- **UI** (`SkillTab_Client_v1.js`) — 2026-12-26 부터 비워 둔(`SKILL_WINDOW_EMPTY = true`) 12트리 격자 표시는 그대로 두고, 왼쪽 본문에 **Lv.1 회피 선택** 화면만 그린다: 직업 띠 · `Lv.1 회피 선택` · 카드 2장(아이콘 · 이름 · 성격 · 전방 N칸 · 무적 · 쿨타임 · 마나 · Lv.5 성장치 · `[−]` `[+]` `Lv.N/5` `[장착]`) · 안내 상자(선택 완료/미리 선택/잠김·전환 안내). 오른쪽 SP 박스 · 단축키 슬롯 5칸 · `[되돌리기]` `[적용]` · `[스킬 초기화]` 는 기존 화면을 공유한다. `[장착]` 은 첫 빈 슬롯에 바로 장착, 슬롯 클릭 피커 보유 목록에도 공통 스킬이 나온다. 헤더 부제 `· Lv.1 회피 선택 — 구르기 / 스텝 (모든 직업 공통 · 하나만 선택)`. 아이콘은 `icons_skills.png` 빈 칸 `[1,3]`(구르기 · 회전 화살표) · `[2,3]`(스텝 · 이중 화살표).
+- **QA** — `KJ_PACK=roll_step_work/repo/pack/kubejs python3 roll_step_work/qa/run_qa.py` (서버 467 · 클라 328 검사) · `audit_qa/run_all.py` 9/9 ALL PASS. 미리보기: `roll_step_work/preview/*.png` (코드 재현 이미지).

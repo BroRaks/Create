@@ -182,6 +182,11 @@
     for (i = 0; i < all.length; i++) {
       if (investedLvOf(p, all[i].id) >= 1) out.push(all[i])
     }
+    // 2026-12-30 Lv.1 전 직업 공통 회피(구르기·스텝) — 직업 트리 밖 공통 스킬도 보유하면 HUD 쿨타임 목록에 넣는다
+    var common = (typeof S.commonSkills === 'function') ? S.commonSkills() : []
+    for (i = 0; i < common.length; i++) {
+      if (investedLvOf(p, common[i].id) >= 1) out.push(common[i])
+    }
     return out
   }
   // 법사 자세(지팡이/마도서) — RpgMageStyle_Shared_v1.js 단일 출처

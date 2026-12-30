@@ -67,6 +67,9 @@
   var SoundSource = loadClass('net.minecraft.sounds.SoundSource')
   var FTBTeamsAPI = loadClass('dev.ftb.mods.ftbteams.api.FTBTeamsAPI')
   var McTeamRank = loadClass('dev.ftb.mods.ftbteams.api.TeamRank')
+  // 2026-12-30 회피(구르기·스텝) 무적 프레임 — 낙하·세계 밖·kill 피해 제외 판정용
+  var DamageTypeTagsCls = loadClass('net.minecraft.tags.DamageTypeTags')
+  var DamageTypesCls = loadClass('net.minecraft.world.damagesource.DamageTypes')
 
   // ── 속도 설정 — KubeJS 2101 은 3-double setDeltaMovement 에 @RemapForJS("setMotion") 이 붙어 JS 에 안 보인다.
   //    실기 "Can't find method ... 3-double 오버로드" 오류 재현 → Vec3 인자로만 호출한다.
@@ -296,6 +299,7 @@
     if (ids.length === 0) return { ok: 0, msg: '바뀐 스킬이 없어요.' }
     var next = {}
     for (k in cur) next[k] = cur[k]
+    var commonSk = (typeof S.isCommonSkill === 'function') ? S.isCommonSkill : null
     for (i = 0; i < ids.length; i++) {
       var sid = ids[i]
       var sk = (S && typeof S.byId === 'function') ? S.byId(sid) : null
@@ -305,11 +309,24 @@
       want = Math.floor(want)
       if (want < 0 || want > maxLv) return { ok: 0, msg: String(sk.name || sid) + ' — 스킬 레벨은 0~' + maxLv + '까지만 가능해요.' }
       if (want > 0) {
-        if (String(sk.job || '') !== jobId) return { ok: 0, msg: String(sk.name || sid) + ' — 지금 직업의 스킬이 아니에요.' }
+        var isCommonSk = commonSk ? !!commonSk(sk) : (String(sk.job || '') === '*')
+        if (!isCommonSk && String(sk.job || '') !== jobId) return { ok: 0, msg: String(sk.name || sid) + ' — 지금 직업의 스킬이 아니에요.' }
         if (typeof S.treeAccessible === 'function' && !S.treeAccessible(sk, jobId, advId)) return { ok: 0, msg: String(sk.name || sid) + ' — 지금 전직에서는 쓸 수 없는 스킬이에요.' }
         if (lv < (sk.unlock || 1)) return { ok: 0, msg: String(sk.name || sid) + ' — Lv.' + (sk.unlock || 1) + '에 해금돼요.' }
       }
       next[sid] = want
+    }
+    // 2026-12-30 Lv.1 회피 선택 — 구르기·스텝은 상호 배타(하나만 배운다).
+    //   하나를 배우면 다른 하나는 잠김 · 다시 고르려면 스킬 초기화(resetSkills)로 둘 다 비운 뒤 선택.
+    var evIds = (S && S.EVADE_IDS) ? S.EVADE_IDS : []
+    if (evIds.length >= 2) {
+      var eA = String(evIds[0]), eB = String(evIds[1])
+      var evMsg = '구르기와 스텝은 한 가지만 배울 수 있어요 — 다른 걸 고르려면 스킬 초기화권으로 스킬을 초기화한 뒤 다시 선택해 주세요.'
+      if (next[eA] > 0 && next[eB] > 0) return { ok: 0, msg: evMsg }
+      if (cur[eA] > 0 && next[eB] > 0) return { ok: 0, msg: evMsg }
+      if (cur[eB] > 0 && next[eA] > 0) return { ok: 0, msg: evMsg }
+      if (cur[eA] > 0 && next[eA] < 1) return { ok: 0, msg: '구르기는 스킬 초기화권으로만 다시 고를 수 있어요. (스킬 초기화 후 구르기·스텝 중 다시 선택)' }
+      if (cur[eB] > 0 && next[eB] < 1) return { ok: 0, msg: '스텝은 스킬 초기화권으로만 다시 고를 수 있어요. (스킬 초기화 후 구르기·스텝 중 다시 선택)' }
     }
     var nextInvested = 0
     for (k in next) nextInvested += next[k]
@@ -1576,6 +1593,7 @@
   var AMBUSH = {}          // uuid → { until, bonus, name } — 그림자 잠행 · 암습 다음 일격 강화
   var STEALTH = {}         // uuid → { until, bonus, name } — 도적 「연막」 은신 (다음 타격 +30% 후 해제)
   var BARRIER = {}         // uuid → until ms (결계 받는 피해 감소)
+  var EVADE_IFRAME = {}    // uuid → until ms (2026-12-30 구르기·스텝 무적 프레임 — 그 동안 받는 피해 취소)
   var HEAL_ZONES = []      // { owner, x,y,z, radius, until, nextTick, perTick, reduce }
 
   function partyMemberUuids(p) {
@@ -1753,10 +1771,74 @@
     return true
   }
 
+  // ── 2026-12-30 전 직업 Lv.1 회피 — 「구르기」/「스텝」 ────────────────
+  //   바라보는 방향(수평)으로 evadeDist 칸 이동(그림자 선풍과 같은 안전 경로 판정 + tp) · iframeTicks×50ms 무적.
+  //   무적은 LivingIncomingDamageEvent 에서 취소한다 — 낙하·세계 밖·kill(BYPASSES_INVULNERABILITY) 피해는 제외.
+  function castEvade(p, jobId, skill) {
+    var level = viewLevel(p)
+    var pos = posOf(p)
+    if (!pos || !level) return false
+    var h = hLookVec(p)
+    var maxR = num0(skill.evadeDist, num0(skill.range, 3))
+    if (!(maxR > 0.5)) maxR = 3
+    var safeX = pos.x, safeY = pos.y, safeZ = pos.z
+    var moved = 0
+    var step = 0.5
+    for (var t = step; t <= maxR + 0.001; t += step) {
+      var nx = pos.x + h.x * t
+      var ny = pos.y
+      var nz = pos.z + h.z * t
+      if (!isOpenCell(level, nx, ny, nz) || !isOpenCell(level, nx, ny + 1.0, nz)) break
+      safeX = nx; safeY = ny; safeZ = nz
+      moved = t
+    }
+    // 0.5칸 격자에 안 맞는 거리(스킬 레벨로 늘어난 4.95칸 등)는 남은 거리를 한 번 더 시도한다
+    if (moved > 0 && maxR - moved >= 0.05) {
+      var rx = pos.x + h.x * maxR
+      var rz = pos.z + h.z * maxR
+      if (isOpenCell(level, rx, pos.y, rz) && isOpenCell(level, rx, pos.y + 1.0, rz)) {
+        safeX = rx; safeY = pos.y; safeZ = rz; moved = maxR
+      }
+    }
+    if (moved < 0.5) {
+      sayThrottle(p, 'evade_blocked', '§c[스킬] ' + String(skill.name || '구르기') + ' — 갈 공간이 없어요.', 600)
+      return false
+    }
+    var before = { x: pos.x, y: pos.y, z: pos.z }
+    var name = playerName(p)
+    if (!name) return false
+    var yaw = yawOf(p), pitch = pitchOf(p)
+    var ok = false
+    try {
+      var server = p.server
+      if (server && typeof server.runCommandSilent === 'function') {
+        server.runCommandSilent('execute in ' + DIM + ' run tp ' + name + ' ' +
+          (Math.round(safeX * 100) / 100) + ' ' + (Math.round(safeY * 1000) / 1000) + ' ' +
+          (Math.round(safeZ * 100) / 100) + ' ' + (Math.round(yaw * 10) / 10) + ' ' + (Math.round(pitch * 10) / 10))
+        ok = true
+      }
+    } catch (eTp) { warnOnce('evade_tp', eTp) }
+    if (!ok) {
+      try { if (typeof p.teleportTo === 'function') { p.teleportTo(safeX, safeY, safeZ); ok = true } } catch (eTp2) { warnOnce('evade_tp2', eTp2) }
+    }
+    if (!ok) return false
+    // 무적 프레임 — 지금부터 iframeTicks×50ms 동안 들어오는 피해를 취소한다
+    var ifr = Math.max(1, Math.floor(num0(skill.iframeTicks, 8))) * 50
+    EVADE_IFRAME[uuidStr(p)] = Date.now() + ifr
+    fxEmit(p, String(skill.baseId || skill.id || 'evade_roll'), 'cast', {
+      kind: String(skill.id || ''), name: String(skill.name || ''), from: before,
+      to: { x: safeX, y: safeY, z: safeZ }, moved: moved, dur: ifr, dir: h
+    })
+    return true
+  }
+
   function executeSkill(p, jobId, skill, ctx, now) {
     var base = String(skill.baseId || skill.id || '')
     var style = String(skill.style || '')
     switch (base) {
+      case 'evade_roll':
+      case 'evade_step':
+        return castEvade(p, jobId, skill)
       case 'shield_rush':
         if (style === 'greatsword') return castGreatswordLeap(p, jobId, skill)
         return castShieldRush(p, jobId, skill)
@@ -1866,7 +1948,10 @@
   function tryCast(p, skill, ctx, source) {
     if (!p || !skill) return 'notrigger'
     var jobId = jobIdOf(p)
-    if (jobId !== skill.job) return 'notrigger'
+    // 2026-12-30 구르기·스텝은 전 직업 공통 스킬 — 직업 일치·무기 제한을 묻지 않는다(직업이 있기만 하면 된다)
+    var commonSk = (typeof S.isCommonSkill === 'function') ? !!S.isCommonSkill(skill) : false
+    if (!jobId) return 'notrigger'
+    if (!commonSk && jobId !== skill.job) return 'notrigger'
     if (!inRrpg(p)) return 'notrigger'
     // 2026-12-24 SP 12트리 개편 — 스킬 id 하나가 곧 그 트리의 스킬이다.
     //   예전처럼 무기 자세(검방/대검 등)로 다른 id 로 바꿔 끼우지 않는다 (전직 트리 분리·SP 투자 검사가 id 기준).
@@ -1874,18 +1959,20 @@
     // 플레이어 RPG 레벨이 무기의 reqLevel 미만이면 스킬도 발동하지 않는다(쿨타임·마나·효과 없음)
     // (안내·차단은 RpgWeapon_Server_v1.js 가 같은 공격/우클릭 이벤트에서 맡는다)
     var W = (typeof global !== 'undefined' && global) ? global.RpgWeapon : null
-    if (!W || typeof W.jobOfItem !== 'function' || typeof W.stackId !== 'function') return 'blocked'
-    var mainId = ''
-    try { mainId = W.stackId(p.mainHandItem) } catch (eMain) {}
-    if (W.jobOfItem(mainId) !== jobId) {
-      sayThrottle(p, 'need_weapon_' + skill.id, '§c[스킬] 자기 직업 무기를 주손에 들어야 해요.', 1000)
-      return 'blocked'
-    }
-    if (typeof W.restrictionOfHand === 'function') {
-      var wr = W.restrictionOfHand(p, 'main')
-      if (wr) {
-        sayThrottle(p, 'weapon_block_' + skill.id, '§c' + String(wr.message || '이 무기로는 스킬을 쓸 수 없어요.'), 1000)
+    if (!commonSk) {
+      if (!W || typeof W.jobOfItem !== 'function' || typeof W.stackId !== 'function') return 'blocked'
+      var mainId = ''
+      try { mainId = W.stackId(p.mainHandItem) } catch (eMain) {}
+      if (W.jobOfItem(mainId) !== jobId) {
+        sayThrottle(p, 'need_weapon_' + skill.id, '§c[스킬] 자기 직업 무기를 주손에 들어야 해요.', 1000)
         return 'blocked'
+      }
+      if (typeof W.restrictionOfHand === 'function') {
+        var wr = W.restrictionOfHand(p, 'main')
+        if (wr) {
+          sayThrottle(p, 'weapon_block_' + skill.id, '§c' + String(wr.message || '이 무기로는 스킬을 쓸 수 없어요.'), 1000)
+          return 'blocked'
+        }
       }
     }
     var lv = levelOf(p)
@@ -1986,21 +2073,25 @@
     var skill = S.byId(String(skillId === undefined || skillId === null ? '' : skillId))
     if (!skill) return 'no_skill'
     var jobId = jobIdOf(p)
-    if (jobId !== skill.job) return 'notrigger'
+    var commonSk2 = (typeof S.isCommonSkill === 'function') ? !!S.isCommonSkill(skill) : false
+    if (!jobId) return 'notrigger'
+    if (!commonSk2 && jobId !== skill.job) return 'notrigger'
     if (!inRrpg(p)) return 'notrigger'
     var W = (typeof global !== 'undefined' && global) ? global.RpgWeapon : null
-    if (!W || typeof W.jobOfItem !== 'function' || typeof W.stackId !== 'function') return 'blocked'
-    var mainId = ''
-    try { mainId = W.stackId(p.mainHandItem) } catch (eMain) {}
-    if (W.jobOfItem(mainId) !== jobId) {
-      sayThrottle(p, 'need_weapon_' + skill.id, '§c[스킬] 자기 직업 무기를 주손에 들어야 해요.', 1000)
-      return 'blocked'
-    }
-    if (typeof W.restrictionOfHand === 'function') {
-      var wr = W.restrictionOfHand(p, 'main')
-      if (wr) {
-        sayThrottle(p, 'weapon_block_' + skill.id, '§c' + String(wr.message || '이 무기로는 스킬을 쓸 수 없어요.'), 1000)
+    if (!commonSk2) {
+      if (!W || typeof W.jobOfItem !== 'function' || typeof W.stackId !== 'function') return 'blocked'
+      var mainId = ''
+      try { mainId = W.stackId(p.mainHandItem) } catch (eMain) {}
+      if (W.jobOfItem(mainId) !== jobId) {
+        sayThrottle(p, 'need_weapon_' + skill.id, '§c[스킬] 자기 직업 무기를 주손에 들어야 해요.', 1000)
         return 'blocked'
+      }
+      if (typeof W.restrictionOfHand === 'function') {
+        var wr = W.restrictionOfHand(p, 'main')
+        if (wr) {
+          sayThrottle(p, 'weapon_block_' + skill.id, '§c' + String(wr.message || '이 무기로는 스킬을 쓸 수 없어요.'), 1000)
+          return 'blocked'
+        }
       }
     }
     var lv = levelOf(p)
@@ -2119,7 +2210,54 @@
   //   자동 스킬 발동을 제거했다 — 스킬은 스킬 탭에서 지정한 단축키(castByKey → tryCast)로만 발동한다.
   //   평타는 순수 평타(일반 타격 피해 + 일반 스윙 연출)만 낸다.
 
-  // ── 이벤트: 받는 피해 (그림자 잠행 암습 추가 피해 · 결계 감소) ──────────
+  // ── 이벤트: 받는 피해 — 회피 무적(구르기·스텝) 취소 · 그림자 잠행 암습 추가 피해 · 결계 감소 ──
+  //   낙하 · 세계 밖 · kill(BYPASSES_INVULNERABILITY) 피해는 회피 무적으로 막지 않는다 (옛 회피기 규칙 그대로).
+  function isEvadeExcluded(src) {
+    if (!src) return true
+    try {
+      if (DamageTypeTagsCls && DamageTypeTagsCls.IS_FALL && typeof src.is === 'function' && src.is(DamageTypeTagsCls.IS_FALL)) return true
+    } catch (e0) {}
+    try {
+      if (DamageTypeTagsCls && DamageTypeTagsCls.BYPASSES_INVULNERABILITY && typeof src.is === 'function' && src.is(DamageTypeTagsCls.BYPASSES_INVULNERABILITY)) return true
+    } catch (e1) {}
+    try {
+      if (DamageTypesCls && DamageTypesCls.OUT_OF_WORLD && typeof src.is === 'function' && src.is(DamageTypesCls.OUT_OF_WORLD)) return true
+    } catch (e2) {}
+    var id = ''
+    try { if (typeof src.getMsgId === 'function') id = String(src.getMsgId() || '') } catch (e3) {}
+    if (!id) {
+      try {
+        var holder = typeof src.type === 'function' ? src.type() : null
+        if (holder) {
+          if (typeof holder.location === 'function') id = String(holder.location())
+          else if (typeof holder.msgId === 'function') id = String(holder.msgId())
+        }
+      } catch (e4) {}
+    }
+    id = id.toLowerCase()
+    if (id.indexOf('fall') >= 0) return true
+    if (id.indexOf('out_of_world') >= 0) return true
+    if (id.indexOf('kill') >= 0) return true
+    return false
+  }
+  function onEvadeIncomingDamage(event) {
+    var victim = null
+    try { victim = event.getEntity() } catch (e0) {}
+    if (!victim) { try { victim = event.entity } catch (e1) {} }
+    if (!victim || !isPlayerLike(victim)) return
+    if (!inRrpg(victim)) return
+    var uid = uuidStr(victim)
+    if (!uid) return
+    var until = Number(EVADE_IFRAME[uid] || 0)
+    if (!(until > 0)) return
+    var now = Date.now()
+    if (until < now) { delete EVADE_IFRAME[uid]; return }
+    var src = null
+    try { src = event.getSource() } catch (e2) {}
+    if (!src) { try { src = event.source } catch (e3) {} }
+    if (isEvadeExcluded(src)) return
+    try { event.setCanceled(true) } catch (e4) { try { event.setAmount(0) } catch (e5) {} }
+  }
   function damageOf(event) {
     var v = NaN
     try { v = Number(event.getDamage()) } catch (e) { v = NaN }
@@ -2253,6 +2391,7 @@
     var k
     for (k in AMBUSH) { if (AMBUSH[k].until <= now) delete AMBUSH[k] }
     for (k in BARRIER) { if (BARRIER[k] <= now) delete BARRIER[k] }
+    for (k in EVADE_IFRAME) { if (EVADE_IFRAME[k] <= now) delete EVADE_IFRAME[k] }
   }
 
   // ── 이벤트 등록 ──────────────────────────────────────────────────
@@ -2263,6 +2402,15 @@
       safe('hurt', function () { onBeforeHurt(event) })
     })
   } catch (eReg5) { console.error(TAG + ' EntityEvents.beforeHurt 등록 실패: ' + eReg5) }
+
+  // 2026-12-30 회피 무적 프레임 — LivingIncomingDamageEvent 를 취소한다(옛 RpgCombatMotion 회피기와 같은 이벤트)
+  try {
+    if (typeof NativeEvents !== 'undefined' && NativeEvents && typeof NativeEvents.onEvent === 'function') {
+      NativeEvents.onEvent('net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent', function (event) {
+        safe('evade_hurt', function () { onEvadeIncomingDamage(event) })
+      })
+    }
+  } catch (eRegEvHurt) { console.error(TAG + ' 회피 무적 이벤트 등록 실패: ' + eRegEvHurt) }
 
   //   이벤트 등록 마침 — 이 파일은 자동 스킬 발동 이벤트를 하나도 등록하지 않는다.
   //   (구르기 신호 rpg:skill 수신기 · Combat Roll 서버 훅 · AttackEntityEvent · RightClickItem/Block ·

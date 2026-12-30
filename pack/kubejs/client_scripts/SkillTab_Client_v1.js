@@ -111,7 +111,9 @@
     lava_cleave: [4, 1], venom_flurry: [5, 1], smoke_veil: [6, 1], abyss_exec: [7, 1],
     gale_rain: [0, 2], vine_snare: [1, 2], star_meteor: [2, 2], frost_lance: [3, 2],
     meteor_fall: [4, 2], thunder_storm: [5, 2], pure_talisman: [6, 2], spirit_totem: [7, 2],
-    immortal_palace: [0, 3]
+    immortal_palace: [0, 3],
+    // 2026-12-30 Lv.1 회피 선택 — 아이콘 아틀라스 빈 칸 [1,3] 구르기(회전 화살표) · [2,3] 스텝(이중 화살표)
+    evade_roll: [1, 3], evade_step: [2, 3]
   }
   var N9 = {
     win: [0, 0, 12, 16],
@@ -454,6 +456,10 @@
   var resetNotice = ''
   var resetNoticeOk = true
   var resetNoticeUntil = 0
+  // 2026-12-30 Lv.1 회피 선택 화면 안내 한 줄 (잠김 · 장착 안내)
+  var evadeNotice = ''
+  var evadeNoticeOk = false
+  var evadeNoticeUntil = 0
   // skilltab:state / resetresult 가 보내 준 스킬 초기화권 보유 수 — rpg:state(skillTickets) 가 아직
   // 갱신되기 전에도 바로 반영되도록 둘 중 큰 값을 쓴다 (2026-12-25 보유 0장 오표시 버그)
   var skillStateTickets = 0
@@ -905,6 +911,7 @@
   function effectValueText(sk, lv) {
     if (!sk) return ''
     var eff = atLevelOf(sk, lv)
+    if (Number(sk.evadeDist) > 0) return evadeStatText(sk, lv)
     if (Number(sk.coef) > 0) return '피해 ' + Math.round(Number(eff.coef) * 100) + '%'
     var dur = Number(eff.durationTicks) || 0
     if (dur > 0) return '지속 ' + (dur / 20).toFixed(1) + '초'
@@ -916,6 +923,13 @@
   function previewText(sk, baseLv, lv) {
     if (!sk) return ''
     var eff = atLevelOf(sk, lv)
+    if (Number(sk.evadeDist) > 0) {
+      var eFrom = (baseLv > 0) ? atLevelOf(sk, baseLv) : null
+      var dTo = Number(eff.evadeDist) || Number(sk.evadeDist) || 0
+      var iTo = fmtEvadeSec(Number(eff.iframeTicks) || Number(sk.iframeTicks) || 1)
+      if (eFrom) return '거리 ' + fmtEvadeDist(eFrom.evadeDist) + '→' + fmtEvadeDist(dTo) + '칸 · 무적 ' + fmtEvadeSec(eFrom.iframeTicks) + '→' + iTo + '초'
+      return '거리 ' + fmtEvadeDist(dTo) + '칸 · 무적 ' + iTo + '초'
+    }
     // baseLv 가 0(미투자)이고 lv가 2 이상이면 Lv.1 기준과 비교해 보여 준다
     var baseEff = null
     if (baseLv > 0) baseEff = atLevelOf(sk, baseLv)
@@ -1030,6 +1044,7 @@
     return [1, 5, 10, 15]
   }
   function treeLabel(tid) {
+    if (String(tid === undefined || tid === null ? '' : tid) === 'common') return '전 직업 공통'
     var t = treeInfo(tid)
     if (t && t.label) return String(t.label)
     var j = rpgJob(tid)
@@ -1060,6 +1075,11 @@
       for (var k = 0; k < list.length; k++) {
         if (isOwned(list[k].id)) out.push(list[k])
       }
+    }
+    // 2026-12-30 전 직업 공통 회피(구르기·스텝) — 직업 트리 밖이라 따로 넣는다
+    var commons = commonSkillsOf()
+    for (var c = 0; c < commons.length; c++) {
+      if (isOwned(commons[c].id)) out.push(commons[c])
     }
     return out
   }
@@ -1100,6 +1120,73 @@
     return lines
   }
 
+  // ── 2026-12-30 Lv.1 회피 선택(구르기·스텝 — 상호 배타) ─────────────
+  function commonSkillsOf() {
+    var S = rpgSkill()
+    if (S && typeof S.commonSkills === 'function') {
+      try { return S.commonSkills() || [] } catch (e0) {}
+    }
+    return []
+  }
+  function evadePairIds() {
+    var S = rpgSkill()
+    if (S && S.EVADE_IDS) { try { return S.EVADE_IDS.slice() } catch (e1) {} }
+    return ['evade_roll', 'evade_step']
+  }
+  function evadeCounterpartId(id) {
+    var s = String(id === undefined || id === null ? '' : id)
+    if (!s) return ''
+    var S = rpgSkill()
+    if (S && typeof S.evadeCounterpart === 'function') {
+      try { var c = String(S.evadeCounterpart(s) || ''); if (c) return c } catch (e2) {}
+    }
+    if (s === 'evade_roll') return 'evade_step'
+    if (s === 'evade_step') return 'evade_roll'
+    return ''
+  }
+  // 다른 쪽 회피를 이미 배웠거나 미리 찍었으면 그 id, 아니면 '' — 잠김 판정
+  function evadeLockedBy(sk) {
+    if (!sk) return ''
+    var id = String(sk.id || '')
+    var c = evadeCounterpartId(id)
+    if (!c) return ''
+    return lvOf(c) > 0 ? c : ''
+  }
+  // 받침에 맞는 주제 조사 — '구르기는' · '스텝은'
+  function withTopicParticle(name) {
+    var s = String(name === undefined || name === null ? '' : name)
+    if (!s) return s
+    var c = s.charCodeAt(s.length - 1)
+    if (c < 0xAC00 || c > 0xD7A3) return s + '는'
+    return s + (((c - 0xAC00) % 28) !== 0 ? '은' : '는')
+  }
+  // 목적격 조사 — '구르기를' · '스텝을'
+  function withObjectParticle(name) {
+    var s = String(name === undefined || name === null ? '' : name)
+    if (!s) return s
+    var c = s.charCodeAt(s.length - 1)
+    if (c < 0xAC00 || c > 0xD7A3) return s + '를'
+    return s + (((c - 0xAC00) % 28) !== 0 ? '을' : '를')
+  }
+  function fmtEvadeDist(v) {
+    var n = Math.round((Number(v) || 0) * 10) / 10
+    return String(n)
+  }
+  function fmtEvadeSec(ticks) {
+    var t = (Math.max(1, Math.floor(Number(ticks) || 1)) * 50) / 1000
+    var s = t.toFixed(2)
+    if (s.charAt(s.length - 1) === '0') s = s.substring(0, s.length - 1)
+    if (s.charAt(s.length - 1) === '0') s = s.substring(0, s.length - 1)
+    return s
+  }
+  function evadeStatText(sk, lv) {
+    if (!sk) return ''
+    var eff = atLevelOf(sk, lv || 1)
+    var dist = Number(eff.evadeDist) || Number(sk.evadeDist) || 0
+    var ticks = Number(eff.iframeTicks) || Number(sk.iframeTicks) || 1
+    return '거리 ' + fmtEvadeDist(dist) + '칸 · 무적 ' + fmtEvadeSec(ticks) + '초'
+  }
+
   // ── 투자 조작 (미리 찍기) ────────────────────────────────────────
   function canInvest(sk, st) {
     if (!sk) return false
@@ -1108,6 +1195,8 @@
     var lv = Math.max(0, Math.floor(Number(s.level) || 0))
     if (lv < (Number(sk.unlock) || 1)) return false
     if (!treeAccessOf(sk, s)) return false
+    // 2026-12-30 구르기·스텝은 하나만 — 다른 쪽을 배웠으면 잠김
+    if (evadeLockedBy(sk)) return false
     return true
   }
   function addPoint(sk) {
@@ -1287,9 +1376,9 @@
         if (ad) advH = String(ad.label || '')
       }
     } catch (eAdvH) {}
-    var headSub = SKILL_WINDOW_EMPTY ? '· 아직 등록된 스킬이 없어요'
-      : (jobH ? ('· ' + jobH.label + (advH ? (' · ' + advH + ' 전직') : ' · 전직 전') + ' · 12트리 · 스킬당 최대 Lv.5 · 레벨업당 1 SP')
-      : '· SP 로 스킬을 찍는 12트리 스킬 트리 · 레벨업당 1 SP · 스킬당 최대 Lv.5')
+    var headSub = SKILL_WINDOW_EMPTY ? '· Lv.1 회피 선택 — 구르기 / 스텝 (모든 직업 공통 · 하나만 선택)'
+      : (jobH ? ('· ' + jobH.label + (advH ? (' · ' + advH + ' 전직') : ' · 전직 전') + ' · 12트리 · 스킬당 최대 Lv.5 · 레벨업당 2 SP')
+      : '· SP 로 스킬을 찍는 12트리 스킬 트리 · 레벨업당 2 SP · 스킬당 최대 Lv.5')
     drawFitLine(g, font, headSub, Math.round(WX + 36 + tw + 8), 16, WW - 140, C.inkSoft, 0.7)
     var cx = WX + WW - 26
     var cy = 10
@@ -1510,7 +1599,7 @@
       line2 = '변경 사항이 있어요 · [되돌리기] / [적용]'
       col2 = JC.gold
     } else {
-      line2 = '레벨업마다 +1 SP · 스킬당 최대 Lv.' + maxSkillLv()
+      line2 = '레벨업마다 +2 SP · 스킬당 최대 Lv.' + maxSkillLv()
       col2 = JC.inkFaint
     }
     drawFitLine(g, font, line2, x + 8, y + 18, w - 16, col2, 0.72)
@@ -1593,6 +1682,7 @@
     // 전체 설명 — effectLong (반복 꼬리 문구는 뺀다)
     var desc = String(sk.effectLong || sk.effectShort || sk.triggerLong || '')
     desc = desc.split(' · 스킬 레벨이 오를 때마다 피해·효과 +15%').join('')
+    desc = desc.split(' · 스킬 레벨이 오를 때마다 거리·무적 시간 +10%').join('')
     // 쿨타임·마나는 바로 아래 전용 줄에 따로 보여 주니 설명에서는 덜어 낸다
     var cutCd = desc.indexOf(' · 쿨타임 ')
     if (cutCd >= 0) desc = desc.substring(0, cutCd)
@@ -1600,10 +1690,12 @@
     if (dLines.length > 5) dLines = dLines.slice(0, 5)
     // 상태 안내
     var notice = '', noticeCol = JC.gold
-    var jobOk = String(sk.job || '') === String(st ? st.job : '') || (!!st && st.job === 'shaman' && sk.job === 'mage')
+    var jobOk = sk.common === true || String(sk.job || '') === String(st ? st.job : '') || (!!st && st.job === 'shaman' && sk.job === 'mage')
     if (!jobOk) { notice = '다른 직업 전용 스킬'; noticeCol = JC.red }
     else if (!treeAccessOf(sk, st)) { notice = '2차 스킬 — 전직 후 열림'; noticeCol = JC.red }
+    else if (evadeLockedBy(sk) && baseLv === 0 && !changed) { notice = skillName(evadeCounterpartId(id)) + ' 선택 중 — 잠김 (스킬 초기화로 다시 선택)'; noticeCol = JC.red }
     else if (level < (Number(sk.unlock) || 1)) { notice = 'Lv.' + sk.unlock + ' 부터 해금'; noticeCol = JC.red }
+    else if (sk.common === true && baseLv === 0 && !changed) { notice = '미투자 — 타일 클릭 또는 [+] 로 SP 1 투자 · 구르기/스텝 중 하나만'; noticeCol = JC.gold }
     else if (baseLv === 0 && !changed) { notice = '미투자 — 타일 클릭 또는 [+] 로 SP 1 투자'; noticeCol = JC.gold }
     else if (curLv >= maxLv) { notice = '최대 레벨 (Lv.' + maxLv + ')'; noticeCol = JC.sageDeep }
     var curEffLv = Math.max(1, curLv)
@@ -1744,25 +1836,174 @@
     if (pickerHoverSk) drawSkillTooltip(g, font, pickerHoverSk, st, pickerHoverAnchor.x, pickerHoverAnchor.y, pickerHoverAnchor.w, pickerHoverAnchor.h)
   }
 
+  // ══════════════════════════════════════════════════════════════
+  // 9-3. 2026-12-30 Lv.1 전 직업 공통 회피 선택 — [구르기] / [스텝] (상호 배타 택1)
+  //   왼쪽: 직업 띠 · 'Lv.1 회피 선택' · 카드 2장(구르기 · 스텝) · 안내 상자 / 오른쪽: SP · 단축키 슬롯 5칸(공용)
+  // ══════════════════════════════════════════════════════════════
+  var EV_CARD_Y = 96, EV_CARD_H = 120, EV_CARD_W = 148, EV_CARD_GAP = 6
+  var EV_INFO_Y = 222, EV_INFO_H = 68
+
+  function drawEvadeCard(g, font, mx, my, pushClick, st, sk, x, y, w, h) {
+    if (!sk) {
+      roundRect(g, x, y, w, h, 6, JC.card, JC.lineSoft)
+      return
+    }
+    var id = String(sk.id)
+    var level = st ? Math.max(0, Math.floor(Number(st.level) || 0)) : 0
+    var unlocked = level >= (Number(sk.unlock) || 1) && treeAccessOf(sk, st)
+    var baseLv = invLv(id)
+    var curLv = lvOf(id)
+    var changed = curLv !== baseLv
+    var lockId = evadeLockedBy(sk)
+    var locked = !!lockId && baseLv === 0 && !changed
+    var chosen = curLv > 0
+    var isRoll = (id === 'evade_roll')
+    var maxLv = maxSkillLv()
+    var slotted = 0
+    try { slotted = ST.slotOfSkill ? Number(ST.slotOfSkill(id)) || 0 : 0 } catch (eSl) { slotted = 0 }
+    var hov = hit(mx, my, x, y, w, h)
+    if (hov) { hoverSkill = sk; hoverAnchor = { x: x, y: y, w: w, h: h } }
+    if (locked) {
+      if (pushClick) pushClick(x, y, w, h, 'sk:eva_locked:' + id)
+    } else {
+      if (pushClick) pushClick(x, y, w, h, 'sk:tile:' + id)
+    }
+    roundRect(g, x, y, w, h, 6, locked ? JC.card : (chosen ? JC.sel : (hov ? JC.cardHi : JC.card)),
+      chosen ? JC.sage : (locked ? JC.lineSoft : (hov ? JC.sage : JC.line)))
+    if (chosen) boxBorder(g, x + 1, y + 1, w - 2, h - 2, JC.goodHi)
+    fillRect(g, x + 7, y + 1, w - 14, 1, JC.hiLine)
+    // 큰 아이콘 상자
+    var ib = 34, ibx = x + 8, iby = y + 8
+    roundRect(g, ibx, iby, ib, ib, 5, locked ? JC.cardHi : JC.paper, chosen ? JC.sage : (locked ? JC.lineSoft : JC.sageDk))
+    if (!txSkillIcon(g, sk, ibx + 3, iby + 3, ib - 6)) fillRect(g, ibx + 8, iby + 8, ib - 16, ib - 16, locked ? JC.inkFaint : JC.sage)
+    if (locked) txIcon(g, 'lock', ibx + ib - 12, iby + ib - 12, 12)
+    // 이름 + 한 줄 소개
+    drawTextScaled(g, font, String(sk.name || ''), ibx + ib + 7, y + 8, 1.35, locked ? JC.inkFaint : JC.ink, false)
+    var tag = isRoll ? '긴 거리 · 넉넉한 무적' : '짧은 거리 · 빠른 쿨타임'
+    drawFitLine(g, font, tag, ibx + ib + 7, y + 26, w - ib - 22, locked ? JC.inkFaint : JC.inkSoft, 0.62)
+    if (slotted > 0) {
+      var sTxt = '슬롯 ' + slotted
+      var sW = strW(font, sTxt) + 8
+      roundRect(g, x + w - sW - 6, y + 6, sW, 12, 3, JC.sage, JC.sageDk)
+      drawCenterStr(g, font, sTxt, x + w - 6 - sW / 2, y + 8, JC.cream, false)
+    }
+    // 수치 4줄 — Lv.1 기준 · 최대 레벨 성장치
+    var e1 = atLevelOf(sk, 1)
+    var e5 = atLevelOf(sk, maxLv)
+    var d1 = Number(e1.evadeDist) || Number(sk.evadeDist) || 0
+    var d5 = Number(e5.evadeDist) || d1
+    var i1 = Number(e1.iframeTicks) || Number(sk.iframeTicks) || 1
+    var i5 = Number(e5.iframeTicks) || i1
+    var tc = locked ? JC.inkFaint : JC.ink
+    var sc = locked ? JC.inkFaint : JC.inkSoft
+    var ly = y + 47
+    drawStr(g, font, '전방 ' + fmtEvadeDist(d1) + '칸 ' + (isRoll ? '구르기' : '스텝'), x + 9, ly, tc, false)
+    drawStr(g, font, '무적 ' + fmtEvadeSec(i1) + '초 · 쿨타임 ' + sk.cooldownSec + '초', x + 9, ly + 11, sc, false)
+    drawStr(g, font, '마나 ' + (Number(sk.manaCost) || 0) + ' · 스킬 최대 Lv.' + maxLv, x + 9, ly + 22, sc, false)
+    drawFitLine(g, font, 'Lv.' + maxLv + ' 거리 ' + fmtEvadeDist(d5) + '칸 · 무적 ' + fmtEvadeSec(i5) + '초', x + 9, ly + 33, w - 16, locked ? JC.inkFaint : JC.sageDeep, 0.62)
+    // 아래 줄 — [−] [+] · 레벨 배지 · [장착]
+    var by = y + h - 17
+    var bh = 12, bw = 14
+    if (locked) {
+      drawFitCenter(g, font, '잠김 — ' + skillName(lockId) + ' 선택 중', x + w / 2, by + 2, w - 16, JC.red, 0.7)
+      return
+    }
+    var canMinus = unlocked && curLv > baseLv
+    var canPlus = unlocked && curLv < maxLv && spAvailPreview() >= 1
+    var mHov = canMinus && hit(mx, my, x + 8, by, bw, bh)
+    roundRect(g, x + 8, by, bw, bh, 2, canMinus ? (mHov ? JC.paper : JC.cardHi) : JC.card, canMinus ? JC.line : JC.lineSoft)
+    drawCenterStr(g, font, '−', x + 8 + bw / 2, by + 2, canMinus ? (mHov ? JC.ink : JC.inkSoft) : JC.inkFaint, false)
+    if (canMinus && pushClick) pushClick(x + 8, by, bw, bh, 'sk:minus:' + id)
+    var px = x + 8 + bw + 1
+    var pHov = canPlus && hit(mx, my, px, by, bw, bh)
+    roundRect(g, px, by, bw, bh, 2, canPlus ? (pHov ? JC.sageHi : JC.sage) : JC.card, canPlus ? JC.sageDk : JC.lineSoft)
+    drawCenterStr(g, font, '+', px + bw / 2, by + 2, canPlus ? JC.cream : JC.inkFaint, false)
+    if (canPlus && pushClick) pushClick(px, by, bw, bh, 'sk:plus:' + id)
+    var badge = '미투자', bcol = JC.inkFaint
+    if (!unlocked) { badge = 'Lv.' + sk.unlock + ' 잠김'; bcol = JC.red }
+    else if (changed) { badge = 'Lv.' + baseLv + '→' + curLv; bcol = JC.good }
+    else if (baseLv > 0) { badge = 'Lv.' + baseLv + '/' + maxLv; bcol = JC.sageDeep }
+    drawFitCenter(g, font, badge, x + 68, by + 2, 44, bcol, 0.6)
+    var eqX = x + w - 8 - 42, eqW = 42
+    var eqCan = baseLv >= 1 && unlocked && slotted === 0
+    var eqHov = eqCan && hit(mx, my, eqX, by, eqW, bh)
+    roundRect(g, eqX, by, eqW, bh, 2, eqCan ? (eqHov ? JC.sageHi : JC.sage) : JC.cardHi, eqCan ? JC.sageDk : JC.lineSoft)
+    var eqTxt = (baseLv >= 1 && slotted > 0) ? '장착됨' : '장착'
+    drawCenterStr(g, font, eqTxt, eqX + eqW / 2, by + 2, eqCan ? JC.cream : JC.inkFaint, false)
+    if (pushClick) pushClick(eqX, by, eqW, bh, 'sk:eva_equip:' + id)
+  }
+
+  function drawEvadeInfo(g, font, st) {
+    var x = LX, y = EV_INFO_Y, w = LW, h = EV_INFO_H
+    roundRect(g, x, y, w, h, 5, JC.cardHi, JC.line)
+    fillRect(g, x + 5, y + 1, w - 10, 1, JC.hiLine)
+    var ids = evadePairIds()
+    var chosenCommitted = '', chosenPending = ''
+    var i, id
+    for (i = 0; i < ids.length; i++) {
+      id = String(ids[i] || '')
+      if (invLv(id) > 0) chosenCommitted = id
+      else if (lvOf(id) > 0) chosenPending = id
+    }
+    var head = '', hcol = JC.ink
+    if (chosenCommitted) {
+      head = '선택 완료 — ' + skillName(chosenCommitted) + ' · ' + withTopicParticle(skillName(evadeCounterpartId(chosenCommitted))) + ' 잠겨 있어요'
+      hcol = JC.sageDeep
+    } else if (chosenPending) {
+      head = '미리 선택: ' + skillName(chosenPending) + ' · [적용]을 눌러 확정하세요'
+      hcol = JC.good
+    } else {
+      head = 'Lv.1 회피 스킬을 골라 주세요 — [구르기] 또는 [스텝]'
+      hcol = JC.ink
+    }
+    drawFitLine(g, font, head, x + 8, y + 7, w - 16, hcol, 0.7)
+    drawFitLine(g, font, '· 하나만 배울 수 있어요 · 바꾸려면 [스킬 초기화] 후 다시 선택', x + 8, y + 21, w - 16, JC.inkSoft, 0.7)
+    drawFitLine(g, font, '· 카드 [장착] 또는 오른쪽 슬롯 클릭 → 스킬 선택 → [키 지정]', x + 8, y + 34, w - 16, JC.inkSoft, 0.7)
+    var line4 = '· RRPG 차원에서 지정 키로 발동 · 스킬 초기화 시 슬롯·단축키도 비워져요'
+    var col4 = JC.inkFaint
+    if (evadeNotice && nowMs() < evadeNoticeUntil) {
+      line4 = evadeNotice
+      col4 = evadeNoticeOk ? JC.sageDeep : JC.red
+    }
+    drawFitLine(g, font, line4, x + 8, y + 47, w - 16, col4, 0.64)
+  }
+
+  function drawEvasionLeft(g, font, mx, my, pushClick, st) {
+    drawJobStrip(g, font, st)
+    // 머리말 — Lv.1 회피 선택
+    drawTextScaled(g, font, 'Lv.1 회피 선택', LX + 2, 78, 1.15, JC.ink, false)
+    var tw0 = strW(font, 'Lv.1 회피 선택') * 1.15
+    drawFitLine(g, font, '모든 직업 공통 · 하나만 배울 수 있어요', Math.round(LX + 6 + tw0), 81, LW - tw0 - 10, JC.inkFaint, 0.66)
+    var ids = evadePairIds()
+    var i, sk, cx
+    for (i = 0; i < ids.length && i < 2; i++) {
+      sk = skillById(ids[i])
+      cx = LX + i * (EV_CARD_W + EV_CARD_GAP)
+      drawEvadeCard(g, font, mx, my, pushClick, st, sk, cx, EV_CARD_Y, EV_CARD_W, EV_CARD_H)
+    }
+    drawEvadeInfo(g, font, st)
+  }
+
   function drawBody(g, font, mx, my, pushClick) {
     hoverSkill = null
     hoverAnchor = null
-    if (SKILL_WINDOW_EMPTY) {
-      drawBodyBg(g)
-      drawCenterStr(g, font, '아직 등록된 스킬이 없어요', BX + BW / 2, BY + BH / 2 - 4, JC.inkSoft, false)
-      return
-    }
     var st = rpgState()
     if (!st) rpgRequestSync(false)
     drawBodyBg(g)
-    drawJobStrip(g, font, st)
-    var tid = currentTreeId(st)
     var i
-    if (!tid) {
-      drawStr(g, font, '능력치 탭에서 직업을 먼저 선택하면 스킬 트리가 열려요', LX + 8, 120, JC.inkSoft, false)
+    if (SKILL_WINDOW_EMPTY) {
+      // 2026-12-30 — 12트리 격자 표시는 비운 상태 유지(2026-12-26 "스킬 하나씩 만들어서 넣어보자").
+      //   지금은 Lv.1 전 직업 공통 회피 선택(구르기 / 스텝)만 왼쪽에 보여 준다.
+      drawEvasionLeft(g, font, mx, my, pushClick, st)
     } else {
-      drawTreeTabs(g, font, mx, my, pushClick, st)
-      drawTreeGrid(g, font, mx, my, pushClick, st, tid)
+      drawJobStrip(g, font, st)
+      var tid = currentTreeId(st)
+      if (!tid) {
+        drawStr(g, font, '능력치 탭에서 직업을 먼저 선택하면 스킬 트리가 열려요', LX + 8, 120, JC.inkSoft, false)
+      } else {
+        drawTreeTabs(g, font, mx, my, pushClick, st)
+        drawTreeGrid(g, font, mx, my, pushClick, st, tid)
+      }
     }
 
     // 오른쪽 — SP 현황 · 스킬 단축키 슬롯 5칸
@@ -1924,9 +2165,48 @@
     return false
   }
 
+  // 2026-12-30 회피 카드 [장착] — 첫 빈 슬롯에 바로 장착 (이미 장착·미투자·빈 슬롯 없음은 안내)
+  function handleEvadeEquip(id) {
+    var sk = skillById(id)
+    if (!sk) return false
+    if (!isOwned(id)) {
+      evadeNotice = (lvOf(id) > 0) ? '미리 선택한 스킬이에요 — [적용]을 눌러 배운 뒤 장착할 수 있어요' : '먼저 [적용]으로 스킬을 배운 뒤 장착할 수 있어요'
+      evadeNoticeOk = false
+      evadeNoticeUntil = nowMs() + 3000
+      playSfxSet('toggleOff')
+      return false
+    }
+    var cur = 0
+    try { cur = ST.slotOfSkill ? Number(ST.slotOfSkill(id)) || 0 : 0 } catch (eSl0) { cur = 0 }
+    if (cur > 0) {
+      evadeNotice = '이미 슬롯 ' + cur + '에 장착돼 있어요 — 슬롯의 [키 지정]으로 단축키를 정하세요'
+      evadeNoticeOk = true
+      evadeNoticeUntil = nowMs() + 3000
+      playSfxSet('click')
+      return true
+    }
+    var emptySlotN = 0
+    for (var k = 0; k < slots.length; k++) {
+      if (!slots[k].skill) { emptySlotN = Number(slots[k].slot) || 0; break }
+    }
+    if (!emptySlotN) {
+      evadeNotice = '빈 슬롯이 없어요 — 오른쪽 슬롯 [비우기] 후 다시 장착해 주세요'
+      evadeNoticeOk = false
+      evadeNoticeUntil = nowMs() + 3000
+      playSfxSet('toggleOff')
+      return false
+    }
+    var ok = equipSkill(emptySlotN, id)
+    evadeNotice = ok ? ('슬롯 ' + emptySlotN + '에 장착했어요 — 슬롯의 [키 지정]으로 단축키를 정하세요') : '장착하지 못했어요'
+    evadeNoticeOk = !!ok
+    evadeNoticeUntil = nowMs() + 3200
+    playSfxSet(ok ? 'click' : 'toggleOff')
+    return ok
+  }
+
   function onSlotClick(action) {
-    if (SKILL_WINDOW_EMPTY) return true   // 빈 스킬창 — 본문 클릭 전부 무시 (표시만 비운 상태)
     // sk:tile:<id> · sk:plus:<id> · sk:minus:<id> · sk:pick:<slot> · sk:pickequip:<slot>:<id> · sk:pickclear:<slot> · sk:pickclose
+    // sk:eva_locked:<id> · sk:eva_equip:<id> (2026-12-30 Lv.1 회피 선택 화면)
     // sk:equip:<slot>:<id> · sk:unequip:<slot> · sk:key:<slot> · sk:keyclear:<slot>
     // sk:revert · sk:apply · sk:confirmok · sk:confirmcancel · sk:resetopen · sk:resetcancel · sk:resetconfirm · sk:noop
     var act = String(action || '')
@@ -1936,7 +2216,33 @@
       return true
     }
     if (act.indexOf('sk:plus:') === 0) {
-      if (addPoint(skillById(act.substring(8)))) playSfxSet('click')
+      var skPlus = skillById(act.substring(8))
+      if (addPoint(skPlus)) {
+        playSfxSet('click')
+      } else {
+        // 다른 회피를 고른 상태에서 반대 카드 [+] → 잠김 안내
+        var pl0 = (skPlus && skPlus.id) ? evadeLockedBy(skPlus) : ''
+        if (pl0) {
+          evadeNotice = withObjectParticle(skillName(pl0)) + ' 배우는 중이라 ' + withTopicParticle(skillName(skPlus.id)) + ' 잠겨 있어요 — 바꾸려면 [스킬 초기화]'
+          evadeNoticeOk = false
+          evadeNoticeUntil = nowMs() + 3200
+        }
+        playSfxSet('toggleOff')
+      }
+      return true
+    }
+    if (act.indexOf('sk:eva_locked:') === 0) {
+      var idL = act.substring(14)
+      var cpL = evadeCounterpartId(idL)
+      evadeNotice = withObjectParticle(skillName(cpL)) + ' 배우는 중이라 ' + withTopicParticle(skillName(idL)) + ' 잠겨 있어요 — 바꾸려면 [스킬 초기화]'
+      evadeNoticeOk = false
+      evadeNoticeUntil = nowMs() + 3200
+      playSfxSet('toggleOff')
+      return true
+    }
+    if (act.indexOf('sk:eva_equip:') === 0) {
+      cancelCapture()
+      handleEvadeEquip(act.substring(13))
       return true
     }
     if (act.indexOf('sk:minus:') === 0) {
@@ -2210,6 +2516,8 @@
     batchBusy = false
     resetNotice = ''
     batchNotice = ''
+    evadeNotice = ''
+    evadeNoticeUntil = 0
     viewTree = ''        // 열 때는 항상 1차 스킬 트리부터
     pickerSlot = 0
     hoverSkill = null
@@ -2567,6 +2875,14 @@
         return out
       },
       hover: function () { return hoverSkill ? String(hoverSkill.id) : '' },
+      // 2026-12-30 Lv.1 회피 선택(구르기·스텝)
+      evadeLockedBy: function (id) { return evadeLockedBy(skillById(id)) },
+      evadeCounterpart: function (id) { return evadeCounterpartId(id) },
+      evadeEquip: function (id) { return handleEvadeEquip(id) },
+      evadeNotice: function () { return { text: evadeNotice, ok: evadeNoticeOk, until: evadeNoticeUntil } },
+      evadeStatText: function (id, lv) { return evadeStatText(skillById(id), lv || 1) },
+      evadeCards: function () { return evadePairIds() },
+      commonSkills: function () { var cs = commonSkillsOf(); var o = []; for (var ci = 0; ci < cs.length; ci++) o.push(String(cs[ci].id)); return o },
       invested: function () { var o = {}; for (var k in invested) o[k] = invested[k]; return o },
       pending: function () { var o = {}; for (var k in pending) o[k] = pending[k]; return o },
       lvOf: function (id) { return lvOf(id) },
@@ -2637,6 +2953,8 @@
         batchBusy = false
         resetNotice = ''
         batchNotice = ''
+        evadeNotice = ''
+        evadeNoticeUntil = 0
         invested = {}
         pending = {}
         stateReady = false

@@ -954,6 +954,8 @@
   }
   function iconKeyOf(id) {
     var key = String(id || '')
+    // 2026-12-30 Lv.1 회피(구르기·스텝) — HUD 아이콘은 기존 기동 아이콘(shadow_step)을 쓴다(raks_mobs 자바 HUD 아이콘표에 있는 키)
+    if (key === 'evade_roll' || key === 'evade_step') return 'shadow_step'
     if (ICONS[key]) return key
     var base = key
     var sfx = ['_greatsword', '_longbow', '_dual', '_tome', '_fan']

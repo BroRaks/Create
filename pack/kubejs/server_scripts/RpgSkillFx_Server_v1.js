@@ -1960,6 +1960,55 @@
   }
 
   // ── 스킬 진입점 ──────────────────────────────────────────────────
+  // ── 2026-12-30 Lv.1 회피(구르기·스텝) — 출발·도착 먼지 고리 + 경로 잔상 ─────────
+  //   구르기: 몸통 높이를 감는 굵은 나선 잔상 + 옅은 비네트 / 스텝: 낮게 스치는 가는 직선 잔상 · 짧고 홀쭉한 소리
+  function fxEvade(p, phase, info) {
+    var kind = String((info && info.kind) || 'evade_step')
+    var isRoll = kind === 'evade_roll'
+    var from = (info && info.from) ? info.from : posOf(p)
+    var to = (info && info.to) ? info.to : posOf(p)
+    if (!from || !to) return
+    var fx0 = num(from.x, 0), fy0 = num(from.y, 64), fz0 = num(from.z, 0)
+    var tx0 = num(to.x, 0), ty0 = num(to.y, 64), tz0 = num(to.z, 0)
+    var dx = tx0 - fx0, dz = tz0 - fz0
+    var dist = sqrtSafe(dx * dx + dz * dz)
+    var ux = dist > 0.001 ? dx / dist : 0, uz = dist > 0.001 ? dz / dist : 1
+    var main = isRoll ? PAL.paleGold : PAL.cyan
+    var accent = isRoll ? PAL.amber : PAL.electroWhite
+    var fallback = isRoll ? 'CRIT' : 'SWEEP_ATTACK'
+    ringDust(p, fx0, fy0 + 0.08, fz0, isRoll ? 0.7 : 0.5, isRoll ? 10 : 7, main, 1.6, fallback, 0.02, 0)
+    ringDust(p, tx0, ty0 + 0.08, tz0, isRoll ? 0.85 : 0.6, isRoll ? 12 : 8, accent, 1.5, fallback, 0.02, 0.4)
+    var steps = Math.max(2, Math.min(12, Math.floor(dist / (isRoll ? 0.45 : 0.35))))
+    var i, f, px, pz, py, ph, cx, cz
+    for (i = 1; i <= steps; i++) {
+      f = i / (steps + 1)
+      px = fx0 + dx * f
+      pz = fz0 + dz * f
+      if (isRoll) {
+        ph = f * Math.PI * 2 * 1.5
+        py = fy0 + 0.75 + sinSafe(ph) * 0.32
+        cx = px - uz * cosSafe(ph) * 0.3
+        cz = pz + ux * cosSafe(ph) * 0.3
+        dPoint(p, (i % 2 === 0) ? main : accent, cx, py, cz, 1.8, fallback)
+        if (i % 3 === 0) dPoint(p, PAL.whiteHot, px, fy0 + 0.5, pz, 1.3, 'END_ROD')
+      } else {
+        dPoint(p, (i % 2 === 0) ? main : accent, px, fy0 + 0.35, pz, 1.5, fallback)
+        if (i % 2 === 0) dPoint(p, PAL.whiteHot, px, fy0 + 0.95, pz, 1.2, 'END_ROD')
+      }
+    }
+    fxParticle(p, 'CLOUD', fx0, fy0 + 0.25, fz0, isRoll ? 6 : 3, 0.3, 0.1, 0.3, 0.03)
+    fxParticle(p, 'CLOUD', tx0, ty0 + 0.25, tz0, isRoll ? 8 : 4, 0.35, 0.12, 0.35, 0.03)
+    if (isRoll) {
+      fxParticle(p, 'SMOKE', tx0, ty0 + 0.5, tz0, 6, 0.3, 0.25, 0.3, 0.02)
+      fxFlash(p, { x: tx0, y: ty0, z: tz0 }, main, accent, 0.04, 120, 0.6, 'soft', 16)
+      fxSound(p, 'ITEM_TRIDENT_RIPTIDE_2', 0.85, 1.25)
+      fxSound(p, 'ENTITY_PLAYER_ATTACK_SWEEP', 0.65, 1.45)
+    } else {
+      fxSound(p, 'ITEM_TRIDENT_RIPTIDE_1', 0.7, 1.6)
+      fxSound(p, 'ENTITY_PLAYER_ATTACK_SWEEP', 0.55, 1.7)
+    }
+  }
+
   function emit(p, skillId, phase, info) {
     if (!p) return
     // RRPG 차원 전용 — 생활 월드(!isRrpg)에서는 아무 연출도 하지 않는다
@@ -1975,6 +2024,7 @@
     RNG = SEED
     LAST_SKILL[uuidStr(p)] = Date.now()
     beginFx(MAX_PARTICLES_PER_SKILL)
+    if (id === 'evade_roll' || id === 'evade_step') { fxEvade(p, phase, args); return }
     if (id === 'shield_rush') { fxShieldRush(p, phase, args); return }
     if (id === 'whirl_slash') {
       // 2026-12-25 — 전사 「가로 베기」 계열(검 휘두르기 · 넓게 베기 · 수호 회전베기 · 거인 횡베기 · 화염 거인 베기) 시전 순간
