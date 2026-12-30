@@ -8,6 +8,13 @@
 // 칭호 데이터 형식: "이름|색깔|잠금방식|조건문자열"  (v8과 동일, 기존 데이터 그대로 사용)
 // 잠금방식: free(기본해금) | locked(관리자 지급) | cond(조건 달성 시 자동 해금)
 // 조건문자열: none | 타입@수량 | 타입@대상@수량   (예: mine_count@50, kill_entity@zombie@30)
+//
+// 칭호 색 (2026-12-30): 유저가 직접 고르던 칭호 색을 없앴다.
+//   · 칭호 색은 관리자가 칭호 정의(profile_titles 의 두 번째 칸 color)에서 정한 고정 색 하나만 쓴다.
+//   · profile:save · profile:admin_update_player 의 titleColor 입력은 더 이상 받지 않는다.
+//   · 예전에 저장된 profile_title_color(유저 선택 색)는 읽지 않고, applyProfile 때 정의 색으로 덮어쓴다.
+//     (채팅 확장 Chat_* · 랭킹이 아직 이 키를 읽으므로 정의 색을 그대로 비춰 둔다 — 입력 경로는 없다)
+//   · 칭호 데이터 형식(7칸)은 그대로다: 이름|색|잠금|조건|아이콘|설명|히든
 (() => {
   var SHARED = global.ProfileShared
   if (!SHARED) {
@@ -101,6 +108,13 @@
 
   function isChatColor(id) { return CHAT_COLORS.some(c => c.id === id) }
   function isTitleColor(id) { return isChatColor(id) || SHARED.LEGACY_TITLE_COLORS.indexOf(id) >= 0 }
+
+  // 칭호 정의가 정한 고정 색 (칭호가 없거나 '없음'이면 '')
+  function fixedTitleColor(server, title) {
+    if (!title || title === '없음') return ''
+    var def = findTitle(server, title)
+    return def ? (def.color || 'gold') : ''
+  }
 
   function applyColor(textComp, colorId) {
     switch (colorId) {
@@ -576,8 +590,9 @@
     var nickColor = strNbt(nbt, 'profile_nick_color', 'white')
 
     if (title && title !== '없음') {
+      // 칭호 색은 관리자 정의의 고정 색만 쓴다 (profile_title_color 는 읽지 않는다)
       var found = findTitle(player.server, title)
-      var titleColor = strNbt(nbt, 'profile_title_color', found ? found.color : 'gold')
+      var titleColor = found ? found.color : 'gold'
       return applyColor(Text.of(`[${title}] `), titleColor).append(applyColor(Text.of(nick), nickColor))
     }
     return applyColor(Text.of(nick), nickColor)
@@ -585,6 +600,13 @@
 
   function applyProfile(player) {
     sanitizeEquipped(player)
+    // 예전 유저 선택 칭호 색(profile_title_color)은 버린다 — 정의의 고정 색으로 덮어써서
+    // 이 키를 아직 읽는 채팅 확장(Chat_*)·랭킹도 관리자 색을 보게 한다
+    safe('title color sync', () => {
+      var nbt = player.persistentData
+      var want = fixedTitleColor(player.server, strNbt(nbt, 'profile_title', ''))
+      if (strNbt(nbt, 'profile_title_color', '') !== want) nbt.putString('profile_title_color', want)
+    })
     var display = buildProfileName(player)
     player.setCustomName(display)
     player.setCustomNameVisible(true)
@@ -707,7 +729,7 @@
       nick: strNbt(nbt, 'profile_nick', String(p.username)),
       chatColor: strNbt(nbt, 'profile_chat_color', 'white'),
       nickColor: strNbt(nbt, 'profile_nick_color', 'white'),
-      titleColor: strNbt(nbt, 'profile_title_color', ''),
+      titleColor: '',   // 예전 유저 선택 칭호 색 자리 — 이제 쓰지 않는다 (줄 형식 호환용 빈 칸)
       unlocked: getUnlockedTitles(p),
       lastSeen: Date.now()
     }
@@ -722,7 +744,7 @@
     if (a.length < 9) return null
     return {
       uuid: a[0], username: a[1], title: a[2] || '없음', nick: a[3] || a[1],
-      chatColor: a[4] || 'white', nickColor: a[5] || 'white', titleColor: a[6] || '',
+      chatColor: a[4] || 'white', nickColor: a[5] || 'white', titleColor: '',   // a[6] 예전 유저 선택 칭호 색 — 읽지 않는다
       unlocked: a[7] ? a[7].split(',') : ['없음'], lastSeen: parseInt(a[8], 10) || 0
     }
   }
@@ -806,7 +828,6 @@
     }
     if (req.chatColor !== undefined && isChatColor(req.chatColor)) nbt.putString('profile_chat_color', req.chatColor)
     if (req.nickColor !== undefined && isChatColor(req.nickColor)) nbt.putString('profile_nick_color', req.nickColor)
-    if (req.titleColor !== undefined && (req.titleColor === '' || isTitleColor(req.titleColor))) nbt.putString('profile_title_color', req.titleColor)
     applyProfile(target)
     upsertKnown(target)
   }
@@ -824,7 +845,8 @@
     mine.forEach(s => {
       var a = s.split('|')
       if (a[1] === 'U') {
-        adminApplyOnline(player, { title: a[2], nickname: a[3], titleColor: a[4], chatColor: a[5], nickColor: a[6] })
+        // a[4] 는 예전 유저 선택 칭호 색 자리 — 무시한다 (예전 대기열 줄과 형식 호환)
+        adminApplyOnline(player, { title: a[2], nickname: a[3], chatColor: a[5], nickColor: a[6] })
       } else if (a[1] === 'G') {
         if (findTitle(server, a[2])) unlockTitle(player, a[2], true, true)
       } else if (a[1] === 'R') {
@@ -867,9 +889,6 @@
     var nickColor = req.nickColor !== undefined ? req.nickColor : strNbt(nbt, 'profile_nick_color', 'white')
     if (!isChatColor(nickColor)) nickColor = strNbt(nbt, 'profile_nick_color', 'white')
 
-    var titleColor = req.titleColor !== undefined ? req.titleColor : strNbt(nbt, 'profile_title_color', '')
-    if (titleColor !== '' && !isTitleColor(titleColor)) titleColor = strNbt(nbt, 'profile_title_color', '')
-
     var curNick = strNbt(nbt, 'profile_nick', String(player.username))
     var nick = req.nickname !== undefined ? normNick(req.nickname) : curNick
     if (nick.length === 0) nick = String(player.username)
@@ -889,7 +908,6 @@
     nbt.putString('profile_nick', nick)
     nbt.putString('profile_chat_color', chatColor)
     nbt.putString('profile_nick_color', nickColor)
-    nbt.putString('profile_title_color', titleColor)
     nbt.putLong('profile_last_save', now)
     if (nickChanged) {
       nbt.putLong('profile_nick_changed_at', now)
@@ -977,8 +995,9 @@
   }
 
   // ───────────────────────── 관리 UI 데이터 ─────────────────────────
-  function playerLine(name, title, nick, chat, nickColor, titleColor, unlocked, online) {
-    return [name, title, nick, chat, nickColor, titleColor, unlocked.join(','), online ? '1' : '0'].join('|')
+  // 관리 UI 유저 한 줄: 이름|칭호|닉|채팅색|닉색|해금목록|온라인  (칭호 색은 칭호 정의 고정이라 싣지 않는다)
+  function playerLine(name, title, nick, chat, nickColor, unlocked, online) {
+    return [name, title, nick, chat, nickColor, unlocked.join(','), online ? '1' : '0'].join('|')
   }
 
   function buildManagePayload(admin) {
@@ -989,14 +1008,14 @@
     server.players.forEach(p => {
       var s = snapshotOf(p)
       onlineIds[s.uuid] = true
-      lines.push(playerLine(s.username, s.title, s.nick, s.chatColor, s.nickColor, s.titleColor, s.unlocked, true))
+      lines.push(playerLine(s.username, s.title, s.nick, s.chatColor, s.nickColor, s.unlocked, true))
     })
     readKnown(server)
       .filter(k => !onlineIds[k.uuid])
       .sort((a, b) => b.lastSeen - a.lastSeen)
       .slice(0, CONFIG.MAX_OFFLINE_LISTED)
       .forEach(k => {
-        lines.push(playerLine(k.username, k.title, k.nick, k.chatColor, k.nickColor, k.titleColor, k.unlocked, false))
+        lines.push(playerLine(k.username, k.title, k.nick, k.chatColor, k.nickColor, k.unlocked, false))
       })
     return {
       titles: titles.map(t => `${t.name}|${t.color}|${t.mode}|${t.cond}|${t.icon || ''}|${t.desc || ''}|${t.hidden ? '1' : '0'}`),
@@ -1017,7 +1036,6 @@
       nickname: strNbt(nbt, 'profile_nick', String(player.username)),
       chatColor: strNbt(nbt, 'profile_chat_color', 'white'),
       nickColor: strNbt(nbt, 'profile_nick_color', 'white'),
-      titleColor: strNbt(nbt, 'profile_title_color', ''),
       nickCd: nickCooldownLeft(player),
       titles: titles.map(t => {
         var has = unl.has(t.name)
@@ -1089,8 +1107,7 @@
       title: String(event.data.getString('title') || '없음'),
       nickname: String(event.data.getString('nickname') || ''),
       chatColor: String(event.data.getString('chatColor') || 'white'),
-      nickColor: String(event.data.getString('nickColor') || 'white'),
-      titleColor: String(event.data.getString('titleColor') || '')
+      nickColor: String(event.data.getString('nickColor') || 'white')
     }
     var r = selfSave(player, req)
     if (r.ok) tellSaved(player, r.chatColor)
@@ -1189,12 +1206,10 @@
     var nickname = normNick(event.data.getString('nickname'))
     var chatColor = String(event.data.getString('chatColor') || 'white')
     var nickColor = String(event.data.getString('nickColor') || 'white')
-    var titleColor = String(event.data.getString('titleColor') || '')
 
     if (!findTitle(server, title)) { admin.tell(Text.red(`존재하지 않는 칭호입니다: ${title}`)); sendManage(admin, false); return }
     if (!isChatColor(chatColor)) { admin.tell(Text.red('사용할 수 없는 채팅 색입니다.')); sendManage(admin, false); return }
     if (!isChatColor(nickColor)) nickColor = 'white'
-    if (titleColor !== '' && !isTitleColor(titleColor)) titleColor = ''
 
     var target = findOnline(server, targetName)
     if (target) {
@@ -1210,7 +1225,7 @@
         var err = checkNick(server, uuidOf(target), String(target.username), nickname, true, isOp(target))
         if (err) { admin.tell(Text.red(err)); sendManage(admin, false); return }
       }
-      adminApplyOnline(target, { title: title, nickname: nickname, chatColor: chatColor, nickColor: nickColor, titleColor: titleColor })
+      adminApplyOnline(target, { title: title, nickname: nickname, chatColor: chatColor, nickColor: nickColor })
       logAction(server, `${admin.username} → ${target.username} 프로필 변경 (착용 칭호 ${title}, 닉네임 ${nickname})`)
       admin.tell(Text.green(`${target.username} 님의 프로필을 변경했습니다: `).append(buildProfileName(target)))
       if (uuidOf(target) !== uuidOf(admin)) {
@@ -1242,9 +1257,10 @@
       rec.nick = nickname
       rec.chatColor = chatColor
       rec.nickColor = nickColor
-      rec.titleColor = titleColor
+      rec.titleColor = ''
     })
-    addPending(server, k.uuid, 'U', [title, nickname, titleColor, chatColor, nickColor])
+    // 대기열 'U' 형식 유지: uuid|U|칭호|닉|(예전 titleColor 자리=빈 값)|채팅색|닉색
+    addPending(server, k.uuid, 'U', [title, nickname, '', chatColor, nickColor])
     logAction(server, `${admin.username} → ${k.username}(오프라인) 프로필 변경 예약 (칭호 ${title}, 닉네임 ${nickname})`)
     admin.tell(Text.yellow(`${k.username} 님은 오프라인이에요. 다음 접속 때 적용됩니다.`))
     sendManage(admin, false)
@@ -1508,13 +1524,8 @@
     var nbt = player.persistentData
 
     safe('purge', () => applyPurge(player))
-    safe('migrate', () => {
-      // v8까지는 칭호 색이 'gold'로 굳어버리는 문제가 있어 1회만 "칭호 기본색 사용"으로 되돌림
-      if (nbt.getInt('profile_tc_migrated') !== 1) {
-        if (strNbt(nbt, 'profile_title_color', '') === 'gold') nbt.putString('profile_title_color', '')
-        nbt.putInt('profile_tc_migrated', 1)
-      }
-    })
+    // (예전 v8 칭호 색 gold 되돌림 마이그레이션은 없앴다 — 칭호 색은 이제 항상 정의의 고정 색이고,
+    //  applyProfile 의 'title color sync' 가 예전 profile_title_color 값을 정의 색으로 덮어쓴다)
     safe('nick reclaim', () => {
       // 내 아이디를 닉네임으로 선점한 기록이 있으면 회수하고,
       // 내 닉네임이 다른 접속 기록 유저의 아이디와 같으면 아이디로 되돌린다 (사칭 방지)

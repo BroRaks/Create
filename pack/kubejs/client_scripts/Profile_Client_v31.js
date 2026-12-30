@@ -13,8 +13,11 @@
 //   · 바깥 틀 #C5B9A1 매트 다크 베이지 · 외곽선 #4A4232 · 안쪽 카드 #D0C5AF/#D6CCB7 ·
 //     포인트 #506B3E 세이지 올리브 · 글자 #2E2A22.
 //   · 왼쪽 카드 : 3D 플레이어 무대(실패하면 2D 종이 인형) + 생활 배지 · 닉네임(연필로 바로 편집) ·
-//                착용(예정) 칭호 리본 · 채팅 미리보기 말풍선 · 색깔 3줄(채팅/닉네임/칭호) ·
+//                착용(예정) 칭호 리본 · 채팅 미리보기 말풍선 · 색깔 2줄(채팅/닉네임) ·
 //                활동(소지금 · 플레이 시간 · 파티)
+//   · 칭호 색 (2026-12-30): 유저가 직접 고르는 칭호 색 줄을 없앴다. 칭호 색은 관리자가
+//     칭호관리(정의)에서 정한 고정 색만 쓰고, 미리보기·도감·채팅 표시는 모두 그 색을 따른다.
+//     관리 화면 '유저관리'에서도 칭호 색 고르기를 뺐다 (닉네임 색 · 채팅 색만 고른다).
 //   · 오른쪽 위 : 생활 숙련 Lv/tier + 6종(채광·농사·축산·낚시·요리·사냥) 레벨/경험치 게이지
 //   · 오른쪽 아래: 칭호 도감(N/M · 검색 · 전체/보유/미보유 · 3열 카드 스크롤) + 하단 상세 + 적용·저장
 //   · 생활 6종·경험치·소지금은 life:bar_info(life:bar 요청)를, 플레이 시간은 클라이언트에 동기화된
@@ -1277,8 +1280,8 @@
   var NAME_Y = 142
   var RIB_Y = 158, RIB_H = 12
   var BUB_Y = 172, BUB_H = 16
-  var CLBL_Y = 191
-  var CROW_Y = 201, CROW_STEP = 13, CROW_H = 11
+  var CLBL_Y = 196
+  var CROW_Y = 206, CROW_STEP = 13, CROW_H = 11
   var ALBL_Y = 239
   var AROW_Y = 250, AROW_STEP = 11
   // 오른쪽
@@ -1335,7 +1338,6 @@
       nickOrig: String(d.getString('nickname') || ''),
       chatColor: String(d.getString('chatColor') || 'white'),
       nickColor: String(d.getString('nickColor') || 'white'),
-      titleColor: String(d.getString('titleColor') || ''),
       serverMode: serverMode,
       displayMode: serverMode ? String(d.getString('displayMode') || 'bracket') : 'bracket',
       nickCd: d.getInt('nickCd') || 0,
@@ -1397,9 +1399,8 @@
       return t.name === '없음' || t.unlocked
     }
 
-    // 칭호 자체 색 (유저가 칠한 색이 있으면 그 색)
+    // 칭호 색은 관리자가 칭호 정의에서 정한 고정 색만 쓴다 (유저 선택 색 없음)
     function effTitleColor(name) {
-      if (state.titleColor && name !== '없음') return state.titleColor
       var t = findTitle(name)
       return t ? t.color : 'gold'
     }
@@ -1618,7 +1619,7 @@
       var dsw = 11
       drawColorRow(g, font, innerX, CROW_Y, lblW, dsw, '채팅', state.chatColor, function (id) { state.chatColor = id }, mx, my)
       drawColorRow(g, font, innerX, CROW_Y + CROW_STEP, lblW, dsw, '닉네임', state.nickColor, function (id) { state.nickColor = id }, mx, my)
-      drawColorRow(g, font, innerX, CROW_Y + CROW_STEP * 2, lblW, dsw, '칭호', state.titleColor, function (id) { state.titleColor = id }, mx, my)
+      // 칭호 색 줄은 없다 — 칭호 색은 관리자 정의의 고정 색
       // ── 활동 ──
       drawSectionLabel(g, font, innerX, ALBL_Y, innerW, '활동')
       drawStatRow(g, font, innerX, AROW_Y, innerW, 'coin', '소지금', moneyLabel(), TH.ink)
@@ -1862,7 +1863,7 @@
       var bY = DY + Math.round((DH - bH) / 2)
       var saveHov = hit(mx, my, bX, bY, bW, bH)
       drawBtn(g, font, bX, bY, bW, bH, '적용·저장', { kind: 'gold', hovered: saveHov })
-      if (saveHov && !state.editing) hoverTip = [{ text: '칭호·색을 저장하고 창을 닫습니다', color: TH.inkSoft }]
+      if (saveHov && !state.editing) hoverTip = [{ text: '칭호를 저장하고 창을 닫습니다', color: TH.inkSoft }]
       if (!state.editing) clickAreas.push({ x: bX, y: bY, w: bW, h: bH, fn: saveAndClose })
 
       var tx = DX + 5 + md + 7
@@ -2153,8 +2154,7 @@
         title: String(sendTitle),
         nickname: String(state.nick || ''),
         chatColor: String(state.chatColor || 'white'),
-        nickColor: String(state.nickColor || 'white'),
-        titleColor: String(state.titleColor || '')
+        nickColor: String(state.nickColor || 'white')
       }
       if (state.serverMode) payload.displayMode = String(state.displayMode || 'bracket')
       try {
@@ -2355,7 +2355,6 @@
     var targetTitle = '없음'
     var targetChatColor = 'white'
     var targetNickColor = 'white'
-    var targetTitleColor = ''
     var uScroll = 0
     var uMaxScroll = 0
 
@@ -2374,8 +2373,8 @@
       return null
     }
 
-    function effColor(titleName, colorId) {
-      if (colorId) return colorId
+    // 칭호 색 — 관리자가 칭호 정의에서 정한 고정 색
+    function effColor(titleName) {
       var t = titleByName(titleName)
       return t ? t.color : 'gold'
     }
@@ -2433,7 +2432,6 @@
       targetTitle = p.title
       targetChatColor = p.chatColor
       targetNickColor = p.nickColor
-      targetTitleColor = p.titleColor
       if (targetNickBox) targetNickBox.setValue(targetNick)
     }
 
@@ -2510,9 +2508,8 @@
           nickname: p[2] || p[0] || '?',
           chatColor: p[3] || 'white',
           nickColor: p[4] || 'white',
-          titleColor: p[5] || '',
-          unlocked: p[6] ? p[6].split(',') : ['없음'],
-          online: p[7] === '1'
+          unlocked: p[5] ? p[5].split(',') : ['없음'],
+          online: p[6] === '1'
         })
       }
       players = np
@@ -2963,7 +2960,7 @@
       var tbh = 16
       var thb = py + 74
       drawBtn(g, font, cx + 118, thb, tBtnW, tbh, '[' + targetTitle + ']',
-        { kind: 'wood', active: !!curPlayer, hovered: hit(mx, my, cx + 118, thb, tBtnW, tbh), color: inkSafe(colorInt(effColor(targetTitle, targetTitleColor))) })
+        { kind: 'wood', active: !!curPlayer, hovered: hit(mx, my, cx + 118, thb, tBtnW, tbh), color: inkSafe(colorInt(effColor(targetTitle))) })
       if (curPlayer) {
         clickAreas.push({
           x: cx + 118, y: thb, w: tBtnW, h: tbh,
@@ -2975,13 +2972,14 @@
         })
       }
 
+      // 칭호 색은 칭호별 고정(관리자 정의) — 여기서 고르지 않는다. 닉네임 색 · 채팅 색만 고른다
       drawStr(g, font, '칭호 색', cx + 4, py + 95, TH.ink, false)
-      if (curPlayer && !curPlayer.online) drawStr(g, font, '※ 오프라인: 접속 시 적용', cx + 118, py + 95, TH.inkGold, false)
-      drawColorRow(g, font, cx, py + 105, 'title', mx, my)
-      drawStr(g, font, '닉네임 색', cx + 4, py + 123, TH.ink, false)
-      drawColorRow(g, font, cx, py + 133, 'nick', mx, my)
-      drawStr(g, font, '채팅 색', cx + 4, py + 151, TH.ink, false)
-      drawColorRow(g, font, cx, py + 161, 'chat', mx, my)
+      drawStr(g, font, fitText(font, '칭호관리에서 칭호별 고정', 140), cx + 52, py + 95, TH.inkFaint, false)
+      drawStr(g, font, '닉네임 색', cx + 4, py + 113, TH.ink, false)
+      if (curPlayer && !curPlayer.online) drawStr(g, font, '※ 오프라인: 접속 시 적용', cx + 118, py + 113, TH.inkGold, false)
+      drawColorRow(g, font, cx, py + 123, 'nick', mx, my)
+      drawStr(g, font, '채팅 색', cx + 4, py + 141, TH.ink, false)
+      drawColorRow(g, font, cx, py + 151, 'chat', mx, my)
 
       var saveX = px + 348 - 92
       var saveY = py + 7
@@ -2997,8 +2995,7 @@
                 title: String(targetTitle || '없음'),
                 nickname: String(targetNick || ''),
                 chatColor: String(targetChatColor || 'white'),
-                nickColor: String(targetNickColor || 'white'),
-                titleColor: String(targetTitleColor || '')
+                nickColor: String(targetNickColor || 'white')
               })
             } catch (e) {
               try { mc.player.tell(Text.red('저장 패킷 전송 오류: ' + e)) } catch (e2) { }
@@ -3019,7 +3016,6 @@
             targetTitle = '없음'
             targetChatColor = 'white'
             targetNickColor = 'white'
-            targetTitleColor = ''
           }
         })
       }
@@ -3074,11 +3070,11 @@
       drawScroll(g, cx + 267, ulY, uViewH, uScroll, uMaxScroll, 3)
     }
 
-    // 유저관리 색 행 (칭호/닉네임/채팅)
+    // 유저관리 색 행 (닉네임/채팅) — 칭호 색은 관리자 정의 고정이라 여기서 고르지 않는다
     function drawColorRow(g, font, cx, y, which, mx, my) {
       for (var i = 0; i < CHAT_COLORS.length; i++) {
         var bx = cx + 4 + i * 32
-        var cur = which === 'title' ? targetTitleColor : (which === 'nick' ? targetNickColor : targetChatColor)
+        var cur = which === 'nick' ? targetNickColor : targetChatColor
         var sel = (cur === CHAT_COLORS[i].id)
         var dsw = 13
         var cxp = bx + 6
@@ -3090,8 +3086,7 @@
           x: bx, y: y, w: 30, h: 15,
           fn: (function (id, wc) {
             return function () {
-              if (wc === 'title') targetTitleColor = id
-              else if (wc === 'nick') targetNickColor = id
+              if (wc === 'nick') targetNickColor = id
               else targetChatColor = id
             }
           })(CHAT_COLORS[i].id, which)
