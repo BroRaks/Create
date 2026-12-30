@@ -34,6 +34,13 @@
   var RAD2DEG = 180 / Math.PI
   var DEFAULT_FOV = 70
 
+  // HUD 편집(2026-12-31) — 길 안내 핑 위젯 등록 · 숨김/이동/배율
+  var HudEditApi = (typeof global !== 'undefined' && global && global.HudEdit) ? global.HudEdit : null
+  var WIDGET_ID = 'nav_ping'
+  var WIDGET_LABEL = '길 안내 핑'
+  var HE_BOX_W = 150
+  var HE_BOX_H = 46
+
   var C = {
     ink: (0xFF1A1710 | 0),
     inkSoft: (0xFF2A2620 | 0),
@@ -554,6 +561,32 @@
   // ══════════════════════════════════════════════════════════════
   // 5) HUD 렌더 (RenderGuiEvent$Post)
   // ══════════════════════════════════════════════════════════════
+  function heEditing() {
+    return !!(HudEditApi && typeof HudEditApi.isEditing === 'function' && HudEditApi.isEditing())
+  }
+  // 핑이 그려지는 화면 박스 — 실제 핑(view)이 있으면 그 자리, 없으면 기본 자리(화면 위쪽 가운데)
+  function pingBox(v, sw, sh) {
+    var w = HE_BOX_W, h = HE_BOX_H
+    if (v && v.active && isFinite(Number(v.x)) && isFinite(Number(v.y))) {
+      var cx = Number(v.x)
+      var cy = Number(v.y) - (v.mode === 'in' ? 20 : 0)
+      var bx = Math.round(cx - w / 2)
+      var by = Math.round(cy - h / 2)
+      if (bx < 2) bx = 2
+      if (bx + w > sw - 2) bx = Math.max(2, sw - 2 - w)
+      if (by < 2) by = 2
+      if (by + h > sh - 2) by = Math.max(2, sh - 2 - h)
+      return { x: bx, y: by, w: w, h: h }
+    }
+    return { x: Math.round((sw - w) / 2), y: Math.round(sh * 0.30), w: w, h: h }
+  }
+  // HUD 편집 중 실사용 길 안내가 없을 때 보여 주는 데모 핑 (실제 drawPing 을 그대로 쓴다)
+  function demoView(sw, sh) {
+    var b = pingBox(null, sw, sh)
+    var cx = b.x + b.w / 2
+    var cy = b.y + b.h / 2 + 20
+    return { active: true, arrived: false, mode: 'in', x: cx, y: cy, dist: 120, distText: '120m', name: '목표', dirX: 0, dirY: 0, edge: '', front: true, ndcX: 0, ndcY: 0, depth: 10, relYaw: 0, relElev: 0, w: sw, h: sh }
+  }
   function onHud(event) {
     lastView.active = false
     lastView.arrived = false
@@ -561,32 +594,61 @@
     if (!g) return
     if (!mc) return
     try { if (!mc.player) return } catch (eP) { return }
-    try { if (mc.screen != null) return } catch (eS) {}
+    var editing = heEditing()
+    try { if (mc.screen != null && !editing) return } catch (eS) {}
     try { if (mc.options && mc.options.hideGui) return } catch (eH) {}
     var st = (W.cli && typeof W.cli.state === 'function') ? W.cli.state() : null
-    if (!st || !st.nav || !st.nav.on) return
-    // 차원 확인 — state.dim 과 클라 실제 차원 모두 kubejs:rrpg 여야 한다
-    var sd = String(st.dim || '')
-    if (sd && !isRrpgDim(sd)) return
-    var cd = clientDimId()
-    if (cd && !isRrpgDim(cd)) return
-    var size = screenSize(g)
-    var cam = readCamera()
-    var pl = readPlayerPos()
-    if (!isFinite(pl.x) || !isFinite(pl.z)) return
-    var view = computePing({
-      navX: st.nav.x, navZ: st.nav.z, navName: st.nav.name,
-      px: pl.x, py: pl.y, pz: pl.z,
-      camX: cam.x, camY: cam.y, camZ: cam.z,
-      yaw: cam.yaw, pitch: cam.pitch, fov: cam.fov,
-      w: size.w, h: size.h, pingY: PING_Y
-    })
-    lastView = view
-    if (!view.active) return
+    var navOn = !!(st && st.nav && st.nav.on)
+    var size = null
+    var view = null
+    if (navOn) {
+      // 차원 확인 — state.dim 과 클라 실제 차원 모두 kubejs:rrpg 여야 한다
+      var sd = String(st.dim || '')
+      var dimOk = (!sd || isRrpgDim(sd))
+      if (dimOk) {
+        var cd = clientDimId()
+        if (cd && !isRrpgDim(cd)) dimOk = false
+      }
+      if (dimOk) {
+        size = screenSize(g)
+        var cam = readCamera()
+        var pl = readPlayerPos()
+        if (isFinite(pl.x) && isFinite(pl.z)) {
+          view = computePing({
+            navX: st.nav.x, navZ: st.nav.z, navName: st.nav.name,
+            px: pl.x, py: pl.y, pz: pl.z,
+            camX: cam.x, camY: cam.y, camZ: cam.z,
+            yaw: cam.yaw, pitch: cam.pitch, fov: cam.fov,
+            w: size.w, h: size.h, pingY: PING_Y
+          })
+          lastView = view
+          if (!view.active) view = null
+        }
+      }
+    }
+    if (!view) {
+      if (!editing) return
+      if (!size) size = screenSize(g)
+      view = demoView(size.w, size.h)
+    }
+    if (!size) size = screenSize(g)
+    // HUD 편집(2026-12-31) — 숨김·오프셋·배율. 기본값이면 pose 변환 없음(0px 동일)
+    var heOff = null
+    if (HudEditApi && typeof HudEditApi.getOffset === 'function') {
+      try { heOff = HudEditApi.getOffset(WIDGET_ID, size.w, size.h) } catch (eO) { heOff = null }
+      if (heOff && heOff.hidden) return
+    }
     var font = null
     try { font = mc.font } catch (eF) { font = null }
     if (!font) return
-    drawPing(g, font, view, Date.now())
+    var box = pingBox(view, size.w, size.h)
+    var hePose = false
+    if (heOff && heOff.active && HudEditApi && typeof HudEditApi.beginPose === 'function') {
+      hePose = !!HudEditApi.beginPose(g, WIDGET_ID, box.x, box.y, box.w, box.h)
+    }
+    try { drawPing(g, font, view, Date.now()) } finally {
+      if (hePose && HudEditApi && typeof HudEditApi.endPose === 'function') { try { HudEditApi.endPose(g) } catch (eEp) {} }
+    }
   }
 
   // 이벤트 등록 — 모든 바닐라 HUD 뒤(Post). 실패해도 게임에는 영향 없게 감싼다.
@@ -613,11 +675,26 @@
       clampEdge: clampEdge,
       fmtDist: fmtDist,
       last: function () { return lastView },
+      box: function (sw, sh) { return pingBox(lastView && lastView.active ? lastView : null, sw, sh) },
+      demoView: demoView,
       drawAt: function (g, font, view, now) { drawPing(g, font, view, now) }
     }
   } else {
     console.error(TAG + 'W.cli 가 없습니다 — RRPG_Map_Client_v1.js 를 먼저 불러와야 합니다.')
   }
+
+  // HUD 편집 등록(2026-12-31) — 길 안내 핑 (화면 위 3D 목표 핀+거리 배지 · 숨김/이동/배율)
+  try {
+    if (HudEditApi && typeof HudEditApi.register === 'function') {
+      HudEditApi.register(WIDGET_ID, {
+        label: WIDGET_LABEL,
+        bounds: function (sw, sh) {
+          if (lastView && lastView.active) return pingBox(lastView, sw, sh)
+          return pingBox(null, sw, sh)
+        }
+      })
+    }
+  } catch (eHeReg) {}
 
   console.info(TAG + '클라 v1 준비 완료 (3D 위치 핑 · 시야 안 핀+배지 · 시야 밖 가장자리 화살표 · 실시간 거리 · RenderGuiEvent$Post)')
 })()

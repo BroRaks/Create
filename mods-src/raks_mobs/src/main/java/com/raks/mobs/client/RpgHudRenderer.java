@@ -33,7 +33,7 @@ public final class RpgHudRenderer {
     private static volatile double potHp, potMp, healRem, healCd = 12000, manaRem, manaCd = 12000;
     private static volatile double dodgeAvail, dodgeActive, dodgeProgress = 1, dodgeRemainMs, dodgeFlashA;
     // HUD 편집 모드(2026-12-30) — KubeJS HudEdit_Client_v1.js 가 틱마다 밀어 넣는다
-    private static volatile double layoutDx, layoutDy, layoutScale = 1, layoutEditing;
+    private static volatile double layoutDx, layoutDy, layoutScale = 1, layoutEditing, layoutHidden;
     // 피격/마나 섬광은 자바에서 직접 감지
     private static double lastHp = -1, lastMana = -1;
     private static long hitFlashUntil = 0, manaFlashUntil = 0;
@@ -77,6 +77,10 @@ public final class RpgHudRenderer {
         layoutDy = dy;
         layoutScale = (scale > 0.01 && scale < 10) ? scale : 1;
         layoutEditing = editing;
+    }
+    // HUD 편집 표시/숨김(2026-12-31) — 1 이면 인게임에서 이 HUD 를 아예 그리지 않는다(0 ops).
+    public static void pushHidden(double hidden) {
+        layoutHidden = hidden != 0 ? 1 : 0;
     }
 
     // ── 상수 (JS 원본과 동일) ────────────────────────────────────
@@ -561,6 +565,7 @@ public final class RpgHudRenderer {
 
     @SubscribeEvent(priority = EventPriority.LOW)
     public static void onHud(RenderGuiEvent.Post event) {
+        if (layoutHidden != 0) return;
         Minecraft mc = Minecraft.getInstance();
         boolean editing = layoutEditing != 0;
         if (mc.player == null || mc.level == null || (mc.screen != null && !editing)) return;

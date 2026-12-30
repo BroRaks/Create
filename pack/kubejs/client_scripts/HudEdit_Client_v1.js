@@ -21,6 +21,7 @@
 //      · register(id, meta) — { label, bounds(w,h)->{x,y,w,h}, minScale?, maxScale?, snapX?, snapY? }
 //      · getOffset(id[, w, h]) — { dx, dy, scale, hidden, active, x, y, w, h } (화면 경계 클램프 포함)
 //      · getBounds(id[, w, h]) — 현재 적용된 화면 좌표 박스
+//      · isVisible(id) / getHidden(id) — 표시/숨김 상태 (편집 중에는 작업 중인 live 값, 평소엔 저장 값)
 //      · beginPose(g, id, x, y, w, h) / endPose(g) — 오프셋·배율이 있을 때만 pose 를 밀고 되돌린다
 //      · getLayout() / reload()
 //
@@ -28,9 +29,10 @@
 //   · 드래그              — 위젯 이동 (화면 중앙 X/Y 6px 이내면 스냅 + 가이드선, Shift 누르면 자유 이동)
 //   · 마우스 휠 / + −     — 위젯 크기 0.05 씩 (0.6 ~ 1.6)
 //   · 방향키              — 1px 미세 이동 (Shift+방향키 5px)
+//   · 눈 아이콘 버튼       — 그 위젯 표시 ↔ 숨김 (숨긴 위젯은 편집 화면에서 반투명 점선 + [숨김] 배지로 남는다)
 //   · 우클릭              — 그 위젯만 기본 위치·크기로 초기화
-//   · 가운데 클릭 / H     — 그 위젯 숨김 ↔ 표시
-//   · [초기화]            — 등록된 모든 위젯 기본값으로 초기화
+//   · 가운데 클릭 / H     — 그 위젯 숨김 ↔ 표시 (눈 아이콘과 같은 동작)
+//   · [초기화]            — 등록된 모든 위젯을 기본 위치·크기·표시로 초기화
 //   · [완료] / Enter      — 저장하고 닫기 · ESC — 저장하지 않고 닫기
 //
 //   Rhino 규칙: var 만 · 화살표 함수/템플릿 금지 · 8자리 색은 |0 · drawString 시그니처 명시 ·
@@ -99,6 +101,25 @@
   var COL_DIVIDER = (0x663A4860 | 0)
   var COL_WHITE_LINE = (0xFFFFFFFF | 0)
   var COL_DARK_INK = (0xFF141924 | 0)
+  // 눈 아이콘 토글 버튼 · [숨김] 배지 (2026-12-31)
+  var COL_EYE_BG = (0xE8121824 | 0)
+  var COL_EYE_BG_HOVER = (0xE82B3850 | 0)
+  var COL_EYE_BORDER = (0xCC3C4A62 | 0)
+  var COL_EYE_BORDER_HOVER = (0xFFFFFFFF | 0)
+  var COL_EYE_OFF_BG = (0xE82C161D | 0)
+  var COL_EYE_OFF_BG_HOVER = (0xE844222B | 0)
+  var COL_EYE_OFF_BORDER = (0xCCC85C66 | 0)
+  var COL_EYE_SCLERA = (0xFFF2F5FA | 0)
+  var COL_EYE_IRIS = (0xFF5FA8FF | 0)
+  var COL_EYE_PUPIL = (0xFF141924 | 0)
+  var COL_EYE_GLINT = (0xFFFFFFFF | 0)
+  var COL_EYE_OFF_GLYPH = (0xFF9AA4B5 | 0)
+  var COL_EYE_SLASH = (0xFFFF7E70 | 0)
+  var COL_BADGE_HIDDEN_BG = (0xE62A151B | 0)
+  var COL_BADGE_HIDDEN_BORDER = (0xCCE06A6A | 0)
+  var COL_BADGE_HIDDEN_TEXT = (0xFFFFC6BC | 0)
+  var EYE_SIZE = 16
+  var EYE_GAP = 3
 
   // ── 상태 ───────────────────────────────────────────────────────
   var registry = []
@@ -109,6 +130,7 @@
   var currentScreen = null
   var selId = ''
   var hoverId = ''
+  var hoverEyeId = ''
   var drag = null
   var snapX = false
   var snapY = false
@@ -274,6 +296,18 @@
     var eff = computeEffective(sid, map[sid] || null, ww, hh)
     return { x: eff.x, y: eff.y, w: eff.w, h: eff.h, dx: eff.dx, dy: eff.dy, scale: eff.scale, hidden: eff.hidden, active: eff.active }
   }
+
+  // ── 표시/숨김 공통 API (2026-12-31) ────────────────────────────
+  //   편집 중에는 작업 중인 live, 평소에는 저장된 배치 기준 — 화면에 그리는 상태와 항상 같다.
+  //   등록되지 않은 id 는 기본이 '표시'(hidden=false).
+  function getHidden(id) {
+    var sid = String(id === undefined || id === null ? '' : id)
+    if (!sid) return false
+    var map = editing ? live : saved
+    var e = map[sid]
+    return !!(e && e.hidden)
+  }
+  function isVisible(id) { return !getHidden(id) }
 
   // ── HUD 렌더러용 pose 변환 ──────────────────────────────────────
   //   오프셋·배율이 기본값이면 아무것도 하지 않고 false 를 돌려준다(0px 오차 보장).
@@ -517,7 +551,6 @@
   function chipLayout(ent, eff, font, sw, sh) {
     var x = Math.round(eff.x), y = Math.round(eff.y)
     var bw = Math.max(1, Math.round(eff.w)), bh = Math.max(1, Math.round(eff.h))
-    var hid = !!eff.hidden
     var label = ent.label
     var labelW = Math.ceil(textW(font, label)) + 10
     var nameY = y - 16
@@ -529,7 +562,6 @@
     if (nameX < 2) nameX = 2
     var info = ''
     var dxi = Math.round(eff.dx), dyi = Math.round(eff.dy)
-    if (hid) info += '숨김 · '
     if (dxi === 0 && dyi === 0) info += '기본'
     else info += 'X' + fmtSigned(dxi) + ' Y' + fmtSigned(dyi)
     info += ' · ' + Math.round(eff.scale * 100) + '%'
@@ -577,6 +609,61 @@
     return ''
   }
 
+  // ── 눈(표시/숨김) 버튼 · [숨김] 배지 자리 (그리기와 클릭 판정이 같은 식을 쓴다) ──
+  function eyeLayout(ent, eff, font, sw, sh) {
+    var cl = chipLayout(ent, eff, font, sw, sh)
+    var size = EYE_SIZE
+    var x = cl.name.x + cl.name.w + EYE_GAP
+    var y = cl.name.y - 1
+    var onRight = true
+    if (x + size > sw - 2) {
+      x = cl.name.x - EYE_GAP - size
+      onRight = false
+    }
+    if (x < 2) x = 2
+    if (x + size > sw - 2) x = Math.max(2, sw - 2 - size)
+    if (y < 2) y = 2
+    if (y + size > sh - 2) y = Math.max(2, sh - 2 - size)
+    return { x: Math.round(x), y: Math.round(y), w: size, h: size, side: onRight ? 'right' : 'left' }
+  }
+  function hiddenBadgeLayout(ent, eff, font, sw, sh) {
+    var er = eyeLayout(ent, eff, font, sw, sh)
+    var label = '[숨김]'
+    var bw = Math.ceil(textW(font, label)) + 8
+    var bh = 14
+    var x = er.x + er.w + EYE_GAP
+    var y = er.y + 1
+    if (er.side !== 'right' || x + bw > sw - 2) x = er.x - EYE_GAP - bw
+    if (x < 2) x = 2
+    if (x + bw > sw - 2) x = Math.max(2, sw - 2 - bw)
+    if (y < 2) y = 2
+    if (y + bh > sh - 2) y = Math.max(2, sh - 2 - bh)
+    return { x: Math.round(x), y: Math.round(y), w: bw, h: bh }
+  }
+  // 눈 버튼(또는 숨김 배지) 위에 포인터가 있으면 그 위젯 id (위에 그려진 것 우선)
+  //   눈 버튼을 배지보다 먼저 판정한다 — 기본 배치에서 위젯들이 겹쳐 이웃 [숨김] 배지가
+  //   다른 위젯의 눈 버튼을 덮어도, 눈 버튼을 누르면 반드시 그 눈 버튼의 위젯이 토글된다.
+  function eyeAt(mx, my, w, h) {
+    var font = null
+    try { font = mc.font } catch (eF) { font = null }
+    if (!font) return ''
+    var i, ent, eff, er, br
+    for (i = registry.length - 1; i >= 0; i--) {
+      ent = registry[i]
+      eff = computeEffective(ent.id, liveEntryOf(ent.id), w, h)
+      er = eyeLayout(ent, eff, font, w, h)
+      if (hitRect(mx, my, er.x, er.y, er.w, er.h)) return ent.id
+    }
+    for (i = registry.length - 1; i >= 0; i--) {
+      ent = registry[i]
+      eff = computeEffective(ent.id, liveEntryOf(ent.id), w, h)
+      if (!eff.hidden) continue
+      br = hiddenBadgeLayout(ent, eff, font, w, h)
+      if (hitRect(mx, my, br.x, br.y, br.w, br.h)) return ent.id
+    }
+    return ''
+  }
+
   function drawChip(g, font, text, x, y, bg, border, txtCol, maxRight) {
     var tw = textW(font, text)
     var cw = Math.ceil(tw) + 10
@@ -591,16 +678,87 @@
     return cw
   }
 
-  function drawWidgetBox(g, font, ent, eff, selected, hovered, sw, sh) {
+  // 점선 테두리 — 숨긴 위젯 박스 (반투명 점선 + [숨김] 배지)
+  function dashedH(g, x1, x2, y, col, dash, gap) {
+    var step = dash + gap
+    var i, len
+    for (i = x1; i < x2; i += step) {
+      len = dash
+      if (i + len > x2) len = x2 - i
+      fillG(g, i, y, len, 1, col)
+    }
+  }
+  function dashedV(g, x, y1, y2, col, dash, gap) {
+    var step = dash + gap
+    var i, len
+    for (i = y1; i < y2; i += step) {
+      len = dash
+      if (i + len > y2) len = y2 - i
+      fillG(g, x, i, 1, len, col)
+    }
+  }
+  function drawDashedBox(g, x, y, w, h, col) {
+    var dash = 5, gap = 3
+    if (w <= 0 || h <= 0) return
+    dashedH(g, x, x + w, y, col, dash, gap)
+    dashedH(g, x, x + w, y + h - 1, col, dash, gap)
+    dashedV(g, x, y, y + h, col, dash, gap)
+    dashedV(g, x + w - 1, y, y + h, col, dash, gap)
+  }
+  // 눈 아이콘 버튼 — 표시: 열린 눈(푸른 홍채) · 숨김: 회색 눈 + 빨간 사선
+  function drawEyeButton(g, r, hidden, hovered) {
+    var bx = r.x, by = r.y, s = r.w
+    var bg = hidden ? (hovered ? COL_EYE_OFF_BG_HOVER : COL_EYE_OFF_BG) : (hovered ? COL_EYE_BG_HOVER : COL_EYE_BG)
+    var bd = hidden ? (hovered ? COL_EYE_BORDER_HOVER : COL_EYE_OFF_BORDER) : (hovered ? COL_EYE_BORDER_HOVER : COL_EYE_BORDER)
+    roundFill(g, bx, by, s, s, 5, bg)
+    roundBorder(g, bx, by, s, s, 5, bd)
+    // 눈 모양(12×6) — 버튼 안 가운데
+    var x0 = bx + 2, y0 = by + 5
+    var sc = hidden ? COL_EYE_OFF_GLYPH : COL_EYE_SCLERA
+    fillG(g, x0 + 3, y0 + 0, 6, 1, sc)
+    fillG(g, x0 + 1, y0 + 1, 10, 1, sc)
+    fillG(g, x0 + 0, y0 + 2, 12, 2, sc)
+    fillG(g, x0 + 1, y0 + 4, 10, 1, sc)
+    fillG(g, x0 + 3, y0 + 5, 6, 1, sc)
+    if (!hidden) {
+      fillG(g, x0 + 4, y0 + 1, 4, 4, COL_EYE_IRIS)
+      fillG(g, x0 + 5, y0 + 2, 2, 2, COL_EYE_PUPIL)
+      fillG(g, x0 + 4, y0 + 1, 1, 1, COL_EYE_GLINT)
+    } else {
+      var i
+      for (i = 0; i < 10; i++) fillG(g, bx + 3 + i, by + 3 + i, 2, 2, COL_EYE_SLASH)
+    }
+  }
+  function drawHiddenBadge(g, font, r) {
+    roundFill(g, r.x, r.y, r.w, r.h, 5, COL_BADGE_HIDDEN_BG)
+    roundBorder(g, r.x, r.y, r.w, r.h, 5, COL_BADGE_HIDDEN_BORDER)
+    drawStr(g, font, '[숨김]', r.x + 4, r.y + 3, COL_BADGE_HIDDEN_TEXT, true)
+  }
+  // 이름 칩 · 좌표·배율 칩 · 눈 버튼 · [숨김] 배지 (박스 위에 얹는 것들 — 겹침 재그리기에서도 같은 함수)
+  function drawWidgetOverlay(g, font, ent, eff, selected, sw, sh, eyeHover) {
+    var hid = !!eff.hidden
+    var cl = chipLayout(ent, eff, font, sw, sh)
+    drawChip(g, font, cl.label, cl.name.x, cl.name.y, COL_CHIP_BG, selected ? COL_ACCENT : COL_CHIP_BORDER, hid ? COL_TEXT_DIM : COL_CHIP_TEXT, sw - 2)
+    drawChip(g, font, cl.info, cl.info.x, cl.info.y, COL_INFO_BG, COL_CHIP_BORDER, hid ? COL_INFO_HIDDEN : COL_INFO_TEXT, sw - 2)
+    drawEyeButton(g, eyeLayout(ent, eff, font, sw, sh), hid, !!eyeHover)
+    if (hid) drawHiddenBadge(g, font, hiddenBadgeLayout(ent, eff, font, sw, sh))
+  }
+
+  function drawWidgetBox(g, font, ent, eff, selected, hovered, sw, sh, eyeHover) {
     var x = Math.round(eff.x), y = Math.round(eff.y)
     var bw = Math.max(1, Math.round(eff.w)), bh = Math.max(1, Math.round(eff.h))
     var hid = !!eff.hidden
-    var fillCol = hid ? COL_BOX_FILL_HIDDEN : (selected ? COL_BOX_FILL_SEL : COL_BOX_FILL)
-    var borderCol = hid ? COL_BOX_HIDDEN : (selected ? COL_ACCENT : (hovered ? COL_BOX_BORDER_HOVER : COL_BOX_BORDER))
-    var bwid = selected ? 2 : 1
-    roundFill(g, x, y, bw, bh, 6, fillCol)
-    roundBorder(g, x, y, bw, bh, 6, borderCol)
-    if (bwid >= 2 && bw > 3 && bh > 3) roundBorder(g, x + 1, y + 1, bw - 2, bh - 2, 5, borderCol)
+    if (hid) {
+      // 숨긴 위젯 — 반투명 회색 면 + 점선 테두리 (편집 화면에서만 보인다 · 언제든 눈 아이콘으로 다시 켬)
+      roundFill(g, x, y, bw, bh, 6, COL_BOX_FILL_HIDDEN)
+      drawDashedBox(g, x, y, bw, bh, selected ? COL_ACCENT : (hovered ? COL_BOX_BORDER_HOVER : COL_BOX_HIDDEN))
+    } else {
+      var fillCol = selected ? COL_BOX_FILL_SEL : COL_BOX_FILL
+      var borderCol = selected ? COL_ACCENT : (hovered ? COL_BOX_BORDER_HOVER : COL_BOX_BORDER)
+      roundFill(g, x, y, bw, bh, 6, fillCol)
+      roundBorder(g, x, y, bw, bh, 6, borderCol)
+      if (selected && bw > 3 && bh > 3) roundBorder(g, x + 1, y + 1, bw - 2, bh - 2, 5, borderCol)
+    }
     if (selected) {
       var hs = 4
       fillG(g, x - 2, y - 2, hs, hs, COL_ACCENT)
@@ -608,10 +766,7 @@
       fillG(g, x - 2, y + bh - hs + 2, hs, hs, COL_ACCENT)
       fillG(g, x + bw - hs + 2, y + bh - hs + 2, hs, hs, COL_ACCENT)
     }
-    // 이름 칩 · 좌표·배율 칩 (자리 계산은 chipLayout 과 같은 식)
-    var cl = chipLayout(ent, eff, font, sw, sh)
-    drawChip(g, font, cl.label, cl.name.x, cl.name.y, COL_CHIP_BG, selected ? COL_ACCENT : COL_CHIP_BORDER, hid ? COL_TEXT_DIM : COL_CHIP_TEXT, sw - 2)
-    drawChip(g, font, cl.info, cl.info.x, cl.info.y, COL_INFO_BG, COL_CHIP_BORDER, hid ? COL_INFO_HIDDEN : COL_INFO_TEXT, sw - 2)
+    drawWidgetOverlay(g, font, ent, eff, selected, sw, sh, eyeHover)
   }
 
   function drawTopBar(g, font, w, mx, my, clicks) {
@@ -640,7 +795,7 @@
   }
 
   function drawHint(g, font, w, h, now) {
-    var text = '드래그 이동 · 휠/+− 크기 · Shift 자유 · 우클릭 초기화 · ESC 취소'
+    var text = '드래그 이동 · 휠/+− 크기 · 눈 아이콘 표시/숨김 · 우클릭 초기화 · ESC 취소'
     var isNotice = false
     if (notice && now < noticeUntil) { text = notice; isNotice = true }
     var tw = textW(font, text)
@@ -672,7 +827,7 @@
     selId = ''
     snapX = false
     snapY = false
-    setNotice('전체 위젯을 기본 위치·크기로 초기화했습니다')
+    setNotice('전체 위젯을 기본 위치·크기·표시로 초기화했습니다')
   }
   function resetOneWidget(id) {
     if (!id) return
@@ -743,6 +898,7 @@
     drag = null
     selId = ''
     hoverId = ''
+    hoverEyeId = ''
     snapX = false
     snapY = false
     live = copyMap(saved)
@@ -785,13 +941,14 @@
         var clicks = []
         var pushClick = function (x, y, ww, hh, action) { clicks.push({ x: x, y: y, w: ww, h: hh, action: action }) }
         try {
+          hoverEyeId = eyeAt(mx, my, w, h)
           hoverId = widgetAt(mx, my, w, h)
           var i, ent, eff
           for (i = 0; i < registry.length; i++) {
             ent = registry[i]
             if (ent.id === selId) continue
             eff = computeEffective(ent.id, liveEntryOf(ent.id), w, h)
-            drawWidgetBox(g, font, ent, eff, false, hoverId === ent.id, w, h)
+            drawWidgetBox(g, font, ent, eff, false, hoverId === ent.id, w, h, hoverEyeId === ent.id)
           }
           if (drag && snapX) fillG(g, Math.round(w / 2), 0, 1, h, COL_GUIDE)
           if (drag && snapY) fillG(g, 0, Math.round(h / 2), w, 1, COL_GUIDE)
@@ -808,13 +965,11 @@
             eff2 = computeEffective(ent2.id, liveEntryOf(ent2.id), w, h)
             if (!rectsOverlap(eff2.x, eff2.y, eff2.w, eff2.h, L.x, L.y, L.w, L.h) &&
                 !rectsOverlap(eff2.x, eff2.y, eff2.w, eff2.h, 0, hintBandY, w, 15)) continue
-            cl2 = chipLayout(ent2, eff2, font, w, h)
-            drawChip(g, font, cl2.label, cl2.name.x, cl2.name.y, COL_CHIP_BG, COL_CHIP_BORDER, eff2.hidden ? COL_TEXT_DIM : COL_CHIP_TEXT, w - 2)
-            drawChip(g, font, cl2.info, cl2.info.x, cl2.info.y, COL_INFO_BG, COL_CHIP_BORDER, eff2.hidden ? COL_INFO_HIDDEN : COL_INFO_TEXT, w - 2)
+            drawWidgetOverlay(g, font, ent2, eff2, false, w, h, hoverEyeId === ent2.id)
           }
           if (selId && byId[selId]) {
             eff2 = computeEffective(selId, liveEntryOf(selId), w, h)
-            drawWidgetBox(g, font, byId[selId], eff2, true, true, w, h)
+            drawWidgetBox(g, font, byId[selId], eff2, true, true, w, h, hoverEyeId === selId)
           }
         } catch (eD) { logOnce('render', eD) }
         this.clicks = clicks
@@ -826,6 +981,13 @@
         if (button === 0) {
           if (hitRect(mx, my, L.doneX, L.doneY, L.doneW, L.doneH)) { commitAndClose(); return true }
           if (hitRect(mx, my, L.resetX, L.resetY, L.resetW, L.resetH)) { resetAllWidgets(); return true }
+        }
+        // 눈 아이콘 버튼 · [숨김] 배지 — 어느 마우스 버튼이든 표시↔숨김 토글 (드래그 시작 안 함)
+        var eyeId = eyeAt(mx, my, w, h)
+        if (eyeId) {
+          selId = eyeId
+          toggleHidden(eyeId)
+          return true
         }
         // 위젯 박스가 상단 바 배경과 겹치면 위젯이 우선한다(버튼 [초기화]·[완료]는 위에서 이미 처리)
         var id = widgetAt(mx, my, w, h)
@@ -907,6 +1069,7 @@
           drag = null
           selId = ''
           hoverId = ''
+          hoverEyeId = ''
           snapX = false
           snapY = false
           live = copyMap(saved)
@@ -926,6 +1089,7 @@
     live = copyMap(saved)
     selId = ''
     hoverId = ''
+    hoverEyeId = ''
     drag = null
     snapX = false
     snapY = false
@@ -976,6 +1140,8 @@
   } catch (ePend) { logOnce('pendingReg', ePend) }
   HE.getOffset = getOffset
   HE.getBounds = getBounds
+  HE.isVisible = isVisible
+  HE.getHidden = getHidden
   HE.beginPose = beginPose
   HE.endPose = endPose
   HE.getLayout = function () { return copyMap(saved) }
@@ -996,14 +1162,38 @@
         snapX: !!snapX,
         snapY: !!snapY,
         notice: notice,
+        hoverEyeId: hoverEyeId,
         registry: ids,
         live: copyMap(live),
         saved: copyMap(saved)
       }
     },
     screen: function () { return currentScreen },
-    bar: function () { var sz = currentSize(); return barLayout(sz.w) }
+    bar: function () { var sz = currentSize(); return barLayout(sz.w) },
+    // QA·다른 스크립트용 — 눈 버튼 · [숨김] 배지의 현재 화면 사각형
+    eyeRect: function (id) {
+      var sid = String(id === undefined || id === null ? '' : id)
+      if (!byId[sid]) return null
+      var font = null
+      try { font = mc.font } catch (eF) { font = null }
+      if (!font) return null
+      var sz = currentSize()
+      var eff = computeEffective(sid, liveEntryOf(sid), sz.w, sz.h)
+      var er = eyeLayout(byId[sid], eff, font, sz.w, sz.h)
+      return { x: er.x, y: er.y, w: er.w, h: er.h }
+    },
+    badgeRect: function (id) {
+      var sid = String(id === undefined || id === null ? '' : id)
+      if (!byId[sid]) return null
+      var font = null
+      try { font = mc.font } catch (eF) { font = null }
+      if (!font) return null
+      var sz = currentSize()
+      var eff = computeEffective(sid, liveEntryOf(sid), sz.w, sz.h)
+      var br = hiddenBadgeLayout(byId[sid], eff, font, sz.w, sz.h)
+      return { x: br.x, y: br.y, w: br.w, h: br.h }
+    }
   }
 
-  console.info(TAG + '클라 v1 준비 완료 — HUD 편집 모드 (F12 · 드래그/휠/+−/스냅/초기화 · ' + CFG_FILE + ')')
+  console.info(TAG + '클라 v1 준비 완료 — HUD 편집 모드 (F12 · 드래그/휠/+−/스냅/초기화 · 눈 아이콘 표시/숨김 · ' + CFG_FILE + ')')
 })()

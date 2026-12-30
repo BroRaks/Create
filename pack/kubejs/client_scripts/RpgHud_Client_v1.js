@@ -1954,6 +1954,8 @@
         var heLay = (HudEditApi && typeof HudEditApi.getOffset === 'function') ? HudEditApi.getOffset('rpg_hud') : null
         var heEd = !!(HudEditApi && typeof HudEditApi.isEditing === 'function' && HudEditApi.isEditing())
         JavaHud.pushLayout(heLay ? (Number(heLay.dx) || 0) : 0, heLay ? (Number(heLay.dy) || 0) : 0, heLay ? (Number(heLay.scale) || 1) : 1, heEd ? 1 : 0)
+        // HUD 편집 숨김(2026-12-31) — 자바 렌더러가 0 ops 로 안 그리게 한다 (구 jar 는 pushHidden 없음 → 숨김 미지원)
+        if (typeof JavaHud.pushHidden === 'function') JavaHud.pushHidden((heLay && heLay.hidden) ? 1 : 0)
       }
       var snap = hudSnap
       if (!snap) return
