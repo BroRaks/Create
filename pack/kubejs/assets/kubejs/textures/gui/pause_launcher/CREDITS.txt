@@ -1,0 +1,40 @@
+pause_launcher/ — ESC-A 「모노 다크 글래스 런처」 텍스처 (2026-12-30)
+
+아이콘 (ic_*.png)
+  Phosphor Icons — https://github.com/phosphor-icons/core
+  MIT License · Copyright (c) Phosphor Icons
+  fill 스타일 SVG(currentColor)를 색으로 바꿔 192x192 PNG 로 래스터화했습니다.
+  사용한 SVG: user-circle-fill, storefront-fill, calendar-check-fill, envelope-fill, trophy-fill,
+  arrows-left-right-fill, users-three-fill, map-trifold-fill, shield-check-fill, plant-fill,
+  chart-bar-fill, sparkle-fill, book-open-fill, fish-fill, shopping-cart-simple-fill, coins-fill,
+  microphone-fill, text-aa-fill, squares-four-fill, file-text-fill, play-fill, gear-fill,
+  sliders-horizontal-fill, chat-circle-dots-fill, sign-out-fill, magnifying-glass-fill,
+  arrows-out-fill, x-fill, push-pin-fill, dots-six-vertical-fill, caret-left-fill, caret-right-fill,
+  check-fill, arrows-clockwise-fill, check-circle-fill, arrow-u-up-left-fill, pencil-simple-fill,
+  hand-grabbing-fill
+
+유리판 · 버튼 (그 외 PNG)
+  esc_a_apply_work/gen/gen_textures.py 로 직접 생성한 순수 창작 텍스처 (8-bit RGBA · straight alpha).
+  텍스트는 이미지에 굽지 않고 게임 글꼴로 그립니다.
+
+The MIT License (MIT)
+
+Copyright (c) Phosphor Icons
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
