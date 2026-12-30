@@ -15,6 +15,7 @@
 //   · 예전에 저장된 profile_title_color(유저 선택 색)는 읽지 않고, applyProfile 때 정의 색으로 덮어쓴다.
 //     (채팅 확장 Chat_* · 랭킹이 아직 이 키를 읽으므로 정의 색을 그대로 비춰 둔다 — 입력 경로는 없다)
 //   · 칭호 데이터 형식(7칸)은 그대로다: 이름|색|잠금|조건|아이콘|설명|히든
+//   · 채팅 반짝 칭호(2026-12-30 CH-B): 선택적 8번째 칸 grade(common/rare/legendary/mythic/event · 없으면 common)
 (() => {
   var SHARED = global.ProfileShared
   if (!SHARED) {
@@ -215,7 +216,7 @@
     if (cache.titles) return cache.titles
     var pData = server.persistentData
     if (!pData.contains('profile_titles')) {
-      pData.put('profile_titles', DEFAULT_TITLES.map(t => `${t.name}|${t.color}|${t.mode}|${t.cond}|${t.icon || ''}|${t.desc || ''}|${t.hidden ? '1' : '0'}`))
+      pData.put('profile_titles', DEFAULT_TITLES.map(t => `${t.name}|${t.color}|${t.mode}|${t.cond}|${t.icon || ''}|${t.desc || ''}|${t.hidden ? '1' : '0'}|${t.grade || 'common'}`))
     }
     var raw = readList(pData, 'profile_titles')
     var result = []
@@ -228,7 +229,9 @@
         cond: normalizeCond(parts[3] || 'none'),
         icon: parts[4] || '',
         desc: parts[5] || '',
-        hidden: parts[6] === '1'
+        hidden: parts[6] === '1',
+        // 8번째 칸 grade (채팅 반짝 칭호 등급) — 기존 7칸 데이터는 common 폴백
+        grade: String(parts[7] || 'common').toLowerCase() === 'legend' ? 'legendary' : String(parts[7] || 'common').toLowerCase()
       })
     })
     cache.titles = result
@@ -236,7 +239,7 @@
   }
 
   function saveTitles(server, titles) {
-    server.persistentData.put('profile_titles', titles.map(t => `${t.name}|${t.color}|${t.mode}|${t.cond}|${t.icon || ''}|${t.desc || ''}|${t.hidden ? '1' : '0'}`))
+    server.persistentData.put('profile_titles', titles.map(t => `${t.name}|${t.color}|${t.mode}|${t.cond}|${t.icon || ''}|${t.desc || ''}|${t.hidden ? '1' : '0'}|${t.grade || 'common'}`))
     invalidateAll()
   }
 
@@ -991,7 +994,14 @@
     }
     var desc = String(data.getString('desc') || '').split('|').join('').replace(/[\r\n]/g, ' ').trim().substring(0, 40)
     var hidden = String(data.getString('hidden') || '0') === '1'
-    return { def: { name: name, color: color, mode: mode, cond: cond, icon: icon, desc: desc, hidden: hidden } }
+    // 8번째 칸 grade (선택) — 없으면 undefined 로 두고, 수정 시 기존 등급을 유지한다
+    var gradeRaw = ''
+    try { gradeRaw = String(data.getString('grade') || '').toLowerCase() } catch (eG) { gradeRaw = '' }
+    if (gradeRaw === 'legend') gradeRaw = 'legendary'
+    if (gradeRaw && ['common', 'rare', 'legendary', 'mythic', 'event'].indexOf(gradeRaw) < 0) gradeRaw = ''
+    var def = { name: name, color: color, mode: mode, cond: cond, icon: icon, desc: desc, hidden: hidden }
+    if (gradeRaw) def.grade = gradeRaw
+    return { def: def }
   }
 
   // ───────────────────────── 관리 UI 데이터 ─────────────────────────
@@ -1018,7 +1028,7 @@
         lines.push(playerLine(k.username, k.title, k.nick, k.chatColor, k.nickColor, k.unlocked, false))
       })
     return {
-      titles: titles.map(t => `${t.name}|${t.color}|${t.mode}|${t.cond}|${t.icon || ''}|${t.desc || ''}|${t.hidden ? '1' : '0'}`),
+      titles: titles.map(t => `${t.name}|${t.color}|${t.mode}|${t.cond}|${t.icon || ''}|${t.desc || ''}|${t.hidden ? '1' : '0'}|${t.grade || 'common'}`),
       players: lines
     }
   }
@@ -1133,6 +1143,7 @@
       sendManage(admin, false)
       return
     }
+    if (!v.def.grade) v.def.grade = 'common'
     titles.push(v.def)
     saveTitles(server, titles)
     recheckOnline(server, v.def.mode === 'cond')
@@ -1156,6 +1167,7 @@
     if (v.err) { admin.tell(Text.red(v.err)); sendManage(admin, false); return }
 
     var wasCond = titles[idx].mode === 'cond'
+    if (!v.def.grade) v.def.grade = titles[idx].grade || 'common'
     titles[idx] = v.def
     saveTitles(server, titles)
     recheckOnline(server, wasCond || v.def.mode === 'cond')

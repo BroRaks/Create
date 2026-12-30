@@ -1,4 +1,82 @@
-# 💬 채팅 — 이름 우클릭 메뉴 · 채팅 탭 (Chat v1)
+# 💬 채팅 — CH-B 「미니멀 보더리스 플랫」(2026-12-30)
+
+> 아래 "v1 · 차콜 슬레이트" 기록은 2026-12-18 이전 히스토리입니다. **현재 화면은 이 CH-B 절이 기준**입니다.
+
+## CH-B 구성 (2026-12-30 · main only · 릴리즈 없음)
+
+형락님이 고른 시안 **CH-B (미니멀 보더리스 플랫)** — 테두리·카드 없이 좌하단 소프트 스크림, 투명도 기본 35%
+(슬라이더 0~100% 실시간), 얇은 하단 액센트 탭(시안 블루 `#8FE2FF`), 한 줄 플랫 메시지, 밑줄 입력줄,
+입력줄 오른쪽 **웃는 얼굴(스마일) 아이콘 전용 버튼**(`콘` 글씨 없음).
+
+### 파일
+| 파일 | 역할 |
+|---|---|
+| `startup_scripts/Chat_Shared_v1.js` | **신규** — `global.ChatShared`: 등급표 5종(common·rare·legendary·mythic·event) · 콘 팩 `PACKS` · 콘 토큰 · 기본 설정값 · 아이콘 셀 번호 · 패킷 이름. 게임 **재시작** 필요 |
+| `client_scripts/Chat_Client_v1.js` | **재작성** — 자체 줄 모델 렌더러(바닐라 ChatComponent 미사용) · CH-B 열림 · 슬라이더/핸들 · 우클릭 메뉴(기존 유지) · 콘 팝업 · 닫힘 오버레이 · `HudEdit.register('chat_overlay')` |
+| `server_scripts/Chat_Server_v1.js` | **확장** — `chat:title_defs→chat:title_grades`, `chat:con_sync→chat:con_owned_res`, `chat:con`(보유 검증 후 토큰 발행), `chat:con_buy`(RaksWallet 차감) · `chat:who_res` 에 `grade` 추가 · 칭호 색은 관리자 정의 고정 색만 |
+| `server_scripts/Profile_Server_v18.js` | `profile_titles` **선택적 8번째 칸 `grade`**(없으면 common 폴백) · `profile:add_title/edit_title` 선택 grade · 수정 시 grade 없으면 기존 등급 유지 |
+| `assets/.../gui/chat_chb/{scrim,panel,icons}.png` | 좌하단 소프트 스크림 256×256 · 콘 팝업 9-slice 48×48 · 아이콘 아틀라스 48×48×19칸 (Phosphor MIT, `CREDITS.txt`) |
+| `assets/.../gui/chat_con/<pack>/*.png` | 콘 48×48 또는 48×48×N 세로 스프라이트시트. 샘플 팩 `달빛 냥냥콘` 15종 (Noto Color Emoji OFL, `CREDITS.txt`) |
+| `assets/.../gui/chat_v1/*` · `chat_slate/*` | 우클릭 메뉴·프로필 카드 전용(기존 그대로) |
+
+모든 새 PNG 는 8-bit RGBA · 크기 1:1 · 완전 검정(RGB 0,0,0 · A=255) 0픽셀 (`chat_chb_work/verify_png.py`).
+
+### 자체 렌더러
+- 받은 `Component` 는 전부 `setCanceled(true)` 후 `arch`(최신 0번, 최대 100)에 구조화해 쌓는다. 바닐라 `ChatComponent` 는 비워 둔다(`clearMessages`).
+  `{ kind, prefix, speaker:{name,nick,title}, target, parts:[{t:'txt'}|{t:'con'}], sys }` — 이름 노드(`Style.insertion` = ASCII 아이디)의 자식에서 `[칭호] 닉네임` 을 파싱, 실패하면 글자 폴백.
+- 스크림 배경은 `RenderGuiEvent$Post`(Z=500 · 깊이 검사 끔 · `flip` 없음). 내용(헤더·탭·메시지·입력줄·팝업)은 `ScreenEvent$Render$Post`.
+- 탭 5종(`전체·일반·파티·귓속말·시스템`) · 파티/귓속말 탭 전송 라우팅(`chat:party_msg`/`chat:whisper_msg`) · 메뉴 기본 탭(`MenuCore.cli.chatSetTab`) 유지.
+- 우클릭 이름 히트박스는 렌더할 때 계산한 이름 칸 사각형(`openHits`) — 바닐라 `getClickedComponentStyleAt` 의존 제거.
+- 휠 스크롤(최신=0), 스크롤바(스크롤 중에만 시안 블루), `↓ 최신` 안내.
+
+### 반짝이는 칭호
+- 등급 팔레트(가로 방향 그라데이션 stops) + **1.8초 주기** 흰빛 하이라이트 밴드가 글자 위를 왼→오른쪽으로 스윕(`pos = -0.3 + phase*1.6`, σ=0.16, 흰빛 85%).
+- 글자 폭·위치(`t`)는 첫 레이아웃 때 한 번 계산해 `speaker._cells` 에 캐시, 프레임마다는 색 보간만.
+- **유저가 고르던 칭호 색(`profile_title_color`)은 읽지 않는다** — 관리자 칭호 정의(`profile_titles`)의 고정 색(두 번째 칸)과 등급(8번째 칸)만 사용. `chat:title_grades` 로 `{칭호:"등급|색"}` 동기화(접속·채팅창 열 때 5초 스로틀).
+- common 등급은 관리자 고정 색 → 72% 어둡게 그라데이션, 그 외 등급은 등급 팔레트. 등급 아이콘은 `chat_chb/icons.png` 5종.
+
+### 투명도 · 크기 · 설정
+- 상단 슬림 슬라이더(0~100% · 기본 35%): 스크림 blit 알파 = `opacityOpen/100` (글자·얼굴은 불투명 유지).
+- 우상단 `frame-corners` 핸들 드래그 = 패널 폭·높이(최소 260×140 · 화면-여백 상한), 더블클릭 = 기본 420×230.
+- 저장: 게임 폴더 루트 **`raks_chat_prefs.json`** (`commons-io FileUtils` · `{ver,opacityOpen,panelW,panelH,tab,pack}`), 슬라이더/핸들 드래그 끝·채팅창 닫을 때 저장, 첫 렌더에 복원.
+
+### 콘(이모티콘)
+- 토큰: `\uE100<pack>:<idx>\uE101` (사설 영역 — 서버 `stripCodes` 가 지우지 않음). `ChatShared.parseConTokens()` 로 본문을 글자/콘 조각으로 분리, 48px 인라인.
+- 팩 추가: `Chat_Shared_v1.js` `PACKS` 1줄 + `chat_con/<id>/` 에 48×48(정적) 또는 48×48×N(세로 시트 · `frames`/`fps` · `v = frame*48`).
+- 웃는 얼굴 버튼 → `panel.png` 9-slice 팝업: `< 팩 이름 · 태그 · 1 / N >`, 5×3 그리드 44px 타일(선택 링 · 보유 ✓ · 미보유 잠금), 가격·보유 수 + `[전송]`/`[구매]`.
+- `[구매]` → `chat:con_buy {pack}` → 서버 `global['RaksWallet'].deduct(server, uuid, price)` 성공 시에만 `player.persistentData.con_owned` 추가 후 `chat:con_owned_res`.
+- `[전송]` → `chat:con {pack, idx}` → 서버가 보유 검증(0.35초 스로틀) 후 `[칭호] 닉 : <토큰>` 줄을 전체 발행. 클라 팝업 표시는 표시용 — 권한은 서버 persistentData 만 신뢰.
+
+### 닫힘(오버레이)
+- `RenderGuiEvent$Post` 에서 채팅 화면이 닫혀 있고 `hideGui` 가 아닐 때 그린다. **배경 0** · 얼굴 18px | `[등급 아이콘][칭호] 닉` 1줄 / 본문 2줄째(콘 48px, 이름 칸 24px 들여쓰기) · 시스템은 종 + 연회색 `#BEC6D4`.
+- 최근 최대 6줄 · 6초 유지 후 0.6초 페이드아웃(셰이더 색 알파로 줄 전체를 페이드 — blit 틴트 알파도 같이 곱함).
+- `HudEdit.register('chat_overlay', {label:'채팅 닫힘 오버레이', bounds})` — 기본 좌하단(x=8 · 아래 40 여백 · 폭 300), HUD 편집(F12)에서 이동·배율, `hidden` 존중. 편집 중에는 최신 줄이 없으면 데모 미리보기.
+
+### 검정 뭉개짐 방지
+- 모든 blit 은 `rawBlit()` 하나를 거친다: `blendBegin`(`enableBlend` · `defaultBlendFunc` · `setShaderColor(1,1,1,1)` · 이전 색 기억) → (틴트가 있으면 `setShaderColor`) → `g.blit` (11인자) → `finally blendEnd`(이전 셰이더 색 복원 + `enableBlend` · `defaultBlendFunc`).
+- `renderBackground` 중복 호출·불투명 단색 화면 덮기 없음.
+
+### 패킷
+| 방향 | 채널 | 데이터 |
+|---|---|---|
+| C→S | `chat:title_defs` | `{}` |
+| S→C | `chat:title_grades` | `{ map: "{\"칭호\":\"등급\|고정색\"}" }` |
+| C→S | `chat:con_sync` | `{}` |
+| S→C | `chat:con_owned_res` | `{ owned: "dalbit_nyang,…" }` |
+| C→S | `chat:con` | `{ pack, idx }` |
+| C→S | `chat:con_buy` | `{ pack }` |
+| S→C | `chat:who_res` | 기존 + `grade` (titleColor 는 관리자 고정 색) |
+
+기존 `chat:who` · `chat:invite` · `chat:party_msg` · `chat:whisper_msg` · `chat:whisper_peer` 그대로.
+
+### QA
+- `python3 audit_qa/run_all.py` (9/9 ALL PASS · `KJ_PACK` 대상)
+- `python3 test_chat_chb/run.py` — QuickJS 시뮬레이션: main 172 · restore 14 · server 41 검사 + PNG 18개 검사
+- `python3 test_chat_chb/build_preview.py` → `/workspace/downloads/chat_chb_applied_preview.png` (실제 draw op 재합성)
+
+---
+
+# (기록) 채팅 — 이름 우클릭 메뉴 · 채팅 탭 (Chat v1 · 차콜 슬레이트 이전)
 
 NeoForge 1.21.1 / KubeJS 2101.7.2 기준. 채팅창에 두 가지를 더합니다.
 ① 사람 이름을 **우클릭**하면 그 사람 메뉴(정보 보기 · 파티 초대 · 귓속말 · 우편 보내기 · 거래 신청)가 마우스 옆에 뜹니다.

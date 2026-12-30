@@ -16,6 +16,12 @@
 //   C→S  chat:party_msg{ msg }             파티에게만 보내는 채팅
 //   C→S  chat:whisper_msg{ msg }           마지막 귓속말 상대에게 보내는 채팅 (귓속말 탭 입력)
 //   S→C  chat:whisper_peer{ name, nick }   마지막 귓속말 상대 알림 (귓속말 탭 안내 표시용)
+//   C→S  chat:title_defs { }               관리자 칭호 정의(고정 색·등급) 요청
+//   S→C  chat:title_grades{ map }          { 칭호: "등급|고정색" } JSON 문자열
+//   C→S  chat:con_sync   { }               보유 콘 팩 요청
+//   S→C  chat:con_owned_res{ owned }       보유 콘 팩 id 목록 ("a,b")
+//   C→S  chat:con        { pack, idx }     보유한 콘 보내기 (서버가 보유 검증 후 기록·발행)
+//   C→S  chat:con_buy    { pack }          콘 팩 전체 구매 (RaksWallet 차감)
 //
 // 규칙
 //   · 파티 = FTB Teams 의 파티(PartyTeam). 초대는 파티장·임원(TeamRank.OFFICER 이상)만.
@@ -34,6 +40,7 @@
   var CHAT_COLORS = (PS && PS.CHAT_COLORS) ? PS.CHAT_COLORS : []
   var MARK_PARTY = 'chat:party'
   var MARK_WHISPER = 'chat:whisper'
+  var CS = global.ChatShared          // 등급표 · 콘 팩 · 토큰 (startup Chat_Shared_v1.js)
 
   // ───────────────────────── 공용 ─────────────────────────
   function safe(label, fn) {
@@ -300,8 +307,77 @@
     return out
   }
 
+  // ───────────────────────── 관리자 칭호 정의 (고정 색 · 등급) ─────────────────────────
+  //   profile_titles 한 항목 = 이름|색|잠금|조건|아이콘|설명|히든[|등급]
+  //   8번째 칸 grade (common/rare/legendary/mythic/event · 없으면 common) — 유저가 고르던 칭호 색은 쓰지 않는다.
+  function readTitleDefs(server) {
+    var out = {}
+    try {
+      var pData = server.persistentData
+      if (!pData.contains('profile_titles')) return out
+      var raw = pData.getList('profile_titles', 8)
+      for (var i = 0; i < raw.size(); i++) {
+        var parts = String(raw.getString(i)).split('|')
+        var name = String(parts[0] || '')
+        if (!name) continue
+        out[name] = {
+          color: String(parts[1] || 'gold'),
+          grade: CS ? CS.normGrade(parts[7] || 'common') : 'common'
+        }
+      }
+    } catch (e) {}
+    return out
+  }
+  function titleDefOf(server, title) {
+    var nm = String(title || '')
+    if (!nm || nm === '없음') return null
+    var defs = readTitleDefs(server)
+    return defs[nm] || null
+  }
+  // { 칭호: "등급|고정색" } — 클라가 반짝이는 칭호 색·등급을 맞추는 데 쓴다
+  function titleGradesJson(server) {
+    var defs = readTitleDefs(server)
+    var out = {}
+    for (var k in defs) {
+      if (Object.prototype.hasOwnProperty.call(defs, k)) out[k] = String(defs[k].grade) + '|' + String(defs[k].color)
+    }
+    return JSON.stringify(out)
+  }
+
+  // ───────────────────────── 콘(이모티콘) 보유·구매 ─────────────────────────
+  function conOwnedList(p) {
+    var out = []
+    try {
+      var raw = p.persistentData.getList('con_owned', 8)
+      for (var i = 0; i < raw.size(); i++) out.push(String(raw.getString(i)))
+    } catch (e) {}
+    return out
+  }
+  function conOwnedCsv(p) { return conOwnedList(p).join(',') }
+  function conHas(p, pack) {
+    var pk = CS ? CS.packById(pack) : null
+    if (!pk) return false
+    if (pk.free) return true
+    return conOwnedList(p).indexOf(pk.id) >= 0
+  }
+  function conGrant(p, packId) {
+    var list = conOwnedList(p)
+    if (list.indexOf(packId) < 0) list.push(packId)
+    try { p.persistentData.put('con_owned', list) } catch (e) {}
+  }
+  function sendConOwned(p) {
+    try { p.sendData('chat:con_owned_res', { owned: conOwnedCsv(p) }) } catch (e) {}
+  }
+  function sendTitleGrades(p) {
+    try { p.sendData('chat:title_grades', { map: titleGradesJson(p.server) }) } catch (e) {}
+  }
+
   function whoPayload(viewer, target, sameTeam) {
     var nbt = target.persistentData
+    var titleName = stripCodes(strNbt(nbt, 'profile_title', '없음'))
+    var tdef = titleDefOf(target.server, titleName)
+    var titleColor = tdef ? String(tdef.color) : ''
+    var titleGrade = tdef ? String(tdef.grade) : 'common'
     var life = lifeOf(target)
     var mine = sameTeam
     var theirs = teamOf(target)
@@ -322,8 +398,10 @@
       self: self ? 1 : 0,
       name: usernameOf(target),
       nick: displayNick(target),
-      title: stripCodes(strNbt(nbt, 'profile_title', '없음')),
-      titleColor: strNbt(nbt, 'profile_title_color', ''),
+      title: titleName,
+      // 칭호 색은 관리자 칭호 정의의 고정 색만 쓴다 (유저가 고르는 profile_title_color 는 무시)
+      titleColor: titleColor,
+      grade: titleGrade,
       nickColor: strNbt(nbt, 'profile_nick_color', 'white'),
       life: life ? life.total : 0,
       tier: life ? life.tier : '',
@@ -596,6 +674,107 @@
   } catch (eCmd) {
     console.error(TAG + 'CommandEvent 등록 실패: ' + eCmd)
   }
+
+  // ───────────────────────── 칭호 정의 · 콘 동기화 패킷 ─────────────────────────
+  var lastSync = {}
+
+  NetworkEvents.dataReceived('chat:title_defs', event => safe('title_defs', () => {
+    var p = event.player
+    if (!p) return
+    var now = Date.now()
+    var key = String(uuidOf(p))
+    if (lastSync[key + ':t'] && now - lastSync[key + ':t'] < 1000) return
+    lastSync[key + ':t'] = now
+    pruneMap(lastSync, now, 60000)
+    sendTitleGrades(p)
+  }))
+
+  NetworkEvents.dataReceived('chat:con_sync', event => safe('con_sync', () => {
+    var p = event.player
+    if (!p) return
+    var now = Date.now()
+    var key = String(uuidOf(p))
+    if (lastSync[key + ':c'] && now - lastSync[key + ':c'] < 800) return
+    lastSync[key + ':c'] = now
+    pruneMap(lastSync, now, 60000)
+    sendConOwned(p)
+  }))
+
+  // 접속하면 관리자 칭호 정의(고정 색·등급)와 보유 콘을 한 번 밀어 준다
+  PlayerEvents.loggedIn(event => safe('login_push', () => {
+    var p = event.player
+    if (!p) return
+    sendTitleGrades(p)
+    sendConOwned(p)
+  }))
+
+  // ───────────────────────── 콘 보내기 (chat:con) ─────────────────────────
+  //   서버가 보유 여부를 확인한 뒤에만 본문 토큰(uE100 pack:idx uE101)이 박힌 채팅 줄을 발행한다.
+  //   클라 팝업 표시는 표시용 — 권한은 여기 persistentData(con_owned)만 믿는다.
+  var lastConMsg = {}
+
+  NetworkEvents.dataReceived('chat:con', event => safe('con', () => {
+    var p = event.player
+    if (!p) return
+    if (!CS) { p.tell(Text.red('[채팅] 콘 정의(Chat_Shared_v1.js)가 없어 콘을 보낼 수 없습니다.')); return }
+    var packId = stripCodes(String(nbtStr(event.data, 'pack', '')).trim()).substring(0, 32)
+    var idx = Math.floor(Number(nbtStr(event.data, 'idx', '-1')))
+    var pk = CS.packById(packId)
+    var ic = pk ? CS.packIcon(packId, idx) : null
+    if (!pk || !ic) return
+    var now = Date.now()
+    var key = String(uuidOf(p))
+    if (lastConMsg[key] && now - lastConMsg[key] < 350) return
+    lastConMsg[key] = now
+    pruneMap(lastConMsg, now, 60000)
+    if (!conHas(p, packId)) {
+      p.tell(Text.gray('[채팅] 아직 보유하지 않은 콘입니다. 콘 팝업에서 먼저 구매해 주세요.'))
+      return
+    }
+    var token = CS.conToken(pk.id, idx)
+    var line = chatLine(p, '', '', token, 'chat:player')
+    try { p.server.tell(line) } catch (e) {
+      console.error(TAG + '콘 발행 실패: ' + e)
+      p.tell(Text.red('[채팅] 콘을 보내지 못했습니다.'))
+    }
+  }))
+
+  // ───────────────────────── 콘 팩 구매 (chat:con_buy) ─────────────────────────
+  //   팩 전체 구매 — global.RaksWallet.deduct(server, uuid, price) 단일 차감. 성공 시에만 con_owned 에 추가.
+  var lastConBuy = {}
+
+  NetworkEvents.dataReceived('chat:con_buy', event => safe('con_buy', () => {
+    var p = event.player
+    if (!p) return
+    if (!CS) { p.tell(Text.red('[채팅] 콘 정의(Chat_Shared_v1.js)가 없어 구매할 수 없습니다.')); return }
+    var packId = stripCodes(String(nbtStr(event.data, 'pack', '')).trim()).substring(0, 32)
+    var pk = CS.packById(packId)
+    if (!pk) return
+    var now = Date.now()
+    var key = String(uuidOf(p))
+    if (lastConBuy[key] && now - lastConBuy[key] < 900) return
+    lastConBuy[key] = now
+    pruneMap(lastConBuy, now, 60000)
+    if (conHas(p, pk.id)) { sendConOwned(p); p.tell(Text.gray('[채팅] 이미 보유한 콘 팩입니다: ' + pk.name)); return }
+    var price = Math.floor(Number(pk.price) || 0)
+    var W = null
+    try { W = global['RaksWallet'] } catch (eW) { W = null }
+    if (!W || typeof W.deduct !== 'function') { p.tell(Text.red('[채팅] 지갑을 사용할 수 없어 구매하지 못했습니다.')); return }
+    var res = null
+    try { res = W.deduct(p.server, String(uuidOf(p)), price) } catch (eD) { res = null; console.error(TAG + '콘 구매 차감 실패: ' + eD) }
+    if (res && res.ok) {
+      conGrant(p, pk.id)
+      sendConOwned(p)
+      p.tell(Text.gold('[채팅] 콘 팩을 구매했습니다: ' + pk.name + ' (' + W.won(price) + ' 차감 · 잔액 ' + W.won(res.balance) + ')'))
+    } else {
+      var bal = res ? Number(res.balance) || 0 : W.getBalance(p.server, String(uuidOf(p)))
+      if (res && res.reason === 'insufficient') {
+        p.tell(Text.red('[채팅] 돈이 부족합니다. 필요 ' + W.won(price) + ' · 보유 ' + W.won(bal)))
+      } else {
+        p.tell(Text.red('[채팅] 구매하지 못했습니다. 잠시 후 다시 시도해 주세요.'))
+      }
+    }
+  }))
 
   // ───────────────────────── /파티 ─────────────────────────
   //  탭을 안 쓰는 사람도 파티에게 말할 수 있게 명령어도 둔다

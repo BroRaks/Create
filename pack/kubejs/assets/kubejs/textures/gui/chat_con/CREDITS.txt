@@ -1,0 +1,9 @@
+chat_con/ — 채팅 이모티콘(콘) 팩 텍스처 (2026-12-30)
+
+dalbit_nyang/01.png ~ 15.png  (48x48 · 8-bit RGBA · 세로 스프라이트시트도 같은 규격 48x48xN)
+  샘플 팩 「달빛 냥냥콘」 — Noto Color Emoji 글리프를 파스텔 타일 위에 올려 만든 예시 스티커입니다.
+  Noto Color Emoji — Copyright 2013 Google LLC — SIL Open Font License 1.1
+  https://fonts.google.com/noto/specimen/Noto+Color+Emoji
+
+  새 팩 추가: kubejs/startup_scripts/Chat_Shared_v1.js 의 PACKS 에 항목을 넣고
+  이 폴더 아래 chat_con/<pack_id>/ 파일을 48x48(정적) 또는 48x48xN 세로 시트(애니)로 둡니다.
