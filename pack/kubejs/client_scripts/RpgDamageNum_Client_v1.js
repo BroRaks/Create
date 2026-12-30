@@ -1,21 +1,24 @@
 // kubejs/client_scripts/RpgDamageNum_Client_v1.js
-// 💥 RRPG 플로팅 데미지 숫자 — 클라이언트 렌더 (v3 가독성 개선 · 2026-12-31)
+// 💥 RRPG 플로팅 데미지 숫자 — 클라이언트 렌더 (v4 4색 규칙 + 백어택·마나 · 2026-12-31)
 //   필요: server_scripts/RpgDamageNum_Server_v1.js (raks:dmg_num)
-//         assets/kubejs/textures/gui/dmg_maple_normal.png · crit.png · skill.png · heal.png · hurt.png
+//         assets/kubejs/textures/gui/dmg_maple_normal.png · back.png · crit.png · skill.png · heal.png · hurt.png · mana.png
 //         assets/kubejs/textures/gui/dmg_maple_burst.png · dmg_maple_burst_skill.png
 //   참고: RRPG_NavPing_Client_v1.js 의 검증된 3D→2D 카메라 투영(camBasis · readCamera · FOV)을 같은 식으로 쓴다.
 //
 // ── 무엇을 하나 ──────────────────────────────────────────────────
-//   · 서버가 보낸 { x, y, z, d, k:'n'|'c'|'s'|'g'|'p', s:스킬id, e:대상id, cr:치명타(0/1) } 를 받아
+//   · 서버가 보낸 { x, y, z, d, k:'n'|'b'|'c'|'s'|'g'|'p'|'m', s:스킬id, e:대상id, cr:치명타(0/1), ba:백어택(0/1) } 를 받아
 //     RRPG 차원(kubejs:rrpg · kubejs:rrpg_boss)에서만, 화면(Screen)·F1 숨김 상태가 아닐 때 그린다.
-//   · 2026-12-31 형락님 [16번 데미지 숫자 가독성 개선] — 유형별 색/크기/모션을 확실히 갈라 눈에 바로 들어오게:
-//       · 일반 공격 (n) : 흰/크림 아틀라스 (dmg_maple_normal) · 1.00배(34px) · 0.85초
-//       · 치명타    (c) : 선명한 골드/오렌지 (dmg_maple_crit) · 1.40배(47.6px) · 끝에 '!' 강조 ·
-//                         골드 스타버스트(dmg_maple_burst) · 톡 튀는 팝인(0.5→1.35→1.0) · 1.0초
-//       · 스킬/마법 (s) : 하늘/보라 (dmg_maple_skill) · 1.06배(36px) · 0.9초
-//                         스킬 치명타(s + cr:1)는 하늘/보라 1.30배 + '!' + 하늘 버스트(dmg_maple_burst_skill)
-//       · 회복      (g) : 에메랄드 초록 '+' (dmg_maple_heal) · 0.94배(32px) · 0.9초
+//   · 2026-12-31 형락님 [4색 규칙] "흰색 일반 · 노랑 백어택 · 보라 치명 · 초록 회복" (+ 파랑 마나회복 · 빨강 본인 피격):
+//       · 일반 공격 (n) : 흰색 (dmg_maple_normal) · 1.00배(34px) · 0.85초
+//       · 백어택    (b) : 선명한 노랑/골드 (dmg_maple_back) · 1.12배(38px) · 끝에 '!' 강조 · 0.95초
+//       · 치명타    (c) : 선명한 보라/바이올렛 (dmg_maple_crit) · 1.40배(47.6px) · '!' ·
+//                         보라 스타버스트(dmg_maple_burst) · 톡 튀는 팝인(0.5→1.35→1.0) · 1.0초
+//                         스킬 치명타(c + s:스킬id)는 보라 1.30배(44px) + '!' + 밝은 보라 버스트(dmg_maple_burst_skill)
+//       · 스킬/마법 (s, 비치명타·비백어택) : 은은한 하늘/아이스 (dmg_maple_skill) · 1.06배(36px) · 0.9초
+//       · 체력 회복 (g) : 에메랄드 초록 '+' (dmg_maple_heal) · 0.94배(32px) · 0.9초
+//       · 마나 회복 (m) : 선명한 파랑/블루 '+' (dmg_maple_mana) · 0.94배(32px) · 0.9초
 //       · 본인 피격 (p) : 부드러운 빨강 '-' (dmg_maple_hurt) · 0.96배(32.6px) · 0.8초
+//     우선순위: 치명타(보라) > 백어택(노랑) > 스킬(하늘) > 일반(흰색) · 회복/마나/피격은 별도.
 //   · 읽기 쉬움 — 모든 아틀라스에 두꺼운 다크 외곽선 + 드롭섀도가 들어 있고, 그 위에 렌더 때
 //     숫자 한 겹을 더 어두운 색(0.06,0.05,0.09 · 알파 0.6)으로 (+2, +2.7px) 뒤에 깔아(그림자 패스)
 //     밝은 설원·사막·용암 위에서도 또렷하다. 글씨 색(텍스처)은 그대로 두고 알파 페이드만
@@ -52,7 +55,9 @@
   var ATLAS_SKILL = { file: 'dmg_maple_skill.png', w: 697, h: 80, rl: null, ok: -1, retryAt: 0 }
   var ATLAS_HEAL = { file: 'dmg_maple_heal.png', w: 720, h: 80, rl: null, ok: -1, retryAt: 0 }
   var ATLAS_HURT = { file: 'dmg_maple_hurt.png', w: 719, h: 80, rl: null, ok: -1, retryAt: 0 }
-  var ATLASES = [ATLAS_NORMAL, ATLAS_CRIT, ATLAS_SKILL, ATLAS_HEAL, ATLAS_HURT]
+  var ATLAS_BACK = { file: 'dmg_maple_back.png', w: 697, h: 80, rl: null, ok: -1, retryAt: 0 }
+  var ATLAS_MANA = { file: 'dmg_maple_mana.png', w: 720, h: 80, rl: null, ok: -1, retryAt: 0 }
+  var ATLASES = [ATLAS_NORMAL, ATLAS_CRIT, ATLAS_SKILL, ATLAS_HEAL, ATLAS_HURT, ATLAS_BACK, ATLAS_MANA]
   var BURST = { file: 'dmg_maple_burst.png', w: 128, h: 128, rl: null, ok: -1, retryAt: 0 }
   var BURST_SKILL = { file: 'dmg_maple_burst_skill.png', w: 128, h: 128, rl: null, ok: -1, retryAt: 0 }
   var BURSTS = [null, BURST, BURST_SKILL]
@@ -61,7 +66,9 @@
   var CRIT_SCALE = 1.40      // 치명타 1.40배 크게
   var SKILL_SCALE = 1.06     // 스킬/마법 살짝 크게
   var SKILL_CRIT_SCALE = 1.30 // 스킬 치명타
+  var BACK_SCALE = 1.12      // 백어택 — 일반보다 살짝 크게
   var HEAL_SCALE = 0.94      // 회복
+  var MANA_SCALE = 0.94      // 마나 회복
   var HURT_SCALE = 0.96      // 본인 피격
   var THIRD_PERSON_SCALE = 0.70  // 3인칭 크기 배율
   var GLYPH_DIGITS = {      // 숫자별 [u(아틀라스 x), w(칸 폭), adv(다음 칸까지 전진)] — 5종 아틀라스 공통
@@ -74,7 +81,9 @@
   var DUR = 850              // 일반 표시 시간(ms)
   var DUR_CRIT = 1000        // 치명타 표시 시간(ms)
   var DUR_SKILL = 900        // 스킬 표시 시간(ms)
+  var DUR_BACK = 950         // 백어택 표시 시간(ms)
   var DUR_HEAL = 900         // 회복 표시 시간(ms)
+  var DUR_MANA = 900         // 마나 회복 표시 시간(ms)
   var DUR_HURT = 800         // 본인 피격 표시 시간(ms)
   var POP_N_DUR = 130        // 일반 팝인 시간(ms)
   var POP_C_DUR = 200        // 치명타 팝인 시간(ms)
@@ -88,22 +97,30 @@
   var WAVE_AMP_N = 7         // 일반 자릿수 물결 높이(px)
   var WAVE_AMP_C = 10        // 치명타 자릿수 물결 높이(px)
   var WAVE_AMP_S = 8         // 스킬
+  var WAVE_AMP_B = 9         // 백어택
   var WAVE_AMP_G = 6         // 회복
+  var WAVE_AMP_M = 6         // 마나 회복
   var WAVE_AMP_H = 6         // 본인 피격
   var STEP_N = 2             // 일반 짝/홀 자릿수 계단 높이(px)
   var STEP_C = 3             // 치명타 짝/홀 자릿수 계단 높이(px)
   var STEP_S = 2
+  var STEP_B = 3
   var STEP_G = 2
+  var STEP_M = 2
   var STEP_H = 2
   var ARC_N = 28             // 일반 포물선 최고 높이(px)
   var ARC_C = 36             // 치명타 포물선 최고 높이(px)
   var ARC_S = 30             // 스킬
+  var ARC_B = 34             // 백어택
   var ARC_G = 26             // 회복
+  var ARC_M = 26             // 마나 회복
   var ARC_H = 22             // 본인 피격
   var DRIFT_N = 14           // 가로 흐름 최대(px)
   var DRIFT_C = 18
   var DRIFT_S = 16
+  var DRIFT_B = 18
   var DRIFT_G = 10
+  var DRIFT_M = 10
   var DRIFT_H = 10
   var FADE_START = 0.62      // 이 비율부터 페이드아웃 시작
   var BURST_DUR = 190        // 치명타 스타버스트 번쩍임(ms)
@@ -119,7 +136,7 @@
   var STACK_OFF = [
     [0, 0], [-46, -6], [46, -6], [-80, -14], [80, -14], [0, -30], [-32, -24], [32, -24], [0, -48]
   ]
-  var PRIO_NORMAL = 1, PRIO_OTHER = 2, PRIO_SKILL = 3, PRIO_CRIT = 4
+  var PRIO_NORMAL = 1, PRIO_OTHER = 2, PRIO_SKILL = 3, PRIO_BACK = 3, PRIO_CRIT = 4
 
   var mc = null
   try { mc = Java.loadClass('net.minecraft.client.Minecraft').getInstance() } catch (e0) { mc = null }
@@ -170,7 +187,7 @@
     return s
   }
   function parseKind(k) {
-    if (k === 'c' || k === 's' || k === 'g' || k === 'p') return k
+    if (k === 'c' || k === 's' || k === 'g' || k === 'p' || k === 'b' || k === 'm') return k
     return 'n'
   }
   function glyphFor(ch) {
@@ -208,6 +225,9 @@
       var skillId = dataStr(d, 's')
       var entId = Math.floor(dataNum(d, 'e', -1))
       var crFlag = dataNum(d, 'cr', 0) >= 0.5
+      var baFlag = dataNum(d, 'ba', 0) >= 0.5
+      // 구형/변형 패킷 호환: ba:1 이면 백어택으로 올린다 (치명타가 이미 있으면 치명타 우선)
+      if (baFlag && (kind === 'n' || kind === 's')) kind = 'b'
       var now = Date.now()
       // 겹침 오프셋 — 같은 대상에 0.32초 안에 또 들어오면 다음 순번
       var skey = entId >= 0 ? ('e' + entId) : (Math.round(x * 2) + '|' + Math.round(z * 2))
@@ -221,22 +241,39 @@
       var waveAmp = WAVE_AMP_N, step = STEP_N, drift = DRIFT_N, burstId = 0, prio = PRIO_NORMAL
       var critLike = false
       if (kind === 'g') {
-        // 회복 — 에메랄드 초록 '+'
+        // 체력 회복 — 에메랄드 초록 '+'
         text = '+' + digits; atkid = 3; baseScale = HEAL_SCALE; dur = DUR_HEAL; arc = ARC_G
         waveAmp = WAVE_AMP_G; step = STEP_G; drift = DRIFT_G; burstId = 0; prio = PRIO_OTHER
+      } else if (kind === 'm') {
+        // 마나 회복 — 선명한 파랑/블루 '+'
+        text = '+' + digits; atkid = 6; baseScale = MANA_SCALE; dur = DUR_MANA; arc = ARC_M
+        waveAmp = WAVE_AMP_M; step = STEP_M; drift = DRIFT_M; burstId = 0; prio = PRIO_OTHER
       } else if (kind === 'p') {
         // 본인 피격 — 부드러운 빨강 '-'
         text = '-' + digits; atkid = 4; baseScale = HURT_SCALE; dur = DUR_HURT; arc = ARC_H
         waveAmp = WAVE_AMP_H; step = STEP_H; drift = DRIFT_H; burstId = 0; prio = PRIO_OTHER
       } else if (kind === 'c') {
-        // 치명타 — 골드/오렌지 1.40배 + '!' + 골드 스타버스트
-        text = digits + '!'; atkid = 1; baseScale = CRIT_SCALE; dur = DUR_CRIT; arc = ARC_C
-        waveAmp = WAVE_AMP_C; step = STEP_C; drift = DRIFT_C; burstId = 1; prio = PRIO_CRIT
+        // 치명타 — 선명한 보라/바이올렛 + '!' + 보라 스타버스트 (스킬 치명타는 1.30배 · 밝은 보라 버스트)
+        atkid = 1
+        text = digits + '!'
+        if (skillId !== '') {
+          baseScale = SKILL_CRIT_SCALE; dur = DUR_CRIT; arc = ARC_C
+          waveAmp = WAVE_AMP_C; step = STEP_C; drift = DRIFT_C; burstId = 2
+        } else {
+          baseScale = CRIT_SCALE; dur = DUR_CRIT; arc = ARC_C
+          waveAmp = WAVE_AMP_C; step = STEP_C; drift = DRIFT_C; burstId = 1
+        }
+        prio = PRIO_CRIT
         critLike = true
+      } else if (kind === 'b') {
+        // 백어택 — 선명한 노랑/골드 + '!' (스킬이 백어택이어도 노랑)
+        text = digits + '!'; atkid = 5; baseScale = BACK_SCALE; dur = DUR_BACK; arc = ARC_B
+        waveAmp = WAVE_AMP_B; step = STEP_B; drift = DRIFT_B; burstId = 0; prio = PRIO_BACK
       } else if (kind === 's') {
-        // 스킬/마법 — 하늘/보라 (치명타면 1.30배 + '!' + 하늘 버스트)
+        // 스킬/마법(비치명타·비백어택) — 은은한 하늘/아이스 (cr:1 구형 패킷은 치명타로 처리)
         atkid = 2
         if (crFlag) {
+          atkid = 1
           text = digits + '!'; baseScale = SKILL_CRIT_SCALE; dur = DUR_CRIT; arc = ARC_C
           waveAmp = WAVE_AMP_C; step = STEP_C; drift = DRIFT_C; burstId = 2; prio = PRIO_CRIT
           critLike = true
@@ -245,7 +282,7 @@
           waveAmp = WAVE_AMP_S; step = STEP_S; drift = DRIFT_S; burstId = 0; prio = PRIO_SKILL
         }
       } else {
-        // 일반 공격 — 흰/크림
+        // 일반 공격 — 흰색
         text = digits
       }
       var seed = (entId + 3) * 131 + digits.length * 17 + Math.round(dmg * 10) + (now % 100003)
@@ -739,5 +776,5 @@
   } catch (eTick) {}
   if (!tickHookOK) registerHudNow()
 
-  console.info(TAG + '클라 v3 준비 완료 (가독성 개선 — 일반 크림 / 치명타 골드+! 1.40배 / 스킬 하늘·보라 / 회복 초록+ / 피격 빨강- · 다크 그림자 패스 · 겹침 9칸 · 우선순위 상한 48)')
+  console.info(TAG + '클라 v4 준비 완료 (4색 — 일반 흰색 / 백어택 노랑+! 1.12배 / 치명타 보라+! 1.40배·보라 버스트 / 스킬 하늘 / 회복 초록+ / 마나 파랑+ / 피격 빨강- · 다크 그림자 패스 · 겹침 9칸 · 우선순위 상한 48)')
 })()

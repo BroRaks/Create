@@ -1,5 +1,5 @@
 // kubejs/server_scripts/RpgDamageNum_Server_v1.js
-// 💥 RRPG 플로팅 데미지 숫자 — 피해량 수집 · 분류 · 전송 (v3 가독성 개선 · 2026-12-31)
+// 💥 RRPG 플로팅 데미지 숫자 — 피해량 수집 · 분류 · 전송 (v4 4색 규칙 + 백어택·마나 · 2026-12-31)
 //   필요: startup_scripts/RpgSkill_Shared_v1.js (스킬 목록 · 차원 ID)
 //   받는 곳: client_scripts/RpgDamageNum_Client_v1.js (NetworkEvents.dataReceived 'raks:dmg_num')
 //   이전: RpgDamagePop_Server_v1.js(2026-12-22 · 글씨 팝업, 'rpg:dmg_pop')를 픽셀 숫자로 대체
@@ -8,11 +8,17 @@
 //   · RRPG 차원(kubejs:rrpg · kubejs:rrpg_boss)에서 플레이어가 적(LivingEntity, 플레이어 제외)에게 입힌
 //     실제 최종 피해량을 KubeJS EntityEvents.afterHurt(= NeoForge LivingDamageEvent$Post ·
 //     방어력·저항·결계 감소가 끝난 getNewDamage) 로 읽는다.
-//   · 2026-12-31 형락님 [16번 데미지 숫자 가독성 개선] — 숫자 종류를 5가지로 보낸다:
-//       k:'n' 일반 공격(흰/크림) · k:'c' 치명타(골드/오렌지 · 1.40배 · '!') · k:'s' 스킬/마법(하늘/보라)
-//       k:'g' 회복(에메랄드 초록 '+', LivingHealEvent · 본인에게만 · 2 이상만 · 120ms 합산) ·
-//       k:'p' 본인 피격(부드러운 빨강 '-', 피해를 받은 본인에게만)
-//       패킷에 cr:1 이면 스킬 치명타(스킬 숫자 1.30배 + '!' + 하늘 버스트).
+//   · 2026-12-31 형락님 [4색 규칙] "흰색 일반 · 노랑 백어택 · 보라 치명 · 초록 회복" (+ 파랑 마나회복):
+//       k:'n' 일반 공격(흰색) · k:'b' 백어택(노랑/골드 + '!' · 등 뒤 타격) · k:'c' 치명타(보라 + '!')
+//       k:'s' 스킬/마법 비치명타·비백어택(은은한 하늘) · k:'g' 체력 회복(초록 '+', LivingHealEvent)
+//       k:'p' 본인 피격(빨강 '-', 피해를 받은 본인에게만) · k:'m' 마나 회복(파랑 '+', 본인에게만)
+//       패킷 cr:1 = 치명타(스킬 치명타면 s:스킬id 도 함께 — 클라가 1.30배 + 밝은 보라 버스트),
+//            ba:1 = 백어택(등 뒤 타격). 우선순위: 치명타(보라) > 백어택(노랑) > 스킬(하늘) > 일반(흰색)
+//            (백어택+치명타 동시에는 k:'c' + ba:1 — 보라 치명타 + 버스트로 표시)
+//       체력 회복(g)은 2 이상만 · 120ms 합산. 마나 회복(m)은 raks_job_mana 증가를 매 틱 감시해
+//       2 이상 · 120ms 합산 (자연 재생 +2/초 도 파랑 '+2' 로 표시 · 직업 변경·첫 관측은 표시 안 함).
+//   · 백어택 판정: target 의 수평 시선(yRot) 과 attacker→target 수평 벡터의 내적 > BACK_DOT(0.25 ≈ 등 뒤 ±75°).
+//     attacker 좌표가 없거나 수평 거리 0.1블록 미만(수직·동일 좌표)이면 백어택 아님.
 //   · 같은 타격이 '일반 / 치명타 / 스킬' 중 무엇인지 가린다.
 //       · 스킬: RpgSkill_Server_v1.js 가 스킬을 발동하면 persistentData 의
 //               raks_skill_cd_<스킬id> 가 새 시각으로 바뀐다. 피해는 그보다 먼저 같은 틱에
@@ -55,6 +61,15 @@
   var HEAL_FLUSH_MS = 70      // 회복이 멈추면 이만큼 기다렸다가 보낸다
   var HEAL_MAX_WAIT_MS = 320  // 계속 회복돼도 이만큼 지나면 한 번 보낸다
   var HEAL_CLS = 'net.neoforged.neoforge.event.entity.living.LivingHealEvent'
+  var BACK_DOT = 0.25         // 등 뒤 판정 내적 임계값 — target 시선 · (target - attacker) 수평 내적 (cos 75.5° ≈ 등 뒤 ±75°)
+  var BACK_MIN_DIST = 0.1     // 이보다 가까우면(수직·동일 좌표) 백어택 판정 불가 — 제외 (블록)
+  var K_MANA = 'raks_job_mana'            // 플레이어 마나 (RpgJob/RpgSkill/RpgPotion 공용 persistentData double)
+  var K_JOB_CHANGE = 'raks_job_change_at' // 직업 변경 시각(ms) — 변경 직후 최대치 채움은 마나 숫자로 띄우지 않는다
+  var MIN_MANA = 2            // 이보다 작은 마나 회복은 숫자를 띄우지 않는다 (자연 재생 1틱 최소 2)
+  var MANA_COALESCE_MS = 120  // 이 안에 다시 회복되면 한 숫자로 합산
+  var MANA_FLUSH_MS = 70      // 마나 회복이 멈추면 이만큼 기다렸다가 보낸다
+  var MANA_MAX_WAIT_MS = 320  // 계속 회복돼도 이만큼 지나면 한 번 보낸다
+  var MANA_Y_OFFSET = 0.08    // 체력 회복(+0.72h−0.12)과 살짝 위로 엇갈리게
   var K_JOB = 'raks_job'
   var K_CD_PREFIX = 'raks_skill_cd_'
   var SEND_RADIUS = 32
@@ -66,6 +81,9 @@
   var PRE_HI = {}         // 대상id|공격자uuid → { v, at } HIGHEST 에서 잡은 beforeHurt 전 피해
   var ROGUE_CRIT = {}     // 대상id|공격자uuid → { at } 도적 ×1.5 치명타 표시
   var HEAL_ACC = {}       // uuid → { amount, at, first, x, y, z, e, player } 회복 합산 대기
+  var MANA_LAST = {}      // uuid → 직전 틱에 본 raks_job_mana 값
+  var MANA_JOB = {}       // uuid → 직전에 본 직업 id (직업 변경이면 기준점만 새로 잡는다)
+  var MANA_ACC = {}       // uuid → { amount, at, first, x, y, z, e, player } 마나 회복 합산 대기
   var WARNED = {}
   function warnOnce(key, err) {
     if (WARNED[key]) return
@@ -162,6 +180,53 @@
     try { s = String(p.persistentData.getString(K_JOB) || '') } catch (e) {}
     if (s === 'shaman') s = 'mage'
     return s === 'warrior' || s === 'rogue' || s === 'archer' || s === 'mage' ? s : ''
+  }
+  function manaOf(p) {
+    if (!p || !p.persistentData) return null
+    try {
+      if (typeof p.persistentData.contains === 'function' && !p.persistentData.contains(K_MANA)) return null
+    } catch (e0) {}
+    var v = NaN
+    try { v = Number(p.persistentData.getDouble(K_MANA)) } catch (e1) { v = NaN }
+    if (!isFinite(v)) return null
+    return v
+  }
+  function jobChangeAtOf(p) {
+    var v = 0
+    try { v = Number(p.persistentData.getLong(K_JOB_CHANGE)) } catch (e1) {
+      try { v = Number(p.persistentData.getDouble(K_JOB_CHANGE)) } catch (e2) { v = 0 }
+    }
+    return (isFinite(v) && v > 0) ? v : 0
+  }
+  // target 시선의 수평 yaw(도) — KubeJS 리맵 차이를 피해 순서대로 시도
+  function yawOf(e) {
+    var v = NaN
+    if (!e) return NaN
+    try { if (typeof e.getYRot === 'function') v = Number(e.getYRot()) } catch (e0) { v = NaN }
+    if (!isFinite(v)) { try { if (typeof e.getYaw === 'function') v = Number(e.getYaw()) } catch (e1) { v = NaN } }
+    if (!isFinite(v)) { try { if (e.yRot !== undefined && typeof e.yRot !== 'function') v = Number(e.yRot) } catch (e2) { v = NaN } }
+    if (!isFinite(v)) { try { if (e.yaw !== undefined && typeof e.yaw !== 'function') v = Number(e.yaw) } catch (e3) { v = NaN } }
+    return isFinite(v) ? v : NaN
+  }
+  // 백어택 — attacker 가 target 의 등 뒤(±75°)에 있는가?
+  //   target 시선 수평 벡터 L = (-sin(yaw), cos(yaw)) (마인크래프트: yaw 0 = +Z)
+  //   attacker → target 수평 벡터 D = normalize(targetPos - attackerPos)
+  //   dot(L, D) > BACK_DOT 이면 target 이 attacker 반대쪽을 보고 있다 = attacker 가 등 뒤.
+  function isBackAttack(attacker, target, tpos) {
+    if (!attacker || !target || !tpos) return false
+    var apos = posOf(attacker)
+    if (!apos) return false
+    var yaw = yawOf(target)
+    if (!isFinite(yaw)) return false
+    var dx = tpos.x - apos.x
+    var dz = tpos.z - apos.z
+    var len = Math.sqrt(dx * dx + dz * dz)
+    if (!(len > BACK_MIN_DIST)) return false   // 수직(위/아래) · 동일 좌표는 판정 불가 → 백어택 아님
+    var yr = yaw * Math.PI / 180
+    var lx = -Math.sin(yr)
+    var lz = Math.cos(yr)
+    var dot = (lx * dx + lz * dz) / len
+    return dot > BACK_DOT
   }
   function cooldownEndOf(p, skillId) {
     var end = 0
@@ -308,6 +373,8 @@
       }
     } catch (eCM) {}
     var vanillaCrit = false   // 2026-12-25 모험 차원 점프 크리 제거 — 치명타 표시는 확률 치명타(critMarks)만
+    // 2026-12-31 형락님 [4색 규칙] — 등 뒤 타격(백어택) 판정: target 시선 vs attacker→target 수평 내적
+    var backAtk = isBackAttack(attacker, target, tpos)
     // 2026-12-25: 이름표(머리 위)와 겹치지 않게 몸통~가슴 높이 + 좌우 랜덤 수평 분산 (0.45~0.95블록 · 방향 랜덤)
     var ang = Math.random() * Math.PI * 2
     var rad = SIDE_MIN + Math.random() * (SIDE_MAX - SIDE_MIN)
@@ -326,6 +393,7 @@
       melee: melee,
       cy: tpos.y + h * 0.55,
       crit: (markedCrit || rogueCrit || vanillaCrit),
+      back: backAtk,
       fixedKind: ''
     })
     if (PENDING.length > 240) PENDING.shift()
@@ -360,6 +428,7 @@
       melee: false,
       cy: tpos.y + h * 0.55,
       crit: false,
+      back: false,
       fixedKind: 'p'
     })
     if (PENDING.length > 240) PENDING.shift()
@@ -383,6 +452,7 @@
       melee: false,
       cy: acc.y,
       crit: false,
+      back: false,
       fixedKind: 'g'
     })
     if (PENDING.length > 240) PENDING.shift()
@@ -423,7 +493,62 @@
     }
   }
 
-  // ── 서버 틱 — 쿨타임 변화 감지(스킬 분류) · 대기 피해 전송 ──────────
+  // ── 마나 회복(m) — raks_job_mana 증가를 매 틱 감시해 파랑 '+' 숫자 (본인에게만 · 120ms 합산) ──
+  function flushMana(acc, now) {
+    if (!acc) return
+    if (!(acc.amount + 1e-6 >= MIN_MANA)) return
+    PENDING.push({
+      at: now,
+      uuid: acc.uid,
+      player: acc.player,
+      targetId: acc.e,
+      x: acc.x,
+      y: acc.y,
+      z: acc.z,
+      dmg: acc.amount,
+      melee: false,
+      cy: acc.y,
+      crit: false,
+      back: false,
+      fixedKind: 'm'
+    })
+    if (PENDING.length > 240) PENDING.shift()
+  }
+  function noteMana(p, uid, jobId, now) {
+    var cur = manaOf(p)
+    if (cur === null) return
+    var rec = MANA_LAST[uid]
+    var prevJob = MANA_JOB[uid]
+    MANA_LAST[uid] = { v: cur, tick: tickCount }
+    MANA_JOB[uid] = jobId
+    if (!rec) return                                 // 첫 관측 — 기준점만 잡는다
+    if (prevJob !== jobId) return                    // 직업 변경 — 기준점만 새로 잡는다
+    if ((tickCount - rec.tick) > 60) return          // 차원 이탈·접속 공백 뒤 복귀 — 기준점만 새로 잡는다
+    var delta = cur - rec.v
+    if (!(delta > 0.001)) return                    // 소모·변화 없음
+    // 직업 변경 직후 최대치 채움(RpgJob)은 회복 숫자로 띄우지 않는다
+    var jc = jobChangeAtOf(p)
+    if (jc > 0 && (now - jc) < 3000 && delta > 20) return
+    var acc = MANA_ACC[uid]
+    if (acc && (now - acc.at) <= MANA_COALESCE_MS) {
+      acc.amount += delta
+      acc.at = now
+      return
+    }
+    if (acc) { flushMana(acc, now); delete MANA_ACC[uid] }
+    var tpos = posOf(p)
+    if (!tpos) return
+    var h = 1.8
+    try { var bh = Number(p.getBbHeight()); if (isFinite(bh) && bh > 1.0 && bh < 4) h = bh } catch (e5) {}
+    var ang = Math.random() * Math.PI * 2
+    var rad = HP_SIDE_MIN + Math.random() * (HP_SIDE_MAX - HP_SIDE_MIN)
+    MANA_ACC[uid] = {
+      uid: uid, player: p, e: entityIdNum(p), amount: delta, at: now, first: now,
+      x: tpos.x + Math.cos(ang) * rad, y: tpos.y + h * HP_Y_K + MANA_Y_OFFSET, z: tpos.z + Math.sin(ang) * rad
+    }
+  }
+
+  // ── 서버 틱 — 쿨타임 변화 감지(스킬 분류) · 마나 회복 감지 · 대기 피해 전송 ──────────
   var tickCount = 0
   function runTick(server) {
     var now = Date.now()
@@ -445,6 +570,14 @@
         if (prev === undefined) { PREV_CD[key] = end; continue }
         if (end > prev + 1) CAST_RECENT[uid] = { id: sk.id, at: now }
         PREV_CD[key] = end
+      }
+      // 마나 회복 감시 — RRPG 차원 플레이어만
+      if (entityDimId(p) === DIM) {
+        try { noteMana(p, uid, job, now) } catch (eMana) { warnOnce('noteMana', eMana) }
+      } else if (MANA_LAST[uid] !== undefined) {
+        delete MANA_LAST[uid]
+        delete MANA_JOB[uid]
+        delete MANA_ACC[uid]
       }
     }
     for (k in CAST_RECENT) {
@@ -468,6 +601,21 @@
         delete HEAL_ACC[k]
       }
     }
+    // 1.6) 마나 회복 합산 — 같은 규칙
+    for (k in MANA_ACC) {
+      var ma = MANA_ACC[k]
+      if (ma && ((now - ma.at) >= MANA_FLUSH_MS || (now - ma.first) >= MANA_MAX_WAIT_MS)) {
+        flushMana(ma, now)
+        delete MANA_ACC[k]
+      }
+    }
+    // 오래된 마나 기준점 정리 (접속 종료한 플레이어 등)
+    if (tickCount % 1200 === 0) {
+      for (k in MANA_LAST) {
+        var mr = MANA_LAST[k]
+        if (!mr || (tickCount - Number(mr.tick || 0)) > 2400) { delete MANA_LAST[k]; delete MANA_JOB[k] }
+      }
+    }
     // 2) 이전 틱에 들어온 피해 분류 · 전송
     if (PENDING.length === 0) return
     var keep = []
@@ -476,9 +624,11 @@
       if (now - e.at < 40) { keep.push(e); continue }
       var cast = CAST_RECENT[e.uuid]
       var isSkill = !e.fixedKind && !!cast && (now - cast.at <= 160) && (e.at >= cast.at - 140)
-      var kind = e.fixedKind ? e.fixedKind : (isSkill ? 's' : (e.crit ? 'c' : 'n'))
+      // 4색 규칙 우선순위: 치명타(보라) > 백어택(노랑) > 스킬(하늘) > 일반(흰색)
+      var kind = e.fixedKind ? e.fixedKind : (e.crit ? 'c' : (e.back ? 'b' : (isSkill ? 's' : 'n')))
       var skillId = isSkill ? cast.id : ''
       var critFlag = (e.crit && !e.fixedKind) ? 1 : 0
+      var backFlag = (e.back && !e.fixedKind) ? 1 : 0
       // 일반 타격/치명타 이펙트 — RpgSkillFx_Server_v1.js 가 있을 때만 (없으면 조용히 건너뜀)
       //   회복(g)/본인 피격(p) 숫자는 전투 이펙트를 부르지 않는다
       if (!e.fixedKind && !isSkill && e.player && S.fxSrv && typeof S.fxSrv.combat === 'function') {
@@ -495,7 +645,7 @@
         } catch (eFx2) { warnOnce('fxCombatSkill', eFx2) }
       }
       var d = Math.max(1, Math.round(Number(e.dmg) || 0))
-      var selfOnly = (e.fixedKind === 'g' || e.fixedKind === 'p')
+      var selfOnly = (e.fixedKind === 'g' || e.fixedKind === 'p' || e.fixedKind === 'm')
       for (j = 0; j < players.length; j++) {
         q = players[j]
         if (!q || !isPlayerLike(q)) continue
@@ -518,7 +668,8 @@
             k: kind,
             s: skillId,
             e: e.targetId,
-            cr: critFlag
+            cr: critFlag,
+            ba: backFlag
           })
         } catch (eSend) { warnOnce('send', eSend) }
       }
@@ -561,5 +712,5 @@
     })
   } catch (eReg4) { console.error(TAG + ' ServerEvents.tick 등록 실패: ' + eReg4) }
 
-  console.info(TAG + '서버 v3 준비 완료 (afterHurt 최종 피해 · 일반/치명타/스킬/회복/피격 5종 분류 · 몸통 높이 0.45~0.65h + 수평 0.45~0.95블록 분산 · raks:dmg_num 32블록 RRPG 전송)')
+  console.info(TAG + '서버 v4 준비 완료 (afterHurt 최종 피해 · 일반/백어택/치명타/스킬/회복/피격/마나 7종 분류 · 백어택 내적 ' + BACK_DOT + ' · 마나 ' + MIN_MANA + ' 이상 ' + MANA_COALESCE_MS + 'ms 합산 · 몸통 높이 0.45~0.65h + 수평 0.45~0.95블록 분산 · raks:dmg_num 32블록 RRPG 전송)')
 })()
