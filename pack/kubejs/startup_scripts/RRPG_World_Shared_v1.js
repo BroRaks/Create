@@ -521,7 +521,7 @@ global.RRPGWorld = (function () {
       biome: 'minecraft:plains', cx: i2.OX, cz: i2.OZ, radius: 1030, minLv: 21, maxLv: 40,
       seed: 2.0, style: 'island2', builtBy: 'island2',
       villageName: '모래 관문', portalName: '모래 관문', portalNext: '',
-      blurb: '2번째 모험 섬 — 서쪽 모래 관문 → 붉은 사막 → 얼어붙은 협곡 → 잿빛 협곡 → 심연의 성채·부유 제단 (Lv.21~40 · 5~8구역 · 사냥터 포켓 11곳)',
+      blurb: '2번째 모험 섬 — 서쪽 모래 관문 → 붉은 사막 → 얼어붙은 협곡 → 잿빛 협곡 → 심연의 성채·부유 제단 (Lv.21~40 · 5~8구역 · 사냥터 공터 H1~H14 14곳)',
       palette: { base: (0xFFE08A52 | 0), dark: (0xFF7A6668 | 0), hi: (0xFFBFE4F5 | 0), shore: (0xFFE8D6B0 | 0), halo: (0xFF9AD9F2 | 0) },
       pois: i2.POIS_RAW
     })
@@ -545,7 +545,7 @@ global.RRPGWorld = (function () {
       biome: 'minecraft:plains', cx: i3.OX, cz: i3.OZ, radius: 880, minLv: 41, maxLv: 60,
       seed: 3.0, style: 'island3', builtBy: 'island3',
       villageName: '산호 부두', portalName: '산호 부두', portalNext: '',
-      blurb: '3번째 모험 섬 — 서쪽 산호 부두 → 에메랄드 산호초 → 진주만 폐허 → 해구 균열 → 아틀란티스 신전·원형 아레나 (Lv.41~60 · 9~12구역 · 전투 마당 11곳)',
+      blurb: '3번째 모험 섬 — 서쪽 산호 부두 → 에메랄드 산호초 → 진주만 폐허 → 해구 균열 → 아틀란티스 신전·원형 아레나 (Lv.41~60 · 9~12구역 · 사냥터 공터 H1~H14 14곳)',
       palette: { base: (0xFF3FCF9A | 0), dark: (0xFF2C5F86 | 0), hi: (0xFFC6DCF2 | 0), shore: (0xFFF2EEDA | 0), halo: (0xFF9AD9F2 | 0) },
       pois: i3.POIS_RAW
     })
@@ -1629,8 +1629,8 @@ global.RRPGWorld = (function () {
     starterLandAt: starterLandAt, island2LandAt: island2LandAt, insideIsland2: insideIsland2,
     island3LandAt: island3LandAt, insideIsland3: insideIsland3,
     islandHeightAt: islandHeightAt, mapOf: mapOf, getIsland2: getI2, getIsland3: getI3,
-    STARTER_BUILT_KEY2: 'rrpg_built_i2_v3', STARTER_BUILT_KEY3: 'rrpg_built_i3_v3',
-    STARTER_LEGACY_BUILT_KEYS2: ['rrpg_built_i2_v2', 'rrpg_built_i2_v1'], STARTER_LEGACY_BUILT_KEYS3: ['rrpg_built_i3_v2', 'rrpg_built_i3_v1'],
+    STARTER_BUILT_KEY2: 'rrpg_built_i2_v4', STARTER_BUILT_KEY3: 'rrpg_built_i3_v4',
+    STARTER_LEGACY_BUILT_KEYS2: ['rrpg_built_i2_v3', 'rrpg_built_i2_v2', 'rrpg_built_i2_v1'], STARTER_LEGACY_BUILT_KEYS3: ['rrpg_built_i3_v3', 'rrpg_built_i3_v2', 'rrpg_built_i3_v1'],
     starterHeightAt: starterHeightAt, starterWaterYAt: starterWaterYAt, starterTerrainFloat: starterTerrainFloat,
     starterZoneOf: starterZoneOf, starterCliffAt: starterCliffAt, starterSlopeAt: starterSlopeAt,
     starterCoastDist: starterCoastDist, starterFeatureAt: starterFeatureAt, starterGridHeight: starterGridHeight,

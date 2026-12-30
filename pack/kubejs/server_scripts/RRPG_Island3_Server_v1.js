@@ -1,8 +1,12 @@
 // kubejs/server_scripts/RRPG_Island3_Server_v1.js
-// 🪸 RRPG 3번째 섬 「침몰한 산호 도시」(Lv.41~60 · 9~12구역) — 분할 생성기 v1 (2026-12-28)
+// 🪸 RRPG 3번째 섬 「침몰한 산호 도시」(Lv.41~60 · 9~12구역) — 분할 생성기 v4 (2026-12-30)
 //
-//   · 시작의 섬 생성기(RRPG_Server_v1.js · rrpg_built_v14) · 2번째 섬 생성기(RRPG_Island2_Server_v1.js · rrpg_built_i2_v3)와
-//     완전히 분리된 독립 생성기. 완료 표식 server.persistentData 'rrpg_built_i3_v3' = '1' (이전 rrpg_built_i3_v2/v1 은 LEGACY).
+//   · 시작의 섬 생성기(RRPG_Server_v1.js · rrpg_built_v14) · 2번째 섬 생성기(RRPG_Island2_Server_v1.js · rrpg_built_i2_v4)와
+//     완전히 분리된 독립 생성기. 완료 표식 server.persistentData 'rrpg_built_i3_v4' = '1' (이전 rrpg_built_i3_v3/v2/v1 은 LEGACY).
+//     v4(2026-12-30 · 형락님 스케치 "2 3섬 이런거 다되면 바로 메인" + "섬들 옛날길 다지워"):
+//       옛 도로 8노선·전투 마당 11곳 삭제 → 새 동선 15구간 · 사냥터 공터 H1~H14 14곳(정예 1: 산호 골렘 둥지) · 관문 3곳 경계 이동.
+//       산호 부두 (-794,62 · 광장 -791,62 · 잔교 -806→-849) · 보스 성소 (692,-265) · 최종 포탈 (679,286) ·
+//       해구 다리 2곳(수정 다리 R08 · 등불 다리 R09) · 대성소·아레나·석호 유지(도로가 대성소 마당·수조 가장자리를 가로지름 → 기둥·수조 가장자리 포장 생략).
 //     v3(1.5.70): 1.5.66 좌표 이동(2850,2350 → 2300,1800) 뒤 옛 좌표 잔존 블록이 남은 월드를 위해
 //       구 섬 정리(RRPG_OldIslandCleanup_Server_v1.js) 완료 후 새 forceload 박스 전체를 clear 하고 재건축한다.
 //   · 데이터: startup RRPG_Island3_Shared_v1.js (global.RRPGIsland3).
@@ -12,7 +16,7 @@
 //     → scatter(구역별 산호·야자·유적·수정) → plants(지표 식물) → finish(검증).
 //   · 안내판·게시판류 블록 0개 · 부속 섬 0개(육지 1덩어리) · 새 모드 0개 (Biomes O' Plenty · Cataclysm · 바닐라만).
 //   · 부두 아치 상호 텔레포트: 2번째 섬 「잿불 대장간 폐허 부두」 아치 (3569, 88, -181 · cataclysm:chiseled_obsidian_bricks)
-//     ↔ 3번째 섬 「산호 부두」 아치 (1524, 84, 1917 · minecraft:chiseled_stone_bricks). 표지판 없음.
+//     ↔ 3번째 섬 「산호 부두」 아치 (1503, 84, 1862 · minecraft:chiseled_stone_bricks). 표지판 없음.
 //   · Rhino 규칙: var 만 · 화살표/템플릿/전개 금지 · 블록 안 var 밖 사용 금지.
 (function () {
   var W = (typeof global !== 'undefined' && global) ? global.RRPGWorld : null
@@ -26,11 +30,11 @@
 
   var DIM = W.DIM || 'kubejs:rrpg'
   var OX = I.OX, OZ = I.OZ
-  var BUILD_KEY = I.BUILT_KEY || 'rrpg_built_i3_v3'
-  var LEGACY_BUILT_KEYS = I.LEGACY_BUILT_KEYS || ['rrpg_built_i3_v2', 'rrpg_built_i3_v1']
-  var I2_BUILT_KEY = (W.STARTER_BUILT_KEY2 || 'rrpg_built_i2_v3')
+  var BUILD_KEY = I.BUILT_KEY || 'rrpg_built_i3_v4'
+  var LEGACY_BUILT_KEYS = I.LEGACY_BUILT_KEYS || ['rrpg_built_i3_v3', 'rrpg_built_i3_v2', 'rrpg_built_i3_v1']
+  var I2_BUILT_KEY = (W.STARTER_BUILT_KEY2 || 'rrpg_built_i2_v4')
   // v3 재건축은 새 forceload 박스 전체를 air 로 비운 뒤 짓는다 (겹친 옛 섬·이전 건축 잔재까지 깨끗이)
-  var CLEAR_KEY = 'rrpg_i3_v3_clear'
+  var CLEAR_KEY = 'rrpg_i3_v4_clear'
   var LM = I.LANDMARKS
   var ROADS = I.ROADS
   var POCKETS = I.POCKETS
@@ -332,7 +336,8 @@
     var sp = I.specialAt(lx, lz)
     var i, y, floorId, underId, k
     if (sp) {
-      if (sp.kind === 'water') {
+      if (sp.kind === 'water' && !(sp.pool === 'temple' && I.roadDistance(lx, lz) <= 1.5)) {
+        // (도로가 대성소 수조 가장자리를 스치는 구간은 물 대신 도로 포장으로 잇는다 — 아래 surfaceId 경로)
         var wy = rndI(sp.y)
         if (wy < h + 1) wy = h + 1
         var pool = sp.pool
@@ -643,7 +648,7 @@
   // ════════════════════════════════════════════════════════════════
   function taskGlassArches() {
     var rd = ROADS[0]
-    var arcs = [110, 190, 280]
+    var arcs = [60, 110, 160]
     var i, k, side, s, y, bx, bz, px, pz, half, ry
     for (i = 0; i < arcs.length; i++) {
       s = roadSampleAt(rd, arcs[i])
@@ -727,9 +732,10 @@
       if (Math.abs(dz) === 6) placeL(apx, y, apz, 'minecraft:prismarine')
       else placeL(apx, y, apz, ((dx + dz) & 1) ? 'biomesoplenty:smooth_white_sandstone' : 'biomesoplenty:white_sandstone')
     }
-    // 광장 동쪽 끝 오벨리스크 2개
+    // 광장 동쪽 끝 오벨리스크 2개 (새 도로 R01 이 동북쪽으로 빠지므로 도로 자리는 건너뛴다)
     for (side = -1; side <= 1; side += 2) {
       x = px + 12; z = pz + side * 7
+      if (I.roadDistance(x, z) <= 1.0) continue
       for (k = 1; k <= 5; k++) placeL(x, y + k, z, (k === 5) ? 'minecraft:sea_lantern' : ((k % 2) ? 'minecraft:prismarine_bricks' : 'biomesoplenty:smooth_white_sandstone'))
     }
     // 광장 기둥 · 해랜턴
@@ -827,7 +833,7 @@
     for (dx = -R; dx <= R; dx++) for (dz = -R; dz <= R; dz++) {
       rr = Math.sqrt(dx * dx + dz * dz)
       if (rr > R) continue
-      if (rr > 45.0 && I.roadDistance(cx + dx, cz + dz) <= 0.5) continue
+      if (I.roadDistance(cx + dx, cz + dz) <= 0.5) continue   // 도로가 대성소 마당을 가로지르는 구간도 도로 포장을 남긴다
       if (rr <= 5.0) {
         id = ((dx + dz) & 1) ? 'cataclysm:azure_seastone_tiles' : 'cataclysm:polished_azure_seastone'
       } else if (rr <= q.poolR + 0.2) {
@@ -858,11 +864,13 @@
       ang = i * 0.017453
       var rrx = q.poolR + 1.15
       x = cx + rndI(Math.cos(ang) * rrx); z = cz + rndI(Math.sin(ang) * rrx)
+      if (I.roadDistance(x, z) <= 1.0) continue   // 도로가 수조 가장자리를 스치는 구간
       placeL(x, y + 1, z, 'cataclysm:azure_seastone_bricks')
     }
     for (k = 0; k < 8; k++) {
       ang = k * Math.PI / 4
       x = cx + rndI(Math.cos(ang) * (q.poolR + 1.3)); z = cz + rndI(Math.sin(ang) * (q.poolR + 1.3))
+      if (I.roadDistance(x, z) <= 1.0) continue   // 도로 자리는 기둥을 세우지 않는다
       placeL(x, y + 1, z, 'cataclysm:azure_seastone_pillar')
       placeL(x, y + 2, z, 'cataclysm:chiseled_azure_seastone')
       placeL(x, y + 3, z, 'minecraft:sea_lantern')
@@ -888,6 +896,7 @@
     for (k = 0; k < 8; k++) {
       ang = (22.5 + 45 * k) * 0.017453
       x = cx + rndI(Math.cos(ang) * 25); z = cz + rndI(Math.sin(ang) * 25)
+      if (I.roadDistance(x, z) <= 1.0) continue   // 도로가 마당을 가로지르는 자리는 기둥을 세우지 않는다
       for (yy = 1; yy <= 8; yy++) {
         id = (yy === 1) ? 'cataclysm:azure_seastone_bricks' : ((yy === 8) ? 'cataclysm:chiseled_azure_seastone_pillar' : ((yy % 3 === 0) ? 'minecraft:quartz_block' : 'cataclysm:azure_seastone_pillar'))
         placeL(x, y + yy, z, id)
@@ -898,6 +907,7 @@
     for (k = 0; k < 16; k++) {
       ang = k * 22.5 * 0.017453
       x = cx + rndI(Math.cos(ang) * 46); z = cz + rndI(Math.sin(ang) * 46)
+      if (I.roadDistance(x, z) <= 1.0) continue   // 도로가 뚫고 지나가는 자리는 기둥을 건너뛴다(위 고리 들보는 유지)
       for (yy = 1; yy <= 11; yy++) {
         if (yy === 1) id = 'cataclysm:azure_seastone_bricks'
         else if (yy === 11) id = 'cataclysm:chiseled_azure_seastone'
@@ -1018,7 +1028,7 @@
         if (rr > r2) continue
         var lx = rndI(p.x) + dx, lz = rndI(p.z) + dz
         if (I.roadDistance(lx, lz) <= 0.5) continue
-        if (p.id === 5) {
+        if (p.yard === 'coral') {
           // 초록 산호 제단 — 에메랄드 산호 바닥 문양
           ang = Math.atan2(dz, dx)
           if (rr <= 4.2) id = ((dx + dz) & 1) ? 'minecraft:emerald_block' : 'minecraft:prismarine_bricks'
@@ -1026,7 +1036,7 @@
           else if (rr < 8.0) id = ((Math.floor((dx + 40) / 2) + Math.floor((dz + 40) / 2)) & 1) ? 'minecraft:prismarine_bricks' : 'minecraft:prismarine'
           else if (rr < 14.0) id = ((Math.floor((ang + Math.PI) / (Math.PI / 8)) & 1) ? 'biomesoplenty:smooth_white_sandstone' : 'minecraft:prismarine_bricks')
           else id = ((dx + dz) & 1) ? 'biomesoplenty:white_sand' : 'biomesoplenty:smooth_white_sandstone'
-        } else if (p.id === 10) {
+        } else if (p.yard === 'palace') {
           // 진주 궁전 폐허 — 대리석 · 해석 타일 안뜰
           ang = Math.atan2(dz, dx)
           if (rr <= 4.0) id = ((dx + dz) & 1) ? 'biomesoplenty:rose_quartz_block' : 'minecraft:quartz_block'
@@ -1048,7 +1058,7 @@
 
   function taskPalaceRuin() {
     var p = null, i
-    for (i = 0; i < POCKETS.length; i++) if (POCKETS[i].id === 10) p = POCKETS[i]
+    for (i = 0; i < POCKETS.length; i++) if (POCKETS[i].yard === 'palace') p = POCKETS[i]
     if (!p) return
     var cx = rndI(p.x), cz = rndI(p.z)
     var entAng = nearestRoadAngle(cx, cz)
@@ -1564,13 +1574,13 @@
     q = LM.arena
     add('arena_altar', rndI(q.x), rndI(q.y) + 4, rndI(q.z), 'cataclysm:altar_of_amethyst')
     add('arena_floor', rndI(q.x) + 12, rndI(q.y), rndI(q.z), '', ['cataclysm:azure_seastone_tiles', 'cataclysm:polished_azure_seastone', 'cataclysm:azure_seastone_bricks', 'biomesoplenty:rose_quartz_block', 'minecraft:quartz_block'])
-    // 해구 다리 3곳 — 가운데 덱
+    // 해구 다리 2곳 — 가운데 덱
     for (i = 0; i < BRIDGES.length; i++) {
       pts = BRIDGES[i].pts
       mid = pts[Math.floor(pts.length / 2)]
       add('bridge_' + BRIDGES[i].key, rndI(mid[0]), rndI(mid[2]), rndI(mid[1]), '', ['__road__'])
     }
-    // 전투 마당 11곳 — 중심 지면이 비어 있지 않음
+    // 사냥터 공터 H1~H14 14곳 — 중심 지면이 비어 있지 않음
     for (i = 0; i < POCKETS.length; i++) {
       p = POCKETS[i]
       add('pocket' + p.id, rndI(p.x), rndI(p.y), rndI(p.z), '', ['__ground__'])

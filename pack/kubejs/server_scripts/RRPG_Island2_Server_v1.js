@@ -1,8 +1,12 @@
 // kubejs/server_scripts/RRPG_Island2_Server_v1.js
-// 🏝️ RRPG 2번째 섬 「잿빛 왕관」(Lv.21~40 · 5~8구역) — 분할 생성기 v1 (2026-12-28)
+// 🏝️ RRPG 2번째 섬 「잿빛 왕관」(Lv.21~40 · 5~8구역) — 분할 생성기 v4 (2026-12-30)
 //
 //   · 시작의 섬 생성기(RRPG_Server_v1.js · rrpg_built_v14)와 완전히 분리된 독립 생성기.
-//     완료 표식 server.persistentData 'rrpg_built_i2_v3' = '1' (이전 rrpg_built_i2_v2/v1 은 LEGACY 로 내림). 기존 rrpg_built_v14 은 건드리지 않는다.
+//     완료 표식 server.persistentData 'rrpg_built_i2_v4' = '1' (이전 rrpg_built_i2_v3/v2/v1 은 LEGACY 로 내림). 기존 rrpg_built_v14 은 건드리지 않는다.
+//     v4(2026-12-30 · 형락님 스케치 "2 3섬 이런거 다되면 바로 메인" + "섬들 옛날길 다지워"):
+//       옛 도로 13노선·사냥터 포켓 11곳 삭제 → 새 동선 16구간 · 사냥터 공터 H1~H14 14곳 · 관문 3곳 경계 이동.
+//       모래 관문 (-884,-28 · 잔교 -900→-937) · 보스 성소 (527,-444) · 부유 제단 다음 섬 포탈 (922,-270) ·
+//       서리 감옥 폐허 (18,-373) · 성채 첨탑 재배치 · 빛의 다리 연장(902.5,-270) · R13 용암 강 횡단 덕(다리).
 //     v3(1.5.70): 1.5.66 좌표 이동(2850,80 → 3000,-650) 뒤 옛 좌표 잔존 블록이 남은 월드를 위해
 //       구 섬 정리(RRPG_OldIslandCleanup_Server_v1.js) 완료 후 새 forceload 박스 전체를 clear 하고 재건축한다.
 //   · 데이터: startup RRPG_Island2_Shared_v1.js (global.RRPGIsland2).
@@ -11,7 +15,7 @@
 //     잿불 제단·잿불 대장간 폐허 부두·화산 분화구·심연 성채 첨탑/옥좌·빛의 다리·부유 제단·도로 랜턴·포켓 테두리)
 //     → scatter(구역별 나무·바위·결정) → plants(지표 식물) → finish(검증).
 //   · 안내판·게시판류 블록 0개 · 금지 보스 표기/배치 0건 · 부속 섬 0개(육지 1덩어리).
-//   · 부두 상호 텔레포트: 시작의 섬 고대 폐허 부두 아치 (542,146 · shore 544,148 → pier 554,158 대각 잔교) ↔ 잿빛 왕관 모래 관문 (-906,169) 아치.
+//   · 부두 상호 텔레포트: 시작의 섬 고대 폐허 부두 아치 (542,146 · shore 544,148 → pier 554,158 대각 잔교) ↔ 잿빛 왕관 모래 관문 (-889,-28) 아치.
 //     (우클릭 아치 포탈 · chiseled_stone_bricks · 표지판 없음)
 //   · 새 모드 0개 — 기존 Biomes O' Plenty · Cataclysm · Naturalist(미사용) · 바닐라 블록만 사용.
 //   · Rhino 규칙: var 만 · 화살표/템플릿/전개 금지 · 블록 안 var 밖 사용 금지.
@@ -27,11 +31,14 @@
 
   var DIM = W.DIM || 'kubejs:rrpg'
   var OX = I.OX, OZ = I.OZ
-  var BUILD_KEY = I.BUILT_KEY || 'rrpg_built_i2_v3'
-  var LEGACY_BUILT_KEYS = I.LEGACY_BUILT_KEYS || ['rrpg_built_i2_v2', 'rrpg_built_i2_v1']
+  var BUILD_KEY = I.BUILT_KEY || 'rrpg_built_i2_v4'
+  var LEGACY_BUILT_KEYS = I.LEGACY_BUILT_KEYS || ['rrpg_built_i2_v3', 'rrpg_built_i2_v2', 'rrpg_built_i2_v1']
   // v3 재건축은 새 forceload 박스 전체를 air 로 비운 뒤 짓는다 (겹친 옛 섬·이전 건축 잔재까지 깨끗이)
-  var CLEAR_KEY = 'rrpg_i2_v3_clear'
+  var CLEAR_KEY = 'rrpg_i2_v4_clear'
   var ARCH_KEY = 'rrpg_i2_starter_arch_v1'
+  // 심연 성채 입구 방향 = 8구역 성채 교차로(690.8,-298.2) 방향 벡터 (옥자 좌석 방향으로도 사용)
+  var KEEP_A0 = Math.atan2(-18.1941, -49.2443)
+  var KEEP_UX = Math.cos(KEEP_A0), KEEP_UZ = Math.sin(KEEP_A0)
   var LM = I.LANDMARKS
   var ROADS = I.ROADS
   var POCKETS = I.POCKETS
@@ -387,6 +394,24 @@
     var sp = I.specialAt(lx, lz)
     var i, y, topY, floorId, underId
     if (sp) {
+      if (sp.kind === 'lava' && !sp.crater && I.roadDistance(lx, lz) <= 1.5) {
+        // 용암 강을 도로가 가로지르는 구간 — 도로 포장을 용암 위 다리 덱으로 잇는다(덱 h-0..h-3 · 그 아래 자연 용암면까지 용암)
+        var lrSurf = surfaceId(lx, lz, h, zn)
+        var lrSoil = soilId(lrSurf, zn)
+        placeL(lx, h, lz, lrSurf)
+        placeL(lx, h - 1, lz, lrSoil)
+        placeL(lx, h - 2, lz, lrSoil)
+        placeL(lx, h - 3, lz, deepId(lx, h - 3, lz, zn))
+        var lrBase = rndI(I.gridHeight(lx, lz))
+        if (lrBase > h - 5) lrBase = h - 5
+        if (lrBase < 63) lrBase = 63
+        for (y = lrBase; y >= lrBase - 3; y--) placeL(lx, y, lz, (h2(lx + y, lz, 771) < 0.5) ? 'minecraft:blackstone' : 'minecraft:basalt')
+        var lrLava = rndI(sp.y)
+        if (lrLava < lrBase + 1) lrLava = lrBase + 1
+        if (lrLava > h - 4) lrLava = h - 4
+        for (y = lrBase + 1; y <= lrLava; y++) placeL(lx, y, lz, 'minecraft:lava')
+        return
+      }
       if (sp.kind === 'lava') {
         var ly = rndI(sp.y)
         if (ly < h + 1) ly = h + 1
@@ -723,15 +748,19 @@
                beam: 'biomesoplenty:smooth_orange_sandstone', beamEdge: 'minecraft:red_sandstone', keystone: 'minecraft:chiseled_stone_bricks',
                cap: 'biomesoplenty:chiseled_orange_sandstone', foundation: 'biomesoplenty:orange_sandstone', light: 'minecraft:lantern[hanging=true]' }
     arch = buildArch(rndI(q.arch.x), rndI(q.arch.z), y, true, 5, 7, st)
-    // 광장 동쪽 끝 오벨리스크 2개
+    // 광장 동쪽 끝 오벨리스크 2개 (새 도로 R01 이 동북쪽으로 빠지므로 도로 자리는 건너뛴다)
     for (side = -1; side <= 1; side += 2) {
       x = cx + 12; z = cz + side * 7
-      for (k = 1; k <= 5; k++) placeL(x, y + k, z, (k === 5) ? 'biomesoplenty:chiseled_orange_sandstone' : ((k % 2) ? 'biomesoplenty:cut_orange_sandstone' : 'biomesoplenty:orange_sandstone'))
-      placeL(x, y + 6, z, 'minecraft:lantern')
+      if (I.roadDistance(x, z) > 1.0) {
+        for (k = 1; k <= 5; k++) placeL(x, y + k, z, (k === 5) ? 'biomesoplenty:chiseled_orange_sandstone' : ((k % 2) ? 'biomesoplenty:cut_orange_sandstone' : 'biomesoplenty:orange_sandstone'))
+        placeL(x, y + 6, z, 'minecraft:lantern')
+      }
       // 광장 안내 없는 낡은 낮은 석주 2개
       var sx = cx + 9; var sz = cz + side * 12
-      placeL(sx, y + 1, sz, 'biomesoplenty:orange_sandstone')
-      placeL(sx, y + 2, sz, 'minecraft:red_sandstone')
+      if (I.roadDistance(sx, sz) > 1.0) {
+        placeL(sx, y + 1, sz, 'biomesoplenty:orange_sandstone')
+        placeL(sx, y + 2, sz, 'minecraft:red_sandstone')
+      }
     }
     // 서쪽 잔교 (모래 관문 부두) — shore -941 → end -978, 5칸 폭
     var deckY = y
@@ -1168,8 +1197,8 @@
     var c = LM.citadel
     var cx = rndI(c.x), cz = rndI(c.z), y = rndI(c.y)
     var dx, dz, r, yOff, id, k, ang, a0, adiff, px, pz
-    // 입구 방향 = 도로 끝(남서 방향) 벡터
-    a0 = Math.atan2(15.29, -11.83)
+    // 입구 방향 = 새 도로 교차로(8구역 성채 교차로 690.8,-298.2) 방향 벡터
+    a0 = KEEP_A0
     // 바닥 포석 (반 16.5)
     for (dx = -17; dx <= 17; dx++) for (dz = -17; dz <= 17; dz++) {
       r = Math.sqrt(dx * dx + dz * dz)
@@ -1242,8 +1271,8 @@
       else placeL(cx + dx, y + 3, cz + dz, ((dx + dz) & 1) ? 'cataclysm:polished_obsidian' : 'cataclysm:void_purpur_tiles')
     }
     // 옥좌 — 입구(남서)를 바라보는 방향
-    var ux = -0.612, uz = 0.791
-    var vx = -0.791, vz = -0.612
+    var ux = KEEP_UX, uz = KEEP_UZ
+    var vx = -uz, vz = ux
     var baseY = y + 4
     var kk, bx, bz, yy
     // 좌판 (폭 5)
@@ -1794,14 +1823,14 @@
     var sp0 = q.spires[0]
     add('citadel_spire', Math.floor(sp0[0]), rndI(q.y) + 29, Math.floor(sp0[1]), 'cataclysm:void_lantern_block')
     add('citadel_wall', rndI(q.x) + 12, rndI(q.y) + 5, rndI(q.z) + 12, '', ['minecraft:deepslate_tiles', 'cataclysm:obsidian_bricks', 'cataclysm:void_purpur_tiles'])
-    add('citadel_throne', rndI(q.x + 0.612 * 2), rndI(q.y) + 4 + 6, rndI(q.z - 0.791 * 2), 'minecraft:crying_obsidian')
-    add('citadel_crown', rndI(q.x + 0.612 * 2), rndI(q.y) + 4 + 8, rndI(q.z - 0.791 * 2), 'cataclysm:void_lantern_block')
+    add('citadel_throne', rndI(q.x - KEEP_UX * 2), rndI(q.y) + 4 + 6, rndI(q.z - KEEP_UZ * 2), 'minecraft:crying_obsidian')
+    add('citadel_crown', rndI(q.x - KEEP_UX * 2), rndI(q.y) + 4 + 8, rndI(q.z - KEEP_UZ * 2), 'cataclysm:void_lantern_block')
     var lb = LM.lightBridge.pts
     mid = lb[Math.floor(lb.length / 2)]
     add('light_bridge', rndI(mid[0]), rndI(mid[2]), rndI(mid[1]), '', ['minecraft:pearlescent_froglight', 'cataclysm:purpur_tiles', 'cataclysm:void_purpur_tiles', 'cataclysm:void_lantern_block'])
     q = LM.floating
     add('floating_altar', rndI(q.x), rndI(q.y) + 4, rndI(q.z), 'cataclysm:altar_of_void')
-    // 사냥터 11곳 — 중심 지면이 비어 있지 않음
+    // 사냥터 공터 H1~H14 14곳 — 중심 지면이 비어 있지 않음
     for (i = 0; i < POCKETS.length; i++) {
       p = POCKETS[i]
       add('pocket' + p.id, rndI(p.x), rndI(p.y), rndI(p.z), '', ['__ground__'])
