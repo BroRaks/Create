@@ -75,6 +75,9 @@
   var MAX_W = 236         // 카드 최대 폭까지 늘리지 않는다 (텍스트가 길면 줄여 쓴다)
   var FRAME_CORNER = 26   // 9-슬라이스 모서리
   var CARD_CORNER = 24
+  var CMP_GAP = 4         // ⚖ [장착 중 비교] 블록 위 여백 (EquipCompare_Client_v1.js)
+  var CMP_HEAD_H = 12     // 비교 헤더 줄 높이
+  var CMP_ROW_H = 12      // 비교 스탯 한 줄 높이
 
   var GRADE_IDS = ['unidentified', 'normal', 'uncommon', 'rare', 'epic', 'unique', 'legendary', 'mythic']
   var KIND_NAME = {
@@ -1151,6 +1154,31 @@
     return out
   }
 
+  // ── ⚖ [장착 중 비교] 블록 — EquipCompare_Client_v1.js 가 계산한다 ──────────
+  //   기존 카드 내용(rows · 각인 배지 · 그 밖의 정보) 아래에 한 블록만 덧붙인다.
+  //   rows: [{ label, value, dir }] — dir 1 = 상승(▲ 초록) · -1 = 하락(▼ 빨강)
+  function compareBlockOf(info) {
+    var G = (typeof global !== 'undefined' && global) ? global.RpgGearStats : null
+    if (!G || !G.cli || typeof G.cli.equipCompare !== 'function') return null
+    var c = null
+    try { c = G.cli.equipCompare(info.stack) } catch (e0) { c = null }
+    if (!c) return null
+    var rows = []
+    var src = c.rows || []
+    var i = 0
+    for (i = 0; i < src.length; i++) {
+      rows.push({ label: String(src[i].label), value: String(src[i].value), dir: src[i].dir > 0 ? 1 : -1 })
+    }
+    var st = String(c.status || '')
+    var sl = String(c.slotLabel || '')
+    var right = ''
+    if (st === 'same') right = sl + ' · 장착 중인 장비와 동일'
+    else if (st === 'empty') right = sl + ' · 장착 중 없음'
+    else if (st === 'noDiff') right = sl + ' · 변화 없음'
+    else right = sl + ' · vs ' + String(c.equippedName || '')
+    return { head: '[장착 중 비교]', right: right, rows: rows, status: st }
+  }
+
   // ══════════════════════════════════════════════════════════════
   // 6. 그리기
   // ══════════════════════════════════════════════════════════════
@@ -1217,6 +1245,14 @@
     var cy = y + 8
     var lay = null
     var vw = 0
+    var cmp = plan.cmp || null
+    var cmpHW = 0
+    var cmpRTxt = ''
+    var cmpRW = 0
+    var cmpMaxR = 0
+    var cmpRow = null
+    var cmpVT = ''
+    var cmpVW = 0
 
     for (i = 0; i < rows.length; i++) {
       lay = layouts[i]
@@ -1255,6 +1291,28 @@
       }
     }
 
+    // ⚖ [장착 중 비교] — 헤더(왼쪽 제목 · 오른쪽 부위/장착 장비) + 스탯 증감 줄
+    if (cmp) {
+      cy += CMP_GAP
+      drawTextScaled(g, font, cmp.head, left, cy, 0.86, COL.warn, true)
+      cmpHW = strW(font, cmp.head) * 0.86
+      cmpMaxR = CARD_W - PADX * 2 - cmpHW - 4
+      if (cmp.right && cmpMaxR > 24) {
+        cmpRTxt = fitText(font, cmp.right, cmpMaxR / 0.78)
+        cmpRW = strW(font, cmpRTxt) * 0.78
+        drawTextScaled(g, font, cmpRTxt, right - cmpRW, cy + 1, 0.78, COL.dim, false)
+      }
+      cy += CMP_HEAD_H
+      for (i = 0; i < cmp.rows.length; i++) {
+        cmpRow = cmp.rows[i]
+        drawTextScaled(g, font, cmpRow.label, left, cy, 0.86, COL.label, true)
+        cmpVT = (cmpRow.dir > 0 ? '▲ ' : '▼ ') + cmpRow.value
+        cmpVW = strW(font, cmpVT) * 0.86
+        drawTextScaled(g, font, cmpVT, right - cmpVW, cy, 0.86, cmpRow.dir > 0 ? COL.ok : COL.bad, true)
+        cy += CMP_ROW_H
+      }
+    }
+
     // 아래 힌트
     if (plan.hint) {
       cy += 2
@@ -1276,6 +1334,7 @@
     }
     if (plan.badges.length) h += 3 + plan.badges.length * BADGE_H
     if (extraLines.length) h += 3 + extraLines.length * EXTRA_H
+    if (plan.cmp) h += CMP_GAP + CMP_HEAD_H + plan.cmp.rows.length * CMP_ROW_H
     if (plan.hint) h += 14
     return h
   }
@@ -1287,7 +1346,7 @@
   function buildPlan(info, font, maxH) {
     var plan = {
       rows: rowsOf(info), rowLayouts: [], badges: badgeList(info), extras: [], extraLines: [],
-      h: 0, bodyH: 0, hint: true, scale: 1
+      cmp: null, h: 0, bodyH: 0, hint: true, scale: 1
     }
     var list = LAST_EXTRA.key === info.key ? LAST_EXTRA.lines : []
     var maxW = CARD_W - PADX * 2
@@ -1300,12 +1359,22 @@
       wrapped = wrapText(font, list[i], maxW / 0.82)
       for (j = 0; j < wrapped.length; j++) plan.extraLines.push(wrapped[j])
     }
+    // ⚖ [장착 중 비교] — EquipCompare_Client_v1.js 가 없으면 null(카드 그대로)
+    plan.cmp = compareBlockOf(info)
     var guard = 0
     plan.bodyH = bodyHeightOf(plan)
     plan.h = BODY_Y + plan.bodyH + BOTTOM_PAD
     while (plan.h > maxH && plan.extraLines.length && guard < 80) {
       guard++
       plan.extraLines.pop()
+      plan.bodyH = bodyHeightOf(plan)
+      plan.h = BODY_Y + plan.bodyH + BOTTOM_PAD
+    }
+    // 그래도 화면이 짧으면 비교 줄부터 덜어 낸다 (기존 정보 줄 · 배지 · 테두리는 그대로)
+    while (plan.h > maxH && plan.cmp && guard < 160) {
+      guard++
+      if (plan.cmp.rows.length > 0) plan.cmp.rows.pop()
+      else plan.cmp = null
       plan.bodyH = bodyHeightOf(plan)
       plan.h = BODY_Y + plan.bodyH + BOTTOM_PAD
     }
@@ -1578,6 +1647,7 @@
         subtitleOf: subtitleOf,
         shouldDropLine: shouldDropLine,
         extrasOf: extrasOf,
+        compareBlockOf: compareBlockOf,
         wrapText: wrapText,
         infoOf: infoOf,
         gradeIds: GRADE_IDS
