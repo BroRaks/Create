@@ -1,8 +1,9 @@
 // kubejs/client_scripts/RpgDamageNum_Client_v1.js
-// 💥 RRPG 플로팅 데미지 숫자 — 클라이언트 렌더 (v4 4색 규칙 + 백어택·마나 · 2026-12-31)
+// 💥 RRPG 플로팅 데미지 숫자 — 클라이언트 렌더 (v5 스킬=물리와 같은 흰색 · 2026-12-31)
 //   필요: server_scripts/RpgDamageNum_Server_v1.js (raks:dmg_num)
-//         assets/kubejs/textures/gui/dmg_maple_normal.png · back.png · crit.png · skill.png · heal.png · hurt.png · mana.png
+//         assets/kubejs/textures/gui/dmg_maple_normal.png · back.png · crit.png · heal.png · hurt.png · mana.png
 //         assets/kubejs/textures/gui/dmg_maple_burst.png · dmg_maple_burst_skill.png
+//         (dmg_maple_skill.png 하늘 아틀라스는 2026-12-31 "하늘색 스킬은 그냥 물리랑똑같이 흰색" 이후 쓰지 않는다)
 //   참고: RRPG_NavPing_Client_v1.js 의 검증된 3D→2D 카메라 투영(camBasis · readCamera · FOV)을 같은 식으로 쓴다.
 //
 // ── 무엇을 하나 ──────────────────────────────────────────────────
@@ -14,11 +15,12 @@
 //       · 치명타    (c) : 선명한 보라/바이올렛 (dmg_maple_crit) · 1.40배(47.6px) · '!' ·
 //                         보라 스타버스트(dmg_maple_burst) · 톡 튀는 팝인(0.5→1.35→1.0) · 1.0초
 //                         스킬 치명타(c + s:스킬id)는 보라 1.30배(44px) + '!' + 밝은 보라 버스트(dmg_maple_burst_skill)
-//       · 스킬/마법 (s, 비치명타·비백어택) : 은은한 하늘/아이스 (dmg_maple_skill) · 1.06배(36px) · 0.9초
+//       · 스킬/마법 (s, 비치명타·비백어택) : 일반(n)과 완전히 똑같이 흰색 (dmg_maple_normal) · 1.00배(34px) · 0.85초
+//         (2026-12-31 형락님 "하늘색 스킬은 그냥 물리랑똑같이 흰색" — 아틀라스·크기·표시 시간·모션 모두 일반과 동일. 서버는 k:'s' + s:스킬id 를 그대로 보낸다)
 //       · 체력 회복 (g) : 에메랄드 초록 '+' (dmg_maple_heal) · 0.94배(32px) · 0.9초
 //       · 마나 회복 (m) : 선명한 파랑/블루 '+' (dmg_maple_mana) · 0.94배(32px) · 0.9초
 //       · 본인 피격 (p) : 부드러운 빨강 '-' (dmg_maple_hurt) · 0.96배(32.6px) · 0.8초
-//     우선순위: 치명타(보라) > 백어택(노랑) > 스킬(하늘) > 일반(흰색) · 회복/마나/피격은 별도.
+//     우선순위: 치명타(보라) > 백어택(노랑) > 일반/스킬(흰색) · 회복/마나/피격은 별도.
 //   · 읽기 쉬움 — 모든 아틀라스에 두꺼운 다크 외곽선 + 드롭섀도가 들어 있고, 그 위에 렌더 때
 //     숫자 한 겹을 더 어두운 색(0.06,0.05,0.09 · 알파 0.6)으로 (+2, +2.7px) 뒤에 깔아(그림자 패스)
 //     밝은 설원·사막·용암 위에서도 또렷하다. 글씨 색(텍스처)은 그대로 두고 알파 페이드만
@@ -27,7 +29,7 @@
 //     머리 위 이름표/체력바와 겹치지 않는다. 회복·본인 피격은 플레이어 몸 높이 0.72배에 뜬다.
 //   · 겹침 분산 — 같은 대상을 0.32초 안에 여러 번 때리면 9칸 오프셋(STACK_OFF)을 돌려 가며
 //     좌우/위로 흩뿌린다. 전체 포물선 아크 + 가로 흐름 + 자릿수 팝 지연/물결/계단 + 끝 38% 페이드.
-//   · 최대 동시 표시 48개. 넘치면 우선순위가 낮은 것부터(일반 → 스킬/회복/피격 → 치명타) 가장 오래된 것을
+//   · 최대 동시 표시 48개. 넘치면 우선순위가 낮은 것부터(일반/스킬 → 회복/피격 → 백어택 → 치명타) 가장 오래된 것을
 //     밀어낸다. 광역 사냥에서도 프레임 드랍 없이 상한이 지켜진다.
 //   · 최상단 레이어 — 이름표(RpgLevel_Client)·HUD 들도 RenderGuiEvent$Post 의 LOWEST 를 쓴다.
 //     KubeJS 는 같은 우선순위 리스너를 스크립트 로드 순서(알파벳)대로 부르므로, 리스너 등록을
@@ -50,22 +52,21 @@
   // 0) 아틀라스 · 크기 · 모션 상수
   // ══════════════════════════════════════════════════════════════
   var TEX_BASE = 'kubejs:textures/gui/'
-  var ATLAS_NORMAL = { file: 'dmg_maple_normal.png', w: 658, h: 80, rl: null, ok: -1, retryAt: 0 }
-  var ATLAS_CRIT = { file: 'dmg_maple_crit.png', w: 697, h: 80, rl: null, ok: -1, retryAt: 0 }
-  var ATLAS_SKILL = { file: 'dmg_maple_skill.png', w: 697, h: 80, rl: null, ok: -1, retryAt: 0 }
-  var ATLAS_HEAL = { file: 'dmg_maple_heal.png', w: 720, h: 80, rl: null, ok: -1, retryAt: 0 }
-  var ATLAS_HURT = { file: 'dmg_maple_hurt.png', w: 719, h: 80, rl: null, ok: -1, retryAt: 0 }
-  var ATLAS_BACK = { file: 'dmg_maple_back.png', w: 697, h: 80, rl: null, ok: -1, retryAt: 0 }
-  var ATLAS_MANA = { file: 'dmg_maple_mana.png', w: 720, h: 80, rl: null, ok: -1, retryAt: 0 }
-  var ATLASES = [ATLAS_NORMAL, ATLAS_CRIT, ATLAS_SKILL, ATLAS_HEAL, ATLAS_HURT, ATLAS_BACK, ATLAS_MANA]
+  var ATLAS_NORMAL = { file: 'dmg_maple_normal.png', w: 658, h: 80, rl: null, ok: -1, retryAt: 0 }   // 0 흰색 — 일반 · 스킬(비치명·비백어택)
+  var ATLAS_CRIT = { file: 'dmg_maple_crit.png', w: 697, h: 80, rl: null, ok: -1, retryAt: 0 }     // 1 보라 — 치명타(스킬 치명타 포함)
+  var ATLAS_HEAL = { file: 'dmg_maple_heal.png', w: 720, h: 80, rl: null, ok: -1, retryAt: 0 }     // 2 초록 +
+  var ATLAS_HURT = { file: 'dmg_maple_hurt.png', w: 719, h: 80, rl: null, ok: -1, retryAt: 0 }     // 3 빨강 -
+  var ATLAS_BACK = { file: 'dmg_maple_back.png', w: 697, h: 80, rl: null, ok: -1, retryAt: 0 }     // 4 노랑 ! — 백어택
+  var ATLAS_MANA = { file: 'dmg_maple_mana.png', w: 720, h: 80, rl: null, ok: -1, retryAt: 0 }     // 5 파랑 +
+  //  2026-12-31: 하늘색 스킬 아틀라스(dmg_maple_skill.png) 제거 — 스킬 비치명타는 ATLAS_NORMAL(흰색)을 쓴다
+  var ATLASES = [ATLAS_NORMAL, ATLAS_CRIT, ATLAS_HEAL, ATLAS_HURT, ATLAS_BACK, ATLAS_MANA]
   var BURST = { file: 'dmg_maple_burst.png', w: 128, h: 128, rl: null, ok: -1, retryAt: 0 }
   var BURST_SKILL = { file: 'dmg_maple_burst_skill.png', w: 128, h: 128, rl: null, ok: -1, retryAt: 0 }
   var BURSTS = [null, BURST, BURST_SKILL]
   var UV_H = 80              // 아틀라스 글리프 칸 높이(texture px)
   var DIGIT_H = 34           // 일반 숫자 칸 높이 (GUI px · 잉크 ≈ 24px · 1인칭 기준)
   var CRIT_SCALE = 1.40      // 치명타 1.40배 크게
-  var SKILL_SCALE = 1.06     // 스킬/마법 살짝 크게
-  var SKILL_CRIT_SCALE = 1.30 // 스킬 치명타
+  var SKILL_CRIT_SCALE = 1.30 // 스킬 치명타 (비치명 스킬은 일반과 똑같이 1.00배)
   var BACK_SCALE = 1.12      // 백어택 — 일반보다 살짝 크게
   var HEAL_SCALE = 0.94      // 회복
   var MANA_SCALE = 0.94      // 마나 회복
@@ -75,12 +76,11 @@
     '0': [0, 70, 56], '1': [72, 52, 38], '2': [126, 65, 51], '3': [193, 65, 51], '4': [260, 69, 55],
     '5': [331, 61, 47], '6': [394, 65, 51], '7': [461, 60, 46], '8': [523, 68, 54], '9': [593, 65, 51]
   }
-  var GLYPH_BANG = [660, 37, 27]    // '!' — dmg_maple_crit · dmg_maple_skill 아틀라스 끝
+  var GLYPH_BANG = [660, 37, 27]    // '!' — dmg_maple_crit · dmg_maple_back 아틀라스 끝
   var GLYPH_PLUS = [660, 60, 48]    // '+' — dmg_maple_heal 아틀라스 끝
   var GLYPH_MINUS = [660, 59, 47]   // '-' — dmg_maple_hurt 아틀라스 끝
-  var DUR = 850              // 일반 표시 시간(ms)
+  var DUR = 850              // 일반 · 스킬(비치명·비백어택) 표시 시간(ms)
   var DUR_CRIT = 1000        // 치명타 표시 시간(ms)
-  var DUR_SKILL = 900        // 스킬 표시 시간(ms)
   var DUR_BACK = 950         // 백어택 표시 시간(ms)
   var DUR_HEAL = 900         // 회복 표시 시간(ms)
   var DUR_MANA = 900         // 마나 회복 표시 시간(ms)
@@ -94,30 +94,26 @@
   var DIGIT_POP_STAGGER = 12 // 자릿수 팝인 지연(ms) — 왼쪽부터 차례로 톡톡
   var WAVE_STAGGER = 24      // 자릿수 물결 지연(ms)
   var WAVE_DUR = 210         // 자릿수 물결 한 번 길이(ms)
-  var WAVE_AMP_N = 7         // 일반 자릿수 물결 높이(px)
+  var WAVE_AMP_N = 7         // 일반 · 스킬 자릿수 물결 높이(px)
   var WAVE_AMP_C = 10        // 치명타 자릿수 물결 높이(px)
-  var WAVE_AMP_S = 8         // 스킬
   var WAVE_AMP_B = 9         // 백어택
   var WAVE_AMP_G = 6         // 회복
   var WAVE_AMP_M = 6         // 마나 회복
   var WAVE_AMP_H = 6         // 본인 피격
-  var STEP_N = 2             // 일반 짝/홀 자릿수 계단 높이(px)
+  var STEP_N = 2             // 일반 · 스킬 짝/홀 자릿수 계단 높이(px)
   var STEP_C = 3             // 치명타 짝/홀 자릿수 계단 높이(px)
-  var STEP_S = 2
   var STEP_B = 3
   var STEP_G = 2
   var STEP_M = 2
   var STEP_H = 2
-  var ARC_N = 28             // 일반 포물선 최고 높이(px)
+  var ARC_N = 28             // 일반 · 스킬 포물선 최고 높이(px)
   var ARC_C = 36             // 치명타 포물선 최고 높이(px)
-  var ARC_S = 30             // 스킬
   var ARC_B = 34             // 백어택
   var ARC_G = 26             // 회복
   var ARC_M = 26             // 마나 회복
   var ARC_H = 22             // 본인 피격
-  var DRIFT_N = 14           // 가로 흐름 최대(px)
+  var DRIFT_N = 14           // 가로 흐름 최대(px) — 일반 · 스킬
   var DRIFT_C = 18
-  var DRIFT_S = 16
   var DRIFT_B = 18
   var DRIFT_G = 10
   var DRIFT_M = 10
@@ -136,7 +132,7 @@
   var STACK_OFF = [
     [0, 0], [-46, -6], [46, -6], [-80, -14], [80, -14], [0, -30], [-32, -24], [32, -24], [0, -48]
   ]
-  var PRIO_NORMAL = 1, PRIO_OTHER = 2, PRIO_SKILL = 3, PRIO_BACK = 3, PRIO_CRIT = 4
+  var PRIO_NORMAL = 1, PRIO_OTHER = 2, PRIO_BACK = 3, PRIO_CRIT = 4
 
   var mc = null
   try { mc = Java.loadClass('net.minecraft.client.Minecraft').getInstance() } catch (e0) { mc = null }
@@ -197,7 +193,7 @@
     return GLYPH_DIGITS[ch] || GLYPH_DIGITS['0']
   }
   function priorityOf(p) { return Number(p && p.prio) || PRIO_NORMAL }
-  // 상한을 넘으면 우선순위가 가장 낮은(일반 → 스킬/회복/피격 → 치명타) 것 중 가장 오래된 것을 뺀다
+  // 상한을 넘으면 우선순위가 가장 낮은(일반/스킬 → 회복/피격 → 백어택 → 치명타) 것 중 가장 오래된 것을 뺀다
   function pushPopup(p) {
     var i, pr, low, idx
     if (POPUPS.length >= MAX_POPUPS) {
@@ -242,15 +238,15 @@
       var critLike = false
       if (kind === 'g') {
         // 체력 회복 — 에메랄드 초록 '+'
-        text = '+' + digits; atkid = 3; baseScale = HEAL_SCALE; dur = DUR_HEAL; arc = ARC_G
+        text = '+' + digits; atkid = 2; baseScale = HEAL_SCALE; dur = DUR_HEAL; arc = ARC_G
         waveAmp = WAVE_AMP_G; step = STEP_G; drift = DRIFT_G; burstId = 0; prio = PRIO_OTHER
       } else if (kind === 'm') {
         // 마나 회복 — 선명한 파랑/블루 '+'
-        text = '+' + digits; atkid = 6; baseScale = MANA_SCALE; dur = DUR_MANA; arc = ARC_M
+        text = '+' + digits; atkid = 5; baseScale = MANA_SCALE; dur = DUR_MANA; arc = ARC_M
         waveAmp = WAVE_AMP_M; step = STEP_M; drift = DRIFT_M; burstId = 0; prio = PRIO_OTHER
       } else if (kind === 'p') {
         // 본인 피격 — 부드러운 빨강 '-'
-        text = '-' + digits; atkid = 4; baseScale = HURT_SCALE; dur = DUR_HURT; arc = ARC_H
+        text = '-' + digits; atkid = 3; baseScale = HURT_SCALE; dur = DUR_HURT; arc = ARC_H
         waveAmp = WAVE_AMP_H; step = STEP_H; drift = DRIFT_H; burstId = 0; prio = PRIO_OTHER
       } else if (kind === 'c') {
         // 치명타 — 선명한 보라/바이올렛 + '!' + 보라 스타버스트 (스킬 치명타는 1.30배 · 밝은 보라 버스트)
@@ -267,22 +263,20 @@
         critLike = true
       } else if (kind === 'b') {
         // 백어택 — 선명한 노랑/골드 + '!' (스킬이 백어택이어도 노랑)
-        text = digits + '!'; atkid = 5; baseScale = BACK_SCALE; dur = DUR_BACK; arc = ARC_B
+        text = digits + '!'; atkid = 4; baseScale = BACK_SCALE; dur = DUR_BACK; arc = ARC_B
         waveAmp = WAVE_AMP_B; step = STEP_B; drift = DRIFT_B; burstId = 0; prio = PRIO_BACK
       } else if (kind === 's') {
-        // 스킬/마법(비치명타·비백어택) — 은은한 하늘/아이스 (cr:1 구형 패킷은 치명타로 처리)
-        atkid = 2
+        // 스킬/마법(비치명타·비백어택) — 2026-12-31 형락님 "하늘색 스킬은 그냥 물리랑똑같이 흰색":
+        //   일반(n)과 완전히 같은 흰색 아틀라스(ATLAS_NORMAL) · 1.00배 · 0.85초 · 같은 모션 (아무것도 덮어쓰지 않는다)
+        //   cr:1 구형 패킷은 치명타로 처리 (보라 + '!' + 밝은 보라 버스트 · 1.30배)
         if (crFlag) {
           atkid = 1
           text = digits + '!'; baseScale = SKILL_CRIT_SCALE; dur = DUR_CRIT; arc = ARC_C
           waveAmp = WAVE_AMP_C; step = STEP_C; drift = DRIFT_C; burstId = 2; prio = PRIO_CRIT
           critLike = true
-        } else {
-          text = digits; baseScale = SKILL_SCALE; dur = DUR_SKILL; arc = ARC_S
-          waveAmp = WAVE_AMP_S; step = STEP_S; drift = DRIFT_S; burstId = 0; prio = PRIO_SKILL
         }
       } else {
-        // 일반 공격 — 흰색
+        // 일반 공격 — 흰색 (스킬 비치명타도 이 기본값 그대로)
         text = digits
       }
       var seed = (entId + 3) * 131 + digits.length * 17 + Math.round(dmg * 10) + (now % 100003)
@@ -776,5 +770,5 @@
   } catch (eTick) {}
   if (!tickHookOK) registerHudNow()
 
-  console.info(TAG + '클라 v4 준비 완료 (4색 — 일반 흰색 / 백어택 노랑+! 1.12배 / 치명타 보라+! 1.40배·보라 버스트 / 스킬 하늘 / 회복 초록+ / 마나 파랑+ / 피격 빨강- · 다크 그림자 패스 · 겹침 9칸 · 우선순위 상한 48)')
+  console.info(TAG + '클라 v5 준비 완료 (일반·스킬 흰색 / 백어택 노랑+! 1.12배 / 치명타 보라+! 1.40배·보라 버스트 / 회복 초록+ / 마나 파랑+ / 피격 빨강- · 다크 그림자 패스 · 겹침 9칸 · 우선순위 상한 48)')
 })()

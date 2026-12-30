@@ -1,5 +1,5 @@
 // kubejs/server_scripts/RpgDamageNum_Server_v1.js
-// 💥 RRPG 플로팅 데미지 숫자 — 피해량 수집 · 분류 · 전송 (v4 4색 규칙 + 백어택·마나 · 2026-12-31)
+// 💥 RRPG 플로팅 데미지 숫자 — 피해량 수집 · 분류 · 전송 (v5 스킬=일반과 같은 흰색 표시 · 2026-12-31)
 //   필요: startup_scripts/RpgSkill_Shared_v1.js (스킬 목록 · 차원 ID)
 //   받는 곳: client_scripts/RpgDamageNum_Client_v1.js (NetworkEvents.dataReceived 'raks:dmg_num')
 //   이전: RpgDamagePop_Server_v1.js(2026-12-22 · 글씨 팝업, 'rpg:dmg_pop')를 픽셀 숫자로 대체
@@ -10,10 +10,10 @@
 //     방어력·저항·결계 감소가 끝난 getNewDamage) 로 읽는다.
 //   · 2026-12-31 형락님 [4색 규칙] "흰색 일반 · 노랑 백어택 · 보라 치명 · 초록 회복" (+ 파랑 마나회복):
 //       k:'n' 일반 공격(흰색) · k:'b' 백어택(노랑/골드 + '!' · 등 뒤 타격) · k:'c' 치명타(보라 + '!')
-//       k:'s' 스킬/마법 비치명타·비백어택(은은한 하늘) · k:'g' 체력 회복(초록 '+', LivingHealEvent)
+//       k:'s' 스킬/마법 비치명타·비백어택(클라가 일반과 똑같이 흰색으로 그림 — 2026-12-31 "하늘색 스킬은 그냥 물리랑똑같이 흰색") · k:'g' 체력 회복(초록 '+', LivingHealEvent)
 //       k:'p' 본인 피격(빨강 '-', 피해를 받은 본인에게만) · k:'m' 마나 회복(파랑 '+', 본인에게만)
 //       패킷 cr:1 = 치명타(스킬 치명타면 s:스킬id 도 함께 — 클라가 1.30배 + 밝은 보라 버스트),
-//            ba:1 = 백어택(등 뒤 타격). 우선순위: 치명타(보라) > 백어택(노랑) > 스킬(하늘) > 일반(흰색)
+//            ba:1 = 백어택(등 뒤 타격). 우선순위: 치명타(보라) > 백어택(노랑) > 일반/스킬(흰색)
 //            (백어택+치명타 동시에는 k:'c' + ba:1 — 보라 치명타 + 버스트로 표시)
 //       체력 회복(g)은 2 이상만 · 120ms 합산. 마나 회복(m)은 raks_job_mana 증가를 매 틱 감시해
 //       2 이상 · 120ms 합산 (자연 재생 +2/초 도 파랑 '+2' 로 표시 · 직업 변경·첫 관측은 표시 안 함).
@@ -624,7 +624,7 @@
       if (now - e.at < 40) { keep.push(e); continue }
       var cast = CAST_RECENT[e.uuid]
       var isSkill = !e.fixedKind && !!cast && (now - cast.at <= 160) && (e.at >= cast.at - 140)
-      // 4색 규칙 우선순위: 치명타(보라) > 백어택(노랑) > 스킬(하늘) > 일반(흰색)
+      // 표시 우선순위: 치명타(보라) > 백어택(노랑) > 일반/스킬(흰색) — k:'s' 는 유지(스킬 치명타 버스트·skillId 분류용)하고 색은 클라가 흰색으로 그린다
       var kind = e.fixedKind ? e.fixedKind : (e.crit ? 'c' : (e.back ? 'b' : (isSkill ? 's' : 'n')))
       var skillId = isSkill ? cast.id : ''
       var critFlag = (e.crit && !e.fixedKind) ? 1 : 0
@@ -712,5 +712,5 @@
     })
   } catch (eReg4) { console.error(TAG + ' ServerEvents.tick 등록 실패: ' + eReg4) }
 
-  console.info(TAG + '서버 v4 준비 완료 (afterHurt 최종 피해 · 일반/백어택/치명타/스킬/회복/피격/마나 7종 분류 · 백어택 내적 ' + BACK_DOT + ' · 마나 ' + MIN_MANA + ' 이상 ' + MANA_COALESCE_MS + 'ms 합산 · 몸통 높이 0.45~0.65h + 수평 0.45~0.95블록 분산 · raks:dmg_num 32블록 RRPG 전송)')
+  console.info(TAG + '서버 v5 준비 완료 (afterHurt 최종 피해 · 일반/백어택/치명타/스킬/회복/피격/마나 7종 분류 · 스킬 비치명은 클라에서 일반과 같은 흰색 · 백어택 내적 ' + BACK_DOT + ' · 마나 ' + MIN_MANA + ' 이상 ' + MANA_COALESCE_MS + 'ms 합산 · 몸통 높이 0.45~0.65h + 수평 0.45~0.95블록 분산 · raks:dmg_num 32블록 RRPG 전송)')
 })()
