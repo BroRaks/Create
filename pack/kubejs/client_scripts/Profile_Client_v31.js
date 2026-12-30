@@ -24,6 +24,10 @@
 //     바닐라 통계를, 파티는 FTB Teams 클라이언트 관리자(내 팀)를 읽는다. 서버 스크립트는 건드리지 않는다.
 //   · 기존 기능·패킷(profile:open / save / manage_refresh / open_manage / add_title / edit_title /
 //     remove_title / admin_update_player / admin_toggle_unlock)·명령어·권한 규칙은 v30 과 같다.
+//   · 칭호 등급 (2026-12-30): /프로필 관리 → 칭호관리(정의)에서 칭호 추가·수정 시 채팅 반짝 칭호와 같은
+//     5등급(일반 common · 희귀 rare · 전설 legendary · 신화 mythic · 이벤트 event)을 고른다.
+//     profile_titles 8번째 칸 grade 로 저장·전송되고(없으면 common 폴백), 목록 타일·편집 줄에 등급 배지가 보인다.
+//     등급 색은 startup Chat_Shared_v1.js GRADES 와 같다. 유저 화면의 칭호 색 직접 선택은 되살리지 않는다.
 //   · 텍스처가 없거나 못 읽으면 모든 부품이 fill 그리기로 자동 폴백한다.
 
 (() => {
@@ -195,6 +199,72 @@
   TH.headText = TH.ink
   TH.headDim = TH.inkSoft
   TH.tabSelText = TH.ink
+
+  // ═══════════════════════════════════════════════════════════════
+  // 칭호 등급 — 채팅 반짝 칭호(Chat_Shared_v1.js GRADES)와 같은 5등급 · 같은 색
+  //   profile_titles 8번째 칸 grade (없으면 common 폴백) · 관리자 칭호관리(정의) 탭 전용
+  // ═══════════════════════════════════════════════════════════════
+  var GRADE_KEYS = ['common', 'rare', 'legendary', 'mythic', 'event']
+  var GRADE_SRC = {
+    common: { label: '일반', col: 0xBECADA, hint: '관리자가 정한 색으로 차분하게 보여요' },
+    rare: { label: '희귀', col: 0x6EBEFF, hint: '채팅창에서 푸른빛으로 반짝여요' },
+    legendary: { label: '전설', col: 0xFF9C4E, hint: '채팅창에서 금빛으로 반짝여요' },
+    mythic: { label: '신화', col: 0xEC8CFF, hint: '채팅창에서 무지개빛으로 반짝여요' },
+    event: { label: '이벤트', col: 0x78F2C4, hint: '채팅창에서 민트빛으로 반짝여요' }
+  }
+  var GRADES = (function () {
+    var out = {}
+    try {
+      var cs = global.ChatShared
+      if (cs && cs.GRADES) {
+        for (var i = 0; i < GRADE_KEYS.length; i++) {
+          var k = GRADE_KEYS[i]
+          var cd = cs.GRADES[k]
+          if (!cd) continue
+          if (cd.name) GRADE_SRC[k].label = String(cd.name)
+          if (cd.col && cd.col.length >= 3) {
+            GRADE_SRC[k].col = ((Number(cd.col[0]) & 0xFF) << 16) | ((Number(cd.col[1]) & 0xFF) << 8) | (Number(cd.col[2]) & 0xFF)
+          }
+        }
+      }
+    } catch (eGr) { }
+    for (var j = 0; j < GRADE_KEYS.length; j++) {
+      var kk = GRADE_KEYS[j]
+      var src = GRADE_SRC[kk]
+      var r = (src.col >> 16) & 0xFF
+      var gg = (src.col >> 8) & 0xFF
+      var b = src.col & 0xFF
+      // 베이지 양피지 위에서도 읽히게 같은 색을 어둡게(38%) — 등급 배지 글자 · 테두리
+      var deep = (0xFF000000 | ((Math.round(r * 0.38) & 0xFF) << 16) | ((Math.round(gg * 0.38) & 0xFF) << 8) | (Math.round(b * 0.38) & 0xFF)) | 0
+      out[kk] = { key: kk, label: src.label, hint: src.hint, col: (0xFF000000 | src.col) | 0, deep: deep }
+    }
+    return out
+  })()
+
+  // 등급 이름 정규화 — 'legend' 는 'legendary' 별칭, 모르는 값·빈 칸은 common 폴백
+  function normGrade(g) {
+    var s = String(g === undefined || g === null ? '' : g).replace(/^\s+|\s+$/g, '').toLowerCase()
+    if (s === 'legend') s = 'legendary'
+    if (GRADES[s]) return s
+    return 'common'
+  }
+  function gradeOf(g) { return GRADES[normGrade(g)] }
+  function lerpCol(a, b, t) {
+    a = a | 0
+    b = b | 0
+    var aa = (a >>> 24) & 0xFF
+    var ba = (b >>> 24) & 0xFF
+    var ar = (a >> 16) & 0xFF
+    var br = (b >> 16) & 0xFF
+    var ag = (a >> 8) & 0xFF
+    var bg = (b >> 8) & 0xFF
+    var ab = a & 0xFF
+    var bb = b & 0xFF
+    return (((Math.round(aa + (ba - aa) * t) & 0xFF) << 24) |
+      ((Math.round(ar + (br - ar) * t) & 0xFF) << 16) |
+      ((Math.round(ag + (bg - ag) * t) & 0xFF) << 8) |
+      (Math.round(ab + (bb - ab) * t) & 0xFF)) | 0
+  }
 
   // ═══════════════════════════════════════════════════════════════
   // 텍스처
@@ -663,6 +733,34 @@
     }
     if (fillCol) fillRect(g, x + 2, y + 1, w - 4, h - 2, withAlpha(fillCol, 150))
     drawCenterStr(g, font, fitText(font, text, w - 4), x + Math.floor(w / 2), y + Math.floor((h - 8) / 2), textCol || TH.inkSoft, false)
+  }
+
+  // 등급 배지 — 양피지 위에서 읽히는 작은 색 칩 (관리 화면 목록 타일·편집 줄)
+  function gradeBadgeW(font, key) {
+    var gi = gradeOf(key)
+    var bw = textWidth(font, gi.label) + 10
+    return bw < 20 ? 20 : bw
+  }
+  function drawGradeBadge(g, font, x, y, w, h, key) {
+    var gi = gradeOf(key)
+    fillRect(g, x, y, w, h, lerpCol(TH.paperHi, gi.col, 0.26))
+    boxBorder(g, x, y, w, h, gi.deep)
+    fillRect(g, x + 1, y + 1, w - 2, 1, withAlpha(0xFFFFFFFF, 70))
+    drawCenterStr(g, font, fitText(font, gi.label, w - 4), x + Math.floor(w / 2), y + Math.floor((h - 8) / 2), gi.deep, false)
+  }
+
+  // 등급 선택 칩 — 색상 팔레트 순환 버튼과 같은 톤. 선택된 칩만 세이지 올리브(금색 버튼)로 차오른다
+  function drawGradeChip(g, font, x, y, w, h, key, selected, hovered) {
+    var gi = gradeOf(key)
+    drawBtn(g, font, x, y, w, h, '', { kind: selected ? 'gold' : 'wood', hovered: hovered })
+    var tw = textWidth(font, gi.label)
+    var contentW = 5 + 3 + tw
+    var sx = x + Math.floor((w - contentW) / 2)
+    var ty = y + Math.floor((h - 8) / 2)
+    var cy = y + Math.floor(h / 2)
+    fillRect(g, sx, cy - 2, 5, 5, gi.col)
+    boxBorder(g, sx, cy - 2, 5, 5, gi.deep)
+    drawStr(g, font, fitText(font, gi.label, w - 12), sx + 8, ty, selected ? TH.offwhite : gi.deep, selected)
   }
 
   // 착용 칭호 리본 (세이지 올리브 띠 + 오프화이트 글자)
@@ -2322,7 +2420,7 @@
   NetworkEvents.dataReceived('profile:open_manage', event => {
     var mc = McMinecraft.getInstance()
     var MU_W = 348
-    var MU_H = 292
+    var MU_H = 310
 
     var titles = []
     var players = []
@@ -2339,6 +2437,7 @@
     var newIconText = ''
     var newDescText = ''
     var newTitleHidden = false
+    var newTitleGrade = 'common'
     var presetIdx = 0
     var editingName = null
     var listMode = 'delete'
@@ -2441,6 +2540,7 @@
       newIconText = ''
       newDescText = ''
       newTitleHidden = false
+      newTitleGrade = 'common'
       if (newTitleBox) {
         newTitleBox.setEditable(true)
         newTitleBox.setValue('')
@@ -2481,6 +2581,7 @@
       newIconText = t.icon || ''
       newDescText = t.desc || ''
       newTitleHidden = !!t.hidden
+      newTitleGrade = normGrade(t.grade)
       if (newIconBox) newIconBox.setValue(newIconText)
       if (newDescBox) newDescBox.setValue(newDescText)
       if (newCondTargetBox) newCondTargetBox.setValue(newTargetText)
@@ -2495,7 +2596,7 @@
       var p
       for (i = 0; i < rawTitles.size(); i++) {
         p = String(rawTitles.getString(i)).split('|')
-        nt.push({ name: p[0] || '없음', color: p[1] || 'gold', mode: p[2] || 'free', cond: p[3] || 'none', icon: p[4] || '', desc: p[5] || '', hidden: p[6] === '1' })
+        nt.push({ name: p[0] || '없음', color: p[1] || 'gold', mode: p[2] || 'free', cond: p[3] || 'none', icon: p[4] || '', desc: p[5] || '', hidden: p[6] === '1', grade: normGrade(p[7]) })
       }
       titles = nt
       var rawPlayers = dd.getList('players', 8)
@@ -2559,25 +2660,25 @@
           newCondTargetBox = new McEditBox(this.font, 0, 0, 78, 16, Text.of('대상 ID'))
           newCondTargetBox.setMaxLength(48)
           newCondTargetBox.setValue(newTargetText)
-          put(newCondTargetBox, 162, 106, 78, 16)
+          put(newCondTargetBox, 162, 124, 78, 16)
           this.addRenderableWidget(newCondTargetBox)
 
           newCondCountBox = new McEditBox(this.font, 0, 0, 38, 16, Text.of('수량'))
           newCondCountBox.setMaxLength(7)
           newCondCountBox.setValue(newCountText)
-          put(newCondCountBox, 294, 106, 38, 16)
+          put(newCondCountBox, 294, 124, 38, 16)
           this.addRenderableWidget(newCondCountBox)
 
           newIconBox = new McEditBox(this.font, 0, 0, 66, 15, Text.of('아이콘 ID'))
           newIconBox.setMaxLength(48)
           newIconBox.setValue(newIconText)
-          put(newIconBox, 118, 141, 66, 15)
+          put(newIconBox, 118, 159, 66, 15)
           this.addRenderableWidget(newIconBox)
 
           newDescBox = new McEditBox(this.font, 0, 0, 80, 15, Text.of('한 줄 설명'))
           newDescBox.setMaxLength(40)
           newDescBox.setValue(newDescText)
-          put(newDescBox, 256, 141, 80, 15)
+          put(newDescBox, 256, 159, 80, 15)
           this.addRenderableWidget(newDescBox)
 
           targetNickBox = new McEditBox(this.font, 0, 0, 110, 16, Text.of('닉네임'))
@@ -2705,8 +2806,11 @@
 
     function drawManageTitles(g, font, mx, my, px, py, cx) {
       var ct = COND_TYPES[newCondTypeIdx]
+      // 편집 줄의 현재 등급 배지 — 새 칭호·수정 중인 칭호에 지금 골라 둔 등급이 한눈에 보인다
+      var curGradeW = gradeBadgeW(font, newTitleGrade)
+      drawGradeBadge(g, font, cx + 264 - curGradeW, py + 27, curGradeW, 13, newTitleGrade)
       if (editingName) {
-        drawStr(g, font, fitText(font, '수정 중: [' + editingName + '] (이름은 못 바꿔요)', 178), cx + 4, py + 30, TH.inkGold, false)
+        drawStr(g, font, fitText(font, '수정 중: [' + editingName + '] (이름은 못 바꿔요)', 250 - curGradeW), cx + 4, py + 30, TH.inkGold, false)
       } else {
         drawStr(g, font, '새 칭호 이름', cx + 4, py + 30, TH.ink, false)
       }
@@ -2733,7 +2837,7 @@
           if (editingName) {
             mc.player.sendData('profile:edit_title', {
               name: editingName, color: newTitleColor, mode: newTitleMode, cond: buildCondStr(),
-              icon: cleanIcon, desc: cleanDesc, hidden: newTitleHidden ? '1' : '0'
+              icon: cleanIcon, desc: cleanDesc, hidden: newTitleHidden ? '1' : '0', grade: newTitleGrade
             })
             cancelEdit()
           } else {
@@ -2742,12 +2846,13 @@
             if (titleByName(tName)) return
             mc.player.sendData('profile:add_title', {
               name: tName, color: newTitleColor, mode: newTitleMode, cond: buildCondStr(),
-              icon: cleanIcon, desc: cleanDesc, hidden: newTitleHidden ? '1' : '0'
+              icon: cleanIcon, desc: cleanDesc, hidden: newTitleHidden ? '1' : '0', grade: newTitleGrade
             })
             if (newTitleBox) newTitleBox.setValue('')
             if (newIconBox) newIconBox.setValue('')
             if (newDescBox) newDescBox.setValue('')
             newTitleHidden = false
+            newTitleGrade = 'common'
           }
         }
       })
@@ -2768,13 +2873,34 @@
         })
       }
 
+      // 등급 줄 — 채팅 반짝 칭호 5등급 (일반·희귀·전설·신화·이벤트) · 색상 순환 버튼과 같은 톤의 선택 칩
+      drawStr(g, font, '등급', cx + 4, py + 98, TH.ink, false)
+      for (var gIdx = 0; gIdx < GRADE_KEYS.length; gIdx++) {
+        var gKey = GRADE_KEYS[gIdx]
+        var gx = cx + 32 + gIdx * 46
+        var gy = py + 94
+        var gHov = hit(mx, my, gx, gy, 44, 16)
+        var gInfo = gradeOf(gKey)
+        drawGradeChip(g, font, gx, gy, 44, 16, gKey, newTitleGrade === gKey, gHov)
+        if (gHov) {
+          hoverTip = [
+            { text: '등급 · ' + gInfo.label, color: gInfo.deep },
+            { text: gInfo.hint, color: TH.inkGold }
+          ]
+        }
+        clickAreas.push({
+          x: gx, y: gy, w: 44, h: 16,
+          fn: (function (key) { return function () { newTitleGrade = key } })(gKey)
+        })
+      }
+
       var condActive = (newTitleMode === 'cond')
-      drawStr(g, font, '조건 (조건해금일 때)  종류 / 대상 / 수량', cx + 4, py + 95, condActive ? TH.ink : TH.inkFaint, false)
-      drawBtn(g, font, cx + 4, py + 106, 88, 16, ct.label,
-        { kind: condActive ? 'gold' : 'wood', active: condActive, hovered: hit(mx, my, cx + 4, py + 106, 88, 16), color: condActive ? TH.ink : null, shadow: false })
+      drawStr(g, font, '조건 (조건해금일 때)  종류 / 대상 / 수량', cx + 4, py + 113, condActive ? TH.ink : TH.inkFaint, false)
+      drawBtn(g, font, cx + 4, py + 124, 88, 16, ct.label,
+        { kind: condActive ? 'gold' : 'wood', active: condActive, hovered: hit(mx, my, cx + 4, py + 124, 88, 16), color: condActive ? TH.ink : null, shadow: false })
       if (condActive) {
         clickAreas.push({
-          x: cx + 4, y: py + 106, w: 88, h: 16,
+          x: cx + 4, y: py + 124, w: 88, h: 16,
           fn: function () {
             newCondTypeIdx = (newCondTypeIdx + 1) % COND_TYPES.length
             var nct = COND_TYPES[newCondTypeIdx]
@@ -2787,11 +2913,11 @@
       }
 
       var hasPreset = condActive && ct.needsTarget && ct.presets.length > 0
-      drawBtn(g, font, cx + 178, py + 106, 46, 16, '프리셋',
-        { kind: 'wood', active: hasPreset, hovered: hit(mx, my, cx + 178, py + 106, 46, 16) })
+      drawBtn(g, font, cx + 178, py + 124, 46, 16, '프리셋',
+        { kind: 'wood', active: hasPreset, hovered: hit(mx, my, cx + 178, py + 124, 46, 16) })
       if (hasPreset) {
         clickAreas.push({
-          x: cx + 178, y: py + 106, w: 46, h: 16,
+          x: cx + 178, y: py + 124, w: 46, h: 16,
           fn: function () {
             presetIdx = (presetIdx + 1) % ct.presets.length
             if (newCondTargetBox) newCondTargetBox.setValue(ct.presets[presetIdx].id)
@@ -2800,14 +2926,14 @@
       }
 
       var preview = condActive ? formatCondText('cond', buildCondStr()) : '(조건 없음)'
-      drawStr(g, font, fitText(font, preview, 186), cx + 4, py + 128, TH.inkFaint, false)
+      drawStr(g, font, fitText(font, preview, 186), cx + 4, py + 146, TH.inkFaint, false)
 
       var heldOk = condActive && (ct.id === 'mine_block' || ct.id === 'has_item' || ct.id === 'place_block' || ct.id === 'use_item')
-      drawBtn(g, font, cx + 196, py + 124, 70, 14, '손 아이템',
-        { kind: 'wood', active: heldOk, hovered: hit(mx, my, cx + 196, py + 124, 70, 14) })
+      drawBtn(g, font, cx + 196, py + 142, 70, 14, '손 아이템',
+        { kind: 'wood', active: heldOk, hovered: hit(mx, my, cx + 196, py + 142, 70, 14) })
       if (heldOk) {
         clickAreas.push({
-          x: cx + 196, y: py + 124, w: 70, h: 14,
+          x: cx + 196, y: py + 142, w: 70, h: 14,
           fn: function () {
             try {
               var held = String(mc.player.getMainHandItem().id)
@@ -2819,14 +2945,14 @@
         })
       }
 
-      drawStr(g, font, '아이콘', cx + 4, py + 145, TH.ink, false)
+      drawStr(g, font, '아이콘', cx + 4, py + 163, TH.ink, false)
       var prevIcon = String(newIconText || '').trim()
       if (prevIcon && prevIcon.indexOf(':') < 0) prevIcon = 'minecraft:' + prevIcon
-      try { var prevSt = displayStackOf(prevIcon || 'minecraft:enchanted_book'); if (prevSt) g.renderItem(prevSt, cx + 34, py + 140) } catch (e) { }
-      drawBtn(g, font, cx + 120, py + 141, 44, 15, '손아이템',
-        { kind: 'wood', hovered: hit(mx, my, cx + 120, py + 141, 44, 15) })
+      try { var prevSt = displayStackOf(prevIcon || 'minecraft:enchanted_book'); if (prevSt) g.renderItem(prevSt, cx + 34, py + 158) } catch (e) { }
+      drawBtn(g, font, cx + 120, py + 159, 44, 15, '손아이템',
+        { kind: 'wood', hovered: hit(mx, my, cx + 120, py + 159, 44, 15) })
       clickAreas.push({
-        x: cx + 120, y: py + 141, w: 44, h: 15,
+        x: cx + 120, y: py + 159, w: 44, h: 15,
         fn: function () {
           try {
             var held = String(mc.player.getMainHandItem().id)
@@ -2837,9 +2963,9 @@
           } catch (e) { }
         }
       })
-      drawStr(g, font, '설명', cx + 170, py + 145, TH.ink, false)
+      drawStr(g, font, '설명', cx + 170, py + 163, TH.ink, false)
 
-      var listY = py + 178
+      var listY = py + 196
       var viewH = 100
       if (confirmDeleteName) {
         drawStr(g, font, fitText(font, '정말 [' + confirmDeleteName + '] 칭호를 삭제할까요?', 262), cx + 4, listY - 11, TH.danger, false)
@@ -2870,7 +2996,7 @@
 
         var removable = []
         for (var i2 = 0; i2 < titles.length; i2++) if (titles[i2].name !== '없음') removable.push(titles[i2])
-        var rows = Math.ceil(removable.length / 3)
+        var rows = Math.ceil(removable.length / 2)
         manageMaxScroll = Math.max(0, rows * 22 - viewH)
         if (manageScroll > manageMaxScroll) manageScroll = manageMaxScroll
         listRect = { x: cx, y: listY, w: 268, h: viewH, tab: 'titles' }
@@ -2879,23 +3005,32 @@
         try {
           for (var i3 = 0; i3 < removable.length; i3++) {
             var t = removable[i3]
-            var bx2 = cx + 4 + (i3 % 3) * 88
-            var by2 = listY + Math.floor(i3 / 3) * 22 - manageScroll
+            // 2열 타일 — 왼쪽에 등급 배지(색 + 한글 이름), 오른쪽에 관리자 고정 색 칭호 이름
+            var tbw = 126
+            var bx2 = cx + 4 + (i3 % 2) * 134
+            var by2 = listY + Math.floor(i3 / 2) * 22 - manageScroll
             if (by2 + 18 < listY || by2 > listY + viewH) continue
             var inView = (my >= listY && my <= listY + viewH)
-            var hov = inView && hit(mx, my, bx2, by2, 84, 18)
+            var hov = inView && hit(mx, my, bx2, by2, tbw, 18)
+            var selTile = (editingName === t.name)
+            drawBtn(g, font, bx2, by2, tbw, 18, '', { kind: 'wood', hovered: hov, selected: selTile })
+            if (selTile) drawBorder(g, bx2, by2, tbw, 18, TH.sage, 1)
+            var gw2 = gradeBadgeW(font, t.grade)
+            drawGradeBadge(g, font, bx2 + 4, by2 + 4, gw2, 11, t.grade)
+            var tx2 = bx2 + 4 + gw2 + 4
             var label = (listMode === 'edit' ? '[~] ' : '[-] ') + t.name
-            drawBtn(g, font, bx2, by2, 84, 18, label,
-              { kind: 'wood', hovered: hov, selected: editingName === t.name, color: inkSafe(colorInt(t.color)) })
+            drawStr(g, font, fitText(font, label, bx2 + tbw - tx2 - 3), tx2, by2 + 5, inkSafe(colorInt(t.color)), false)
             if (hov) {
+              var htGrade = gradeOf(t.grade)
               hoverTip = [
                 { text: t.name, color: inkSafe(colorInt(t.color)) },
+                { text: '등급: ' + htGrade.label, color: htGrade.deep },
                 { text: '조건: ' + formatCondText(t.mode, t.cond), color: TH.inkGold }
               ]
             }
             if (inView) {
               clickAreas.push({
-                x: bx2, y: Math.max(listY, by2), w: 84, h: Math.min(listY + viewH, by2 + 18) - Math.max(listY, by2),
+                x: bx2, y: Math.max(listY, by2), w: tbw, h: Math.min(listY + viewH, by2 + 18) - Math.max(listY, by2),
                 fn: (function (item) {
                   return function () {
                     if (listMode === 'edit') beginEdit(item)
@@ -3021,7 +3156,7 @@
       }
 
       var ulY = py + 193
-      var uViewH = 86
+      var uViewH = MU_H - 206
       drawStr(g, font, curPlayer ? (curPlayer.username + ' 님 칭호 지급/회수 (클릭)') : '칭호 지급/회수', cx + 4, ulY - 12, TH.ink, false)
 
       var grantable = []
@@ -3046,9 +3181,12 @@
           var col = isFree ? TH.green : (isUnl ? TH.green : TH.grey)
           drawBtn(g, font, bx2, by2, 84, 18, prefix + t.name,
             { kind: 'wood', active: !!curPlayer && !isFree, hovered: hov, color: curPlayer && !isFree ? TH.creamGold : TH.creamDim })
+          var uGrade = gradeOf(t.grade)
+          fillRect(g, bx2 + 3, by2 + 16, 78, 2, uGrade.col)
           if (hov) {
             hoverTip = [
               { text: t.name, color: inkSafe(colorInt(t.color)) },
+              { text: '등급: ' + uGrade.label, color: uGrade.deep },
               { text: '조건: ' + formatCondText(t.mode, t.cond), color: TH.inkGold },
               { text: isUnl ? '클릭: 회수' : '클릭: 지급', color: col }
             ]
