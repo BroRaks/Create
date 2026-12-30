@@ -1,4 +1,12 @@
-// RRPG 차원 (kubejs:rrpg) — 공허 월드 + 시작 섬(v14 시작 지점 (-497,68,269) · 도로 16노선 재배치 · 사냥터 포켓 24곳 고른 분산 · 도로 위 건축물 0 · 표지판 0기) + 사냥터 보호/안내
+// RRPG 차원 (kubejs:rrpg) — 공허 월드 + 시작 섬(v16 새 동선 13구간 S01~S14 · 사냥터 공터 H1~H14 14곳 · 보스 입구 (443,-285) · 다음 섬 포탈 (544,148) · 표지판 0기) + 사냥터 보호/안내
+//
+// ── 2026-12-30 v16 새 동선 — 스케치 1000031251 1:1 정합 (공용 데이터 RRPG_World_Shared_v1.js V13DATA) ──
+//   · 도로 16노선 → 새 길 13구간(s01~s14 · 3,674b · 폭 9.4칸=base 1.7/half 4.7): 시작 관문(-497,269) → 1구역 교차로 → 2구역 → 3구역 → 4구역 순환 + 보스/다음 섬 갈래.
+//   · 사냥터 포켓 24곳 → 사냥터 공터 H1~H14 14곳(r15 · 도로 가장자리에서 19.6~20.1칸).
+//   · 관문 4곳: ① 초원 고개(-266,370) ② 거목 협곡 아치교(-104,43) ③ 바위 협곡 관문(21,-172) ④ 남동 협곡 다리(75,170).
+//   · 협곡 다리 3곳은 새 도로가 협곡 ft 1~4 셀을 지나므로 BRIDGE_CELLS 격자(다리 구간 칸)로 상판 높이를 판정하고, 지형은 협곡 바닥으로 두고 rrpgTaskGorgeBridges 가 상판·홍예를 얹는다.
+//   · 보스 입구 예약 rrpgReserve(443,-285,14,'void_pad') · 동쪽 부두는 shore(544,148)→pier(554,158) 대각 잔교.
+//   · 완료 표식 rrpg_built_v16. v15 이하 섬 서버는 OP 수동 /rrpg 1섬 재생성 때 시작 섬(본섬 ±640)을 다시 만든다(부팅 자동 생성 OFF).
 //
 // ── 2026-12-28 v14 시작 섬 — 시작 지점 (-497,68,269) · 도로 재배치 · 도로 위 건축물 0 ──
 //   · 시작 지점: 서쪽 초원 해안 곶 (-497, 68, 269). 도착 마당(10×11) + 아치 관문(반폭 동적: 기둥이 도로 가장자리 밖 여유 ≥1칸) =
@@ -113,9 +121,9 @@ var RRPG_SAFE_ISLAND = {
 }
 // 안전구역 섬 생성 스캔 반경 (자연형 섬 최대 반경 60 + 물가 모래톱 2.5 + 여유)
 var RRPG_SAFE_SCAN = 66
-// 시작 섬 생성 완료 표식 — v15(2026-12-29: 1섬 호수·개울 연결·해안 둑·댐 — 물길 유출 0 · 모래·자갈 낙하 방지)
-var RRPG_BUILT_KEY = 'rrpg_built_v15'
-var RRPG_LEGACY_BUILT_KEY = 'rrpg_built_v14'      // v14 이하 → v15: 시작 섬 전체 재생성
+// 시작 섬 생성 완료 표식 — v16(2026-12-30: 새 동선 13구간 + 사냥터 공터 H1~H14 + 보스 입구(443,-285) · 다음 섬 포탈(544,148) 이동)
+var RRPG_BUILT_KEY = 'rrpg_built_v16'
+var RRPG_LEGACY_BUILT_KEY = 'rrpg_built_v15'      // v15 이하 → v16: 시작 섬 전체 재생성
 var RRPG_LEGACY8_BUILT_KEY = 'rrpg_built_v12'
 var RRPG_LEGACY7_BUILT_KEY = 'rrpg_built_v11'
 var RRPG_LEGACY6_BUILT_KEY = 'rrpg_built_v10'
@@ -461,6 +469,14 @@ function rrpgSurfaceId(x, z, h) {
   if ((ft === 5 || ft === 7) && rrpgWaterYAt(x, z) < 0) return zn >= 4 ? 'minecraft:deepslate' : 'minecraft:stone'
   // 교량 상판 아래(협곡 바닥·강바닥) · 물밑 — 길 포장보다 먼저
   if (ft === 6 || ft === 7) return (ft === 7 || hp2 < 0.6) ? ((ft === 7) ? 'minecraft:gravel' : 'minecraft:tuff') : 'minecraft:deepslate'
+  // v16: 새 동선의 협곡 다리 구간(ft 1~4 셀)도 다리 밑은 협곡 벽·바닥 암반으로 둔다(도로 포장하지 않음 · 상판·홍예는 rrpgTaskGorgeBridges)
+  if (ft === 1 || ft === 3 || ft === 2 || ft === 4) {
+    if (w.starterBridgeDeckYAt && w.starterBridgeDeckYAt(x, z) >= 0) {
+      if (ft === 1 || ft === 3) return zn >= 4 ? 'minecraft:deepslate' : 'minecraft:stone'
+      if (ft === 2) return (hp2 < 0.55) ? 'minecraft:tuff' : 'minecraft:deepslate'
+      return (hp2 < 0.5) ? 'minecraft:tuff' : 'minecraft:cobbled_deepslate'
+    }
+  }
   if (rrpgWaterYAt(x, z) >= 0) return (hp2 < 0.55) ? 'minecraft:gravel' : 'minecraft:sand'
   // 깔끔한 포석 도로 — 무작위 혼합 없이 구역별 한 가지 톤으로 통일 (협곡 가장자리 사면 램프 위에서도 도로가 이기게 협곡 바닥/벽보다 먼저)
   if (w.starterRoadDistance) {
@@ -749,9 +765,9 @@ function rrpgResetReserved() {
   for (i = 0; i < gs.length; i++) rrpgReserve(gs[i].x, gs[i].z, 5)
   var bp = w.STARTER.bossPad
   if (bp) rrpgReserve(bp.x, bp.z, (bp.r || 4.5) + 2.5)
-  // 2026-12-29 형락님 "미리 근처에는 안생기게 밀어둬" — 공허의 꽃 보스존 입구(487,38) 뿌리·덩굴 돔 신전 반경 14블록 예약
+  // 2026-12-30 v16 — 공허의 꽃 보스존 입구를 (443,-285)로 이동(형락님 스케치 보라 점) — 반경 14블록 예약
   //   → 1섬을 새로 만들 때부터 제단 주변에 나무·수풀·바위가 자리지 않는다 (기존 나무는 RpgBossVoid ensurePad 가 r<=11 정리)
-  rrpgReserve(487, 38, 14, 'void_pad')
+  rrpgReserve(443, -285, 14, 'void_pad')
   var st = w.islandById('starter')
   for (i = 0; i < st.pois.length; i++) {
     var p = st.pois[i]
@@ -2400,7 +2416,7 @@ function rrpgStartBuild(server, force, safeMode) {
     forceloadOn: false
   }
   RRPG_JOB = job
-  var how = safeOnly ? '안전구역(모험가 마을)만 재생성 — 본섬 ±640 미포함' : (legacyNew ? '1섬(본섬 ±640)만 재생성 — 안전구역 섬 미포함 (구버전(v13 이하) 섬 → v14 시작 지점 -497,68,269 · 도로 16노선 재배치 · 포켓 24곳 고른 분산 · 도로 위 건축물 0)' : (fullClear ? '1섬(본섬 ±640)만 재생성 — 안전구역 섬 미포함 (v14 시작 지점 -497,68,269 · 도로 16노선 재배치 · 포켓 24곳 고른 분산 · 도로 위 건축물 0)' : (legacy5 ? '1섬(본섬 ±640)만 재생성 — 안전구역 섬 미포함 (구버전(v5) 섬 → v14)' : (v4 ? '1섬(본섬 ±640)만 재생성 — 안전구역 섬 미포함 (구버전(v4) 섬 → v14)' : (v3 ? '1섬(본섬 ±640)만 재생성 — 안전구역 섬 미포함 (구버전(v3) 섬 → v14)' : '1섬(본섬 ±640)만 재생성 — 안전구역 섬 미포함 (새 시작 섬 생성 v14 시작 지점 -497,68,269 · 도로 16노선 재배치 · 포켓 24곳 고른 분산 · 도로 위 건축물 0)')))))
+  var how = safeOnly ? '안전구역(모험가 마을)만 재생성 — 본섬 ±640 미포함' : (legacyNew ? '1섬(본섬 ±640)만 재생성 — 안전구역 섬 미포함 (구버전(v15 이하) 섬 → v16 새 동선 13구간 S01~S14 · 사냥터 공터 H1~H14 14곳 · 보스 입구 (443,-285) · 다음 섬 포탈 (544,148) · 도로 위 건축물 0)' : (fullClear ? '1섬(본섬 ±640)만 재생성 — 안전구역 섬 미포함 (v16 새 동선 13구간 S01~S14 · 사냥터 공터 H1~H14 14곳 · 보스 입구 (443,-285) · 다음 섬 포탈 (544,148) · 도로 위 건축물 0)' : (legacy5 ? '1섬(본섬 ±640)만 재생성 — 안전구역 섬 미포함 (구버전(v5) 섬 → v14)' : (v4 ? '1섬(본섬 ±640)만 재생성 — 안전구역 섬 미포함 (구버전(v4) 섬 → v14)' : (v3 ? '1섬(본섬 ±640)만 재생성 — 안전구역 섬 미포함 (구버전(v3) 섬 → v14)' : '1섬(본섬 ±640)만 재생성 — 안전구역 섬 미포함 (새 시작 섬 생성 v14 시작 지점 -497,68,269 · 도로 16노선 재배치 · 포켓 24곳 고른 분산 · 도로 위 건축물 0)')))))
   console.info('[RRPG] 시작 섬 생성 작업 시작 — ' + how + ' · 반경 ' + RRPG_RADIUS + ' · ' + (safeOnly ? ('안전구역 섬 ' + RRPG_VILLAGE_X + ',' + RRPG_VILLAGE_Z) : '안전구역 섬 미포함') + ' · 틱당 예산 ' + RRPG_TICK_BUDGET_MS + 'ms/' + RRPG_MAX_OPS_PER_TICK + '블록')
   return true
 }
@@ -3006,8 +3022,14 @@ function rrpgTaskPondDecor(level) {
 // ── 작업: 구간 경계 관문 ─────────────────────────────────────
 function rrpgGateSpan(g) {
   // 2026-12-27 도로 확장(+6칸) — 아치 기둥이 도로 가장자리 밖(여유 0.5칸 이상) 에 오는 가장 짧은 반폭을 찾는다
-  var base = 3
-  if (RRPG_W && RRPG_W.roadHalfWidthOf) base = Math.max(3, Math.ceil(RRPG_W.roadHalfWidthOf('main') + 0.6))
+  // v16: 관문이 선 도로(g.road)의 반폭을 기준으로 시작한다(옛 'main' 고정 이름 제거).
+  var hw = 4.7
+  if (RRPG_W && RRPG_W.roadHalfWidthOf) {
+    var gk = (g && g.road) ? String(g.road) : ''
+    var ghalf = gk ? RRPG_W.roadHalfWidthOf(gk) : 0
+    if (ghalf > 0) hw = ghalf
+  }
+  var base = Math.max(3, Math.ceil(hw + 0.6))
   if (!RRPG_W || !RRPG_W.starterRoadDistance) return base
   for (var s = base; s <= base + 6; s++) {
     var ax = g.alongZ ? g.x - s : g.x, az = g.alongZ ? g.z : g.z - s
@@ -3543,34 +3565,48 @@ function rrpgBuildLakeDock(level, dx, dz) {
 }
 
 // ── 작업: 동쪽 고대 폐허 부두 (4구역 늪지 동쪽 해안 · 다음 섬 뱃길 출발지) ──────────
-//   v13 시안 랜드마크 — shore(546,104) 에서 pier(556,104) 로 바다로 뻗는 심층암·참나무 부두.
+//   v16 — shore(544,148) 에서 pier(554,158) 로 동남쪽 바다로 뻗는 심층암·참나무 부두(대각 잔교 · 다음 섬 포탈 노란 점 540,151).
 //   표지판 0기 · 낡은 폐허 석주 2개 + 랜턴 기둥 + 널판 길.
 function rrpgTaskEastDock(level) {
   var w = RRPG_W
-  var ed = w.STARTER.eastDock || { shore: [546, 104], pier: [556, 104] }
+  var ed = w.STARTER.eastDock || { shore: [544, 148], pier: [554, 158] }
   var sx = ed.shore[0], sz = ed.shore[1]
   var px2 = ed.pier[0], pz2 = ed.pier[1]
-  var dir = (px2 >= sx) ? 1 : -1
+  var vx = px2 - sx, vz = pz2 - sz
+  var vlen = Math.sqrt(vx * vx + vz * vz)
+  if (vlen < 0.001) vlen = 1
+  var ux = vx / vlen, uz = vz / vlen        // shore → pier 방향
+  var nx = -uz, nz = ux                     // 옆 방향(수직)
   var deckY = rrpgHeightAt(sx, sz)
   if (rrpgWaterYAt(sx, sz) >= 0) deckY = rrpgWaterYAt(sx, sz) + 1
-  var x, z, y, i
-  // 부두 앞 작은 포석 광장 (5×5) — shore 안쪽
-  for (x = sx - dir * 3; x <= sx + dir * 3; x++) {
-    for (z = sz - 3; z <= sz + 3; z++) {
+  var x, z, y, i, k, t, off, cx, cz, edgeZ, overSea, dy, h0, qx, qz, qh, ckey
+  // 부두 앞 작은 포석 광장 (5×5) — shore 안쪽 (방향축 -3..+1 × 옆 -2..+2)
+  for (t = -3; t <= 1; t++) {
+    for (off = -2; off <= 2; off++) {
+      x = Math.round(sx + ux * t + nx * off)
+      z = Math.round(sz + uz * t + nz * off)
       if (!w.starterLandAt(x, z)) continue
       if (rrpgWaterYAt(x, z) >= 0) continue
-      var h0 = rrpgHeightAt(x, z)
-      rrpgPlaceId(level, x, h0, z, (Math.abs(z - sz) <= 1) ? 'minecraft:polished_deepslate' : 'minecraft:deepslate_tiles')
+      h0 = rrpgHeightAt(x, z)
+      rrpgPlaceId(level, x, h0, z, (Math.abs(off) <= 1) ? 'minecraft:deepslate_tiles' : 'minecraft:polished_deepslate')
     }
   }
-  // 목재 잔교 — shore 에서 pier 까지 3칸 폭
-  var x0 = sx, x1 = px2
-  for (x = Math.min(x0, x1); x <= Math.max(x0, x1) + dir * 2; x++) {
-    for (z = sz - 1; z <= sz + 1; z++) {
-      var edgeZ = (z === sz - 1 || z === sz + 1)
-      var overSea = !w.starterLandAt(x, z)
-      var dy = overSea ? deckY : rrpgHeightAt(x, z)
-      if (overSea) dy = deckY
+  // 목재 잔교 — shore 에서 pier + 2칸까지 3칸 폭 (방향축을 따라 0.5칸 간격 표본의 반올림 칸)
+  var endT = Math.ceil((vlen + 2) / 0.5) * 0.5
+  var nStep = Math.round(endT / 0.5)
+  var cells = {}
+  for (k = 0; k <= nStep; k++) {
+    t = k * 0.5
+    for (i = -1; i <= 1; i++) {
+      cx = sx + ux * t + nx * i
+      cz = sz + uz * t + nz * i
+      x = Math.round(cx); z = Math.round(cz)
+      ckey = x + ',' + z
+      if (cells[ckey]) continue
+      cells[ckey] = 1
+      edgeZ = (i !== 0)
+      overSea = !w.starterLandAt(x, z)
+      dy = overSea ? deckY : rrpgHeightAt(x, z)
       if (dy < deckY - 1) dy = deckY - 1
       rrpgPlaceId(level, x, dy, z, edgeZ ? 'minecraft:dark_oak_planks' : 'minecraft:spruce_planks')
       if (overSea) {
@@ -3579,26 +3615,31 @@ function rrpgTaskEastDock(level) {
     }
   }
   // 난간 말뚝 + 랜턴 (끝머리 양쪽)
-  var endX = Math.max(x0, x1) + dir * 2
+  var endCx = sx + ux * endT, endCz = sz + uz * endT
   for (i = 0; i < 2; i++) {
-    z = sz + (i === 0 ? -1 : 1)
-    rrpgPlaceId(level, endX, deckY + 1, z, 'minecraft:dark_oak_fence')
-    rrpgPlaceId(level, endX, deckY + 2, z, 'minecraft:dark_oak_fence')
-    if (i === 0) rrpgPlaceId(level, endX, deckY + 3, z, 'minecraft:soul_lantern')
-    else rrpgPlaceId(level, endX, deckY + 3, z, 'minecraft:lantern')
+    off = (i === 0) ? -1 : 1
+    x = Math.round(endCx + nx * off); z = Math.round(endCz + nz * off)
+    rrpgPlaceId(level, x, deckY + 1, z, 'minecraft:dark_oak_fence')
+    rrpgPlaceId(level, x, deckY + 2, z, 'minecraft:dark_oak_fence')
+    if (i === 0) rrpgPlaceId(level, x, deckY + 3, z, 'minecraft:soul_lantern')
+    else rrpgPlaceId(level, x, deckY + 3, z, 'minecraft:lantern')
   }
-  for (x = sx; x !== endX + dir; x += dir) {
+  // 난간 말뚝 — 방향축 4칸 간격 (양옆)
+  for (k = 8; k < nStep; k += 8) {
+    t = k * 0.5
     for (i = 0; i < 2; i++) {
-      z = sz + (i === 0 ? -1 : 1)
-      if (Math.abs(x - sx) % 4 === 2) rrpgPlaceId(level, x, deckY + 1, z, 'minecraft:dark_oak_fence')
+      off = (i === 0) ? -1 : 1
+      x = Math.round(sx + ux * t + nx * off); z = Math.round(sz + uz * t + nz * off)
+      rrpgPlaceId(level, x, deckY + 1, z, 'minecraft:dark_oak_fence')
     }
   }
-  // 낡은 폐허 석주 2개 (심층암 벽돌 — 표지판 없음)
-  var pil = [[sx - dir * 4, sz - 4], [sx - dir * 4, sz + 4]]
+  // 낡은 폐허 석주 2개 (심층암 벽돌 — 표지판 없음) — shore 뒤쪽 양옆
+  var pil = [[-4, -4], [-4, 4]]
   for (i = 0; i < pil.length; i++) {
-    var qx = pil[i][0], qz = pil[i][1]
+    qx = Math.round(sx + ux * pil[i][0] + nx * pil[i][1])
+    qz = Math.round(sz + uz * pil[i][0] + nz * pil[i][1])
     if (!rrpgRoadClearFor(qx, qz, 1.5)) continue
-    var qh = rrpgHeightAt(qx, qz)
+    qh = rrpgHeightAt(qx, qz)
     if (qh < 64) continue
     for (y = 1; y <= 4; y++) rrpgPlaceId(level, qx, qh + y, qz, y === 4 ? 'minecraft:chiseled_deepslate' : (y === 2 ? 'minecraft:mossy_cobblestone' : 'minecraft:deepslate_bricks'))
     rrpgPlaceId(level, qx, qh + 5, qz, 'minecraft:soul_lantern')
@@ -4189,8 +4230,8 @@ function rrpgBuildChecks(safeOnly) {
       }
     }
   }
-  // ── 도로 16노선 — 노선마다 가운데 표본 2곳 + 양끝 표본 1곳 (교량 구간 제외) ──
-  var rnames = ['main', 'forestSwamp', 'meadowNorth', 'meadowSouth', 'lakeDock', 'forestNorth', 'forestEast', 'forestSouth', 'darkWest', 'darkNorth', 'altar', 'darkRuin', 'swampNorth', 'swampNE', 'swampSouth', 'swampRuin']
+  // ── 도로 13구간(s01~s14) — 노선마다 가운데 표본 2곳 + 양끝 표본 1곳 (교량 구간 제외) ──
+  var rnames = ['s01', 's02', 's03', 's04', 's06', 's07', 's08', 's09', 's10', 's11', 's12', 's13', 's14']
   for (i = 0; i < rnames.length; i++) {
     var rd = w.STARTER.roads[rnames[i]]
     if (!rd || !rd.pts || rd.pts.length < 4) continue
@@ -4206,7 +4247,7 @@ function rrpgBuildChecks(safeOnly) {
       addRoad(prx, prz)
     }
   }
-  // ── 사냥터 포켓 24곳 — 중심 지면 ──────────────────────────────
+  // ── 사냥터 공터 H1~H14 14곳 — 중심 지면 ──────────────────────────────
   for (i = 0; i < w.STARTER.pockets.length; i++) {
     var pk = w.STARTER.pockets[i]
     addAny(Math.round(pk.x), rrpgHeightAt(Math.round(pk.x), Math.round(pk.z)), Math.round(pk.z),
@@ -4280,14 +4321,19 @@ function rrpgBuildChecks(safeOnly) {
     add(wls[i].x, rrpgHeightAt(wls[i].x, wls[i].z) + 1, wls[i].z, 'minecraft:dark_oak_log')
   }
   // 2026-12-29 형락님 — 옛 균사체 포자 군주 보스 제단(500,38)은 비활성화(rrpgTaskBossPad)라 생성 확인 항목 9곳을 제거.
-  //   (실제 남아 있는 공허의 꽃 제단 (487,38)은 RpgBossVoid_Server_v1.js 담당 — 여기서 검증하지 않는다)
-  // 동쪽 고대 폐허 부두
-  var edc = w.STARTER.eastDock || { shore: [546, 104], pier: [556, 104] }
-  var edDeck = rrpgHeightAt(edc.shore[0], edc.shore[1])
-  if (rrpgWaterYAt(edc.shore[0], edc.shore[1]) >= 0) edDeck = rrpgWaterYAt(edc.shore[0], edc.shore[1]) + 1
-  var edEnd = Math.max(edc.shore[0], edc.pier[0]) + ((edc.pier[0] >= edc.shore[0]) ? 1 : -1) * 2
-  addAny(edEnd, edDeck, edc.pier[1], ['minecraft:dark_oak_planks', 'minecraft:spruce_planks'])
-  add(edEnd, edDeck + 3, edc.pier[1] - 1, 'minecraft:soul_lantern')
+  //   (실제 공허의 꽃 제단 (443,-285 · v16 보스 입구)은 RpgBossVoid_Server_v1.js 담당 — 여기서 검증하지 않는다)
+  // 동쪽 고대 폐허 부두 (v16 — shore(544,148) → pier(554,158) 대각 잔교 · rrpgTaskEastDock 과 같은 식)
+  var edc = w.STARTER.eastDock || { shore: [544, 148], pier: [554, 158] }
+  var edSx = edc.shore[0], edSz = edc.shore[1], edPx = edc.pier[0], edPz = edc.pier[1]
+  var edVx = edPx - edSx, edVz = edPz - edSz
+  var edLen = Math.sqrt(edVx * edVx + edVz * edVz); if (edLen < 0.001) edLen = 1
+  var edUx = edVx / edLen, edUz = edVz / edLen, edNx = -edUz, edNz = edUx
+  var edDeck = rrpgHeightAt(edSx, edSz)
+  if (rrpgWaterYAt(edSx, edSz) >= 0) edDeck = rrpgWaterYAt(edSx, edSz) + 1
+  var edEndT = Math.ceil((edLen + 2) / 0.5) * 0.5
+  var edEndX = Math.round(edSx + edUx * edEndT), edEndZ = Math.round(edSz + edUz * edEndT)
+  addAny(edEndX, edDeck, edEndZ, ['minecraft:dark_oak_planks', 'minecraft:spruce_planks'])
+  add(Math.round(edSx + edUx * edEndT - edNx), edDeck + 3, Math.round(edSz + edUz * edEndT - edNz), 'minecraft:soul_lantern')
   // 물 — 연못 중 육지에 있는 곳(수면 floor(wl)) · 강물 · 개울
   var ps2 = w.STARTER.ponds
   for (i = 0; i < ps2.length; i++) {
@@ -4347,7 +4393,7 @@ function rrpgJobFinish(job) {
     }
     var doneScope = job.safeOnly
       ? ('안전구역 섬 모험가 마을 ' + RRPG_VILLAGE_X + ',' + RRPG_VILLAGE_Z + ' 만 재생성 — 본섬 ±640 미포함 · v13 계단식 4단계 고도 · 표지판 0기')
-      : ('1섬(본섬 ±640)만 재생성 — 안전구역 섬 미포함 · v13 계단식 4단계 고도 · 도로 16노선 · 사냥터 포켓 24곳 · 표지판 0기 · 반경 ' + RRPG_RADIUS)
+      : ('1섬(본섬 ±640)만 재생성 — 안전구역 섬 미포함 · v16 새 동선 13구간 S01~S14 · 사냥터 공터 H1~H14 14곳 · 표지판 0기 · 반경 ' + RRPG_RADIUS)
     console.info('[RRPG] 시작 섬 생성 완료 — ' + ms + 'ms · 배치 ' + RRPG_PLACED_COUNT + ' · 명령 ' + RRPG_CMD_COUNT + ' · 배치 오류 ' + RRPG_BUILD_ERRORS + ' (' + doneScope + ')')
   } else {
     console.error('[RRPG] ' + (job.safeOnly ? '안전구역 생성 확인 실패' : '1섬(본섬 ±640) 생성 확인 실패 — 안전구역 섬 미포함') + ' — 검증=' + ok + ' · 배치 오류 ' + RRPG_BUILD_ERRORS + ' · 다음 요청 때 다시 시도')

@@ -11,7 +11,7 @@
 //     잿불 제단·잿불 대장간 폐허 부두·화산 분화구·심연 성채 첨탑/옥좌·빛의 다리·부유 제단·도로 랜턴·포켓 테두리)
 //     → scatter(구역별 나무·바위·결정) → plants(지표 식물) → finish(검증).
 //   · 안내판·게시판류 블록 0개 · 금지 보스 표기/배치 0건 · 부속 섬 0개(육지 1덩어리).
-//   · 부두 상호 텔레포트: 시작의 섬 고대 폐허 부두 (543,104) 아치 ↔ 잿빛 왕관 모래 관문 (-906,169) 아치.
+//   · 부두 상호 텔레포트: 시작의 섬 고대 폐허 부두 아치 (542,146 · shore 544,148 → pier 554,158 대각 잔교) ↔ 잿빛 왕관 모래 관문 (-906,169) 아치.
 //     (우클릭 아치 포탈 · chiseled_stone_bricks · 표지판 없음)
 //   · 새 모드 0개 — 기존 Biomes O' Plenty · Cataclysm · Naturalist(미사용) · 바닐라 블록만 사용.
 //   · Rhino 규칙: var 만 · 화살표/템플릿/전개 금지 · 블록 안 var 밖 사용 금지.
@@ -1523,29 +1523,45 @@
     }
   }
 
-  // 시작의 섬 고대 폐허 부두 아치 (시작 섬 생성기와 독립 — 기존 v13 월드에도 나중에 얹는다)
+  // 시작의 섬 고대 폐허 부두 아치 (시작 섬 생성기와 독립 — 기존 월드에도 나중에 얹는다)
+  //   v16 — 동쪽 부두 eastDock shore(544,148)→pier(554,158) 대각 잔교(동남 방향)에 맞춰 shore 안쪽 3칸(542,146)에
+  //   잔교를 직각으로 가로지르는 회전 아치를 세운다.
+  function starterDockDirs() {
+    var ed = (W && W.STARTER && W.STARTER.eastDock) ? W.STARTER.eastDock : { shore: [544, 148], pier: [554, 158] }
+    var sx = ed.shore[0], sz = ed.shore[1], px = ed.pier[0], pz = ed.pier[1]
+    var vx = px - sx, vz = pz - sz
+    var len = Math.sqrt(vx * vx + vz * vz)
+    if (len < 0.001) len = 1
+    var ux = vx / len, uz = vz / len
+    return { sx: sx, sz: sz, px: px, pz: pz, ux: ux, uz: uz, nx: -uz, nz: ux, len: len }
+  }
+  function starterArchCenter() {
+    var d = starterDockDirs()
+    return { x: Math.round(d.sx - d.ux * 3), z: Math.round(d.sz - d.uz * 3), nx: d.nx, nz: d.nz }
+  }
   function buildStarterArch(level) {
+    var c = starterArchCenter()
     var baseY = 65
-    try { baseY = Math.floor(W.starterHeightAt(543, 104)) } catch (e0) {}
-    var wx = 543, wz = 104, y0 = baseY
+    try { baseY = Math.floor(W.starterHeightAt(c.x, c.z)) } catch (e0) {}
+    var wx = c.x, wz = c.z, y0 = baseY
     // 이미 지어져 있으면 skip
     if (rawBlockId(level, wx, y0 + 6, wz) === 'minecraft:chiseled_stone_bricks') return true
-    var z, y
-    for (z = 100; z <= 108; z++) {
-      if (z === 100 || z === 108) {
-        placeW(wx, y0 + 6, z, 'minecraft:stone_bricks')
-        placeW(wx, y0 + 7, z, 'minecraft:mossy_stone_bricks')
-      } else {
-        placeW(wx, y0 + 6, z, (z === 104) ? 'minecraft:chiseled_stone_bricks' : ((z % 2 === 0) ? 'minecraft:stone_bricks' : 'minecraft:mossy_stone_bricks'))
-      }
+    var t, x, z, y
+    // 들보 — 잔교 방향에 직각으로 가로 t=-4..4 (가운데 chiseled · 양끝 한 칸 위 mossy)
+    for (t = -4; t <= 4; t++) {
+      x = Math.round(wx + c.nx * t); z = Math.round(wz + c.nz * t)
+      placeW(x, y0 + 6, z, (t === 0) ? 'minecraft:chiseled_stone_bricks' : ((t % 2 === 0) ? 'minecraft:stone_bricks' : 'minecraft:mossy_stone_bricks'))
+      if (t === -4 || t === 4) placeW(x, y0 + 7, z, 'minecraft:mossy_stone_bricks')
     }
-    var pz = [101, 107]
+    // 기둥 2개 (가로 ±3)
+    var ks = [-3, 3]
     for (var k = 0; k < 2; k++) {
+      x = Math.round(wx + c.nx * ks[k]); z = Math.round(wz + c.nz * ks[k])
       for (y = 1; y <= 5; y++) {
-        placeW(wx, y0 + y, pz[k], (y === 5) ? 'minecraft:chiseled_stone_bricks' : ((y === 3) ? 'minecraft:mossy_stone_bricks' : 'minecraft:stone_bricks'))
+        placeW(x, y0 + y, z, (y === 5) ? 'minecraft:chiseled_stone_bricks' : ((y === 3) ? 'minecraft:mossy_stone_bricks' : 'minecraft:stone_bricks'))
       }
       // 기존 광장 바닥 밑 보강
-      placeW(wx, y0, pz[k], 'minecraft:polished_deepslate')
+      placeW(x, y0, z, 'minecraft:polished_deepslate')
     }
     placeW(wx, y0 + 5, wz, 'minecraft:lantern[hanging=true]')
     return true
@@ -2184,9 +2200,13 @@
       SAND_ARCH_GZ = rndI(LM.sandGate.arch.z) + OZ
     }
   })()
-  var STARTER_ARCH_GX = 543, STARTER_ARCH_GY = 71, STARTER_ARCH_GZ = 104
+  var STARTER_ARCH_GX = 542, STARTER_ARCH_GY = 70, STARTER_ARCH_GZ = 146
   function updateStarterArchY() {
-    try { STARTER_ARCH_GY = Math.floor(W.starterHeightAt(543, 104)) + 6 } catch (e0) {}
+    try {
+      var ac = starterArchCenter()
+      STARTER_ARCH_GX = ac.x; STARTER_ARCH_GZ = ac.z
+      STARTER_ARCH_GY = Math.floor(W.starterHeightAt(ac.x, ac.z)) + 6
+    } catch (e0) {}
   }
 
   function isIsland2Built(server) {
@@ -2225,10 +2245,16 @@
     if (nearSand) {
       if (!isIsland2Built(server) && !JOB) { i2Tell(p, '잿빛 왕관 섬이 아직 지어지지 않았습니다.'); return false }
       if (JOB) { i2Tell(p, '잿빛 왕관 섬을 만드는 중입니다 (' + JOB.progress + '%) — 조금 뒤에 다시 시도해 주세요.'); return false }
-      // 시작의 섬 고대 폐허 부두 잔교 위로
-      var sy = 66
-      try { sy = Math.floor(W.starterHeightAt(546, 104)) + 1 } catch (e7) {}
-      i2TelPlayer(p, server, 551.5, sy, 104.5, -90)
+      // 시작의 섬 고대 폐허 부두 잔교 위로 (v16 — shore(544,148)→pier(554,158) 대각 잔교 중간 · 동남 방향)
+      var sy = 65, lx = 548.5, lz = 152.5
+      try {
+        var dd = starterDockDirs()
+        var mt = Math.min(dd.len, 5.5)
+        lx = Math.round(dd.sx + dd.ux * mt) + 0.5
+        lz = Math.round(dd.sz + dd.uz * mt) + 0.5
+        sy = Math.floor(W.starterHeightAt(dd.sx, dd.sz)) + 1
+      } catch (e7) {}
+      i2TelPlayer(p, server, lx, sy, lz, -45)
       i2Sound(p, 'minecraft:block.end_portal_frame.fill')
       i2Tell(p, '고대 폐허 부두로 이동했습니다.')
       return true

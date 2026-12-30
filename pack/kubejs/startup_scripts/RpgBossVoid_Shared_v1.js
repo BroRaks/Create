@@ -52,7 +52,7 @@ global.RpgBossVoid = (function () {
     cooldownTicks: 60 * 20,            // 처치·전멸·시간 초과 뒤 60초 리셋
     firstKillKey: 'rrpg_boss_void_first_kill',
     arenaKey: 'rrpg_boss_void_arena_v2',
-    padKey: 'rrpg_boss_void_pad_v2',   // 2026-12-29 — 입구 뿌리·덩굴 돔 신전(v2) 자동 업그레이드 표식 (v1 서버도 재시작만으로 자동 건설)
+    padKey: 'rrpg_boss_void_pad_v3',   // 2026-12-30 v16 — 입구 제단 (443,-285) 이동 + 뿌리·덩굴 돔 신전(v3) 자동 업그레이드 표식 (v2 이하 서버도 재시작만으로 자동 건설)
     // BOMD 회복 패턴 흔적 정리 대상 블록 (전부 우리가 제거)
     healBlockId: 'bosses_of_mass_destruction:void_blossom',
     vineWallId: 'bosses_of_mass_destruction:vine_wall'
@@ -86,12 +86,13 @@ global.RpgBossVoid = (function () {
     }
   }
 
-  // ── 입구 제단 (시작의 섬 4구역 늪지 · 옛 균사체 보스 포탈 서쪽 13블록 자리) ──
+  // ── 입구 제단 (시작의 섬 4구역 늪지 · v16 보스 입구 이동) ──
   //   2026-12-29 형락님 "군주 지우고\n공허꽃도 군주처럼 창뜨고 입장할꺼야"
   //   → (487,38) 고정 좌표로 분리(옛 500,38 포탈이 사라졌으므로 bossPad 상대 계산 제거).
+  //   2026-12-30 v16 형락님 스케치 보라 점 — 보스 입구를 (443,-285) 4구역 늪지 평탄지로 이동(옛 제단 (487,38)은 RRPG_OldIslandCleanup 이 정리).
   //     제단 위에 0.5초 서면 「공허의 꽃」 입장 UI 창이 뜨고 [입장하기] 를 눌렀을 때만 보스 차원으로 입장한다.
   var PAD_REL = { dx: -13, dz: 0 }
-  var PAD = { x: 487, z: 38, r: 3.2, enterTicks: 10 }
+  var PAD = { x: 443, z: -285, r: 3.2, enterTicks: 10 }
 
   // ── 파티원 수별 난이도 스케일링 (균사체 보스와 같은 식) ────────────
   //   HP  : 1명 1.00 · 2명 1.45 · 3명 1.85 · 4명 2.25 · 5명+ 1+(n-1)×0.40 (상한 3.00)
@@ -186,7 +187,7 @@ global.RpgBossVoid = (function () {
 
   // ── 도우미 ──────────────────────────────────────────────────────
   function padSpot() {
-    // 2026-12-29 — (487,38) 고정 (옛 균사체 포탈 500,38 상대 계산 제거 · 포탈 제거 뒤에도 좌표가 흔들리지 않게)
+    // 2026-12-30 v16 — (443,-285) 고정 (v16 보스 입구 이동 · 옛 (487,38) 제단은 구섬정리 대상)
     return { x: PAD.x, z: PAD.z, r: PAD.r }
   }
   function arenaCenter() {

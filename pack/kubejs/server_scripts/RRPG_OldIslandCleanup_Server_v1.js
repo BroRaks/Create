@@ -1,5 +1,5 @@
 // kubejs/server_scripts/RRPG_OldIslandCleanup_Server_v1.js
-// 🧹 RRPG 옛 좌표(1.5.66 이전) 잔존 2·3섬 블록 + 옛 균사체 포자 군주 아레나(1600,40) + 늪지 군주 입구 포탈/제단(500,38) 정리 (1회 자동 · /RRPG구섬정리)
+// 🧹 RRPG 옛 좌표(1.5.66 이전) 잔존 2·3섬 블록 + 옛 균사체 포자 군주 아레나(1600,40) + 늪지 군주 입구 포탈/제단(500,38) + 옛 공허의 꽃 돔 제단(487,38 · v16) 정리 (/RRPG구섬정리)
 //
 // ── 왜 필요한가 ──────────────────────────────────────────────────
 //   1.5.66(7d6bd14)에서 2·3섬의 실제 월드 좌표를 옮겼다.
@@ -53,11 +53,72 @@
     'minecraft:soul_lantern', 'minecraft:cobbled_deepslate'
   ]
 
+  // 2026-12-30 v16 — 보스 입구가 (443,-285)로 옮겨진 뒤 옛 자리 (487,38)의 공허의 꽃 뿌리·덩굴 돔 신전(v2) 잔재를 팔레트 replace 로만 정리.
+  //   · 1섬 재생성(/rrpg 1섬 재생성 · fullClear)을 하지 않아도 옛 제단 자리만 골라 지울 수 있게 추가.
+  //   · 지형·물·도로는 건드리지 않는다: 지상(gy+1..)은 돔 팔레트만 air 로, 지면(gy)은 돔 바닥 팔레트만 mycelium 으로 되돌린다.
+  //   · 제단이 실제로 있을 때(present)만 실행한다 — 이미 재생성된 월드의 자연 블록은 건드리지 않는다.
+  var VOID_DOME_BOX = { x0: 473, x1: 501, z0: 24, z1: 52 }
+  var VOID_DOME_CENTER = { x: 487, z: 38 }
+  var VOID_DOME_ABOVE_PALETTE = [
+    'minecraft:flowering_azalea_leaves', 'minecraft:azalea_leaves', 'minecraft:moss_block', 'minecraft:mangrove_roots',
+    'minecraft:muddy_mangrove_roots', 'minecraft:dark_oak_log', 'minecraft:deepslate_bricks', 'minecraft:mossy_cobblestone',
+    'minecraft:crying_obsidian', 'minecraft:deepslate_tiles', 'minecraft:cracked_deepslate_tiles', 'minecraft:mud',
+    'minecraft:polished_blackstone', 'minecraft:cobbled_deepslate', 'minecraft:purple_stained_glass', 'minecraft:amethyst_block',
+    'minecraft:budding_amethyst', 'minecraft:glowstone', 'minecraft:chiseled_deepslate', 'minecraft:soul_lantern',
+    'minecraft:spore_blossom', 'minecraft:pointed_dripstone', 'minecraft:big_dripleaf', 'minecraft:big_dripleaf_stem',
+    'minecraft:purple_candle', 'minecraft:amethyst_cluster', 'minecraft:glow_lichen', 'minecraft:cave_vines', 'minecraft:cave_vines_plant',
+    'minecraft:weeping_vines', 'minecraft:weeping_vines_plant', 'minecraft:chain', 'minecraft:flowering_azalea', 'minecraft:azalea',
+    'minecraft:blue_orchid', 'minecraft:allium', 'minecraft:lily_of_the_valley', 'minecraft:pink_petals',
+    'minecraft:short_grass', 'minecraft:tall_grass', 'minecraft:fern', 'minecraft:large_fern', 'minecraft:moss_carpet',
+    'minecraft:vine', 'minecraft:lily_pad'
+  ]
+  var VOID_DOME_GROUND_PALETTE = [
+    'minecraft:deepslate_tiles', 'minecraft:cracked_deepslate_tiles', 'minecraft:polished_blackstone', 'minecraft:cobbled_deepslate',
+    'minecraft:crying_obsidian', 'minecraft:amethyst_block', 'minecraft:budding_amethyst', 'minecraft:glowstone',
+    'minecraft:purple_stained_glass', 'minecraft:mud', 'minecraft:moss_block'
+  ]
+  var VOID_DOME_FLOOR_SET = '|minecraft:deepslate_tiles|minecraft:cracked_deepslate_tiles|minecraft:polished_blackstone|minecraft:cobbled_deepslate|minecraft:crying_obsidian|minecraft:amethyst_block|minecraft:budding_amethyst|minecraft:glowstone|minecraft:purple_stained_glass|'
+  function voidDomeGroundY() {
+    var gy = 66
+    try { if (W && typeof W.starterHeightAt === 'function') gy = Math.round(Number(W.starterHeightAt(VOID_DOME_CENTER.x, VOID_DOME_CENTER.z))) } catch (e0) {}
+    if (!(gy > 0)) gy = 66
+    return gy
+  }
+  function voidDomePresent(server) {
+    if (!server || !BPC) return false
+    var level = null
+    try { level = server.getLevel(DIM) } catch (e0) { level = null }
+    if (!level) return false
+    var gy = voidDomeGroundY()
+    var offs = [[0, 0], [4, 0], [-4, 0], [0, 4], [0, -4], [3, 3], [-3, 3], [3, -3], [-3, -3]]
+    for (var i = 0; i < offs.length; i++) {
+      var id = ''
+      try { id = String(level.getBlockState(new BPC(VOID_DOME_CENTER.x + offs[i][0], gy, VOID_DOME_CENTER.z + offs[i][1])).getBlock().builtInRegistryHolder().key().location()) } catch (e1) { id = '' }
+      if (id && VOID_DOME_FLOOR_SET.indexOf('|' + id + '|') >= 0) return true
+    }
+    return false
+  }
+  function voidDomeCmds() {
+    var out = []
+    var b = VOID_DOME_BOX
+    var gy = voidDomeGroundY()
+    var i
+    for (i = 0; i < VOID_DOME_ABOVE_PALETTE.length; i++) {
+      out.push('fill ' + b.x0 + ' ' + (gy + 1) + ' ' + b.z0 + ' ' + b.x1 + ' ' + (gy + 18) + ' ' + b.z1 + ' minecraft:air replace ' + VOID_DOME_ABOVE_PALETTE[i])
+    }
+    for (i = 0; i < VOID_DOME_GROUND_PALETTE.length; i++) {
+      out.push('fill ' + b.x0 + ' ' + gy + ' ' + b.z0 + ' ' + b.x1 + ' ' + gy + ' ' + b.z1 + ' minecraft:mycelium replace ' + VOID_DOME_GROUND_PALETTE[i])
+    }
+    return out
+  }
+
   // 옛 좌표 박스 (world 좌표 · 포함 범위)
   var OLD_REGIONS = [
     { id: 'old_i2', x0: 1840, x1: 3824, z0: -640, z1: 640, y0: 56, y1: 132, kill: false },
     { id: 'old_i3', x0: 1984, x1: 3728, z0: 1824, z1: 2912, y0: 36, y1: 122, kill: false },
     { id: 'old_arena', x0: 1568, x1: 1632, z0: 8, z1: 72, y0: 54, y1: 80, kill: true },
+    { id: 'old_void_dome', x0: VOID_DOME_BOX.x0, x1: VOID_DOME_BOX.x1, z0: VOID_DOME_BOX.z0, z1: VOID_DOME_BOX.z1,
+      y0: 60, y1: 92, kill: false, special: 'replace', cmds: voidDomeCmds, present: voidDomePresent },
     { id: 'old_spore_pad', x0: SPORE_PAD_BOX.x0, x1: SPORE_PAD_BOX.x1, z0: SPORE_PAD_BOX.z0, z1: SPORE_PAD_BOX.z1,
       y0: SPORE_PAD_BOX.y0, y1: SPORE_PAD_BOX.y1, kill: false, special: 'replace' }
   ]
@@ -185,7 +246,7 @@
   function needsCleanup(server) {
     if (!server) return false
     if (anyKeyOn(server, LEGACY_ISLAND_KEYS) || anyKeyOn(server, LEGACY_ARENA_KEYS)) return true
-    return sporePadPresent(server)
+    return sporePadPresent(server) || voidDomePresent(server)
   }
   function isDone(server) {
     if (!server) return false
@@ -227,10 +288,12 @@
       // 옛 포자 아레나는 옛 표식이 있을 때만 / 강제 명령이면 항상
       var include = !!force
       if (src.special === 'replace') {
-        // 늪지 군주 입구 제단 — 이 정리 작업이 도는 월드면 항상 함께 실행 (팔레트 replace 라 블록이 없어도 무해)
+        // 팔레트 replace 정리 — 이 정리 작업이 도는 월드면 항상 함께 실행 (블록이 없으면 무해)
+        //   v16: 옛 공허의 꽃 돔(old_void_dome)은 제단이 실제로 있을 때(present)만 실행한다.
         include = true
         if (!include) continue
-        var spCmds = sporePadCmds()
+        if (src.present && !src.present(server)) continue
+        var spCmds = src.cmds ? src.cmds() : sporePadCmds()
         regions.push({
           id: src.id, x0: src.x0, x1: src.x1, z0: src.z0, z1: src.z1, y0: src.y0, y1: src.y1,
           tiles: [], tileIdx: 0, flAdd: [], flAddIdx: 0, flRem: [], flRemIdx: 0,

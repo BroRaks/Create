@@ -4,11 +4,11 @@
 // ── 무엇을 하나 ──────────────────────────────────────────────────
 //   ① 아레나 「공허의 꽃 동굴」 — kubejs:rrpg_boss (0,64,-800) · 전투 r32 · BOMD 원본 void_blossom 동굴(deepslate 타원 공동 ·
 //        자수정/백철석/매끄러운현무암 결정 가시 · 이끼 바닥/천장 · 포자꽃 · 발광 열매 덩굴)을 약 1.42~1.5배 넓혀 이식 (2026-12-28 v2 · 표지판 0기)
-//   ② 입구 제단 — 시작의 섬 4구역 늪지 (487,38) 자동 건설
+//   ② 입구 제단 — 시작의 섬 4구역 늪지 (443,-285) 자동 건설 (v16 — 2026-12-30 보스 입구 이동 · 옛 제단 (487,38)은 RRPG_OldIslandCleanup 이 정리)
 //        · 2026-12-29 v2 — 「거대한 공허의 꽃 뿌리·가시 덩굴 돔 신전」: 뿌리 줄기 5가닥 비대칭 돔(반경 ~10.4 · 높이 13) +
-//          이끼/진달래 잎 껍질·포자꽃·발광/가시 덩굴·사슬 영혼랜턴·자수정 클러스터·바닥 룬 포인트/조경 (padKey v2 자동 업그레이드 · 표지판 0기)
+//          이끼/진달래 잎 껍질·포자꽃·발광/가시 덩굴·사슬 영혼랜턴·자수정 클러스터·바닥 룬 포인트/조경 (padKey v3 자동 업그레이드 · 표지판 0기)
 //          · 돔 안쪽·통로(r<=11, 높이 15)의 기존 나무·잔가지만 정리하고, 3방향 입구(120°·240°·0°)는 높이 6+ 열어 둔다
-//          · 1섬 생성 단계에서도 (487,38) 반경 14를 예약(RRPG_Server_v1.js rrpgResetReserved)해 앞으로 나무가 자라지 않는다
+//          · 1섬 생성 단계에서도 (443,-285) 반경 14를 예약(RRPG_Server_v1.js rrpgResetReserved)해 앞으로 나무가 자라지 않는다
 //        · 2026-12-29 형락님 "군주 지우고\n공허꽃도 군주처럼 창뜨고 입장할꺼야"
 //          → 제단 위에 0.5초 서 있거나 우클릭하면 곧바로 텔레포트하지 않고 「공허의 꽃」 입장 UI 창(군주/보스 던전 스타일 —
 //            보스 이름·설명·권장 레벨·난이도 선택·파티 인원·[입장하기]/[닫기])을 열고, [입장하기] 를 눌렀을 때만 보스 차원으로 입장한다.
@@ -1508,11 +1508,14 @@
     if (padBuilt(server, level)) { PAD_READY = true; return true }
     var ps = S.padSpot()
     var px = Math.round(ps.x), pz = Math.round(ps.z)
-    // 2026-12-29 v2 업그레이드 — 기존 v1 제단 높이가 저장돼 있으면 그 baseY 를 그대로 재사용 (제단 높이 튐 방지)
-    var savedY = 0
+    // 2026-12-29 v2 업그레이드 — 기존 제단 높이가 저장돼 있으면 그 baseY 를 그대로 재사용 (제단 높이 튐 방지)
+    // 2026-12-30 v16 — 저장된 제단 xy 가 지금 자리와 같을 때만 재사용한다(보스 입구 이동 뒤 옛 자리 높이를 끌고 오지 않게).
+    var savedY = 0, savedX = 0, savedZ = 0
     try { savedY = Number(server.persistentData.getInt('rrpg_boss_void_pad_y')) } catch (ePy0) { savedY = 0 }
+    try { savedX = Number(server.persistentData.getInt('rrpg_boss_void_pad_x')) } catch (ePx0) { savedX = 0 }
+    try { savedZ = Number(server.persistentData.getInt('rrpg_boss_void_pad_z')) } catch (ePz0) { savedZ = 0 }
     var baseY = 0
-    if (savedY > 0 && savedY < 200) {
+    if (savedY > 0 && savedY < 200 && savedX === px && savedZ === pz) {
       baseY = savedY
     } else {
       // 지표 찾기 — 위에서 아래로 내려오며 처음 만난 물(수면)과 고체 지면을 각각 기억한다.
@@ -1539,8 +1542,10 @@
     buildPadDome(level, px, baseY, pz, ps)
     try { server.persistentData.putString(B.padKey, '1') } catch (ePk) {}
     try { server.persistentData.putInt('rrpg_boss_void_pad_y', baseY) } catch (ePy) {}
+    try { server.persistentData.putInt('rrpg_boss_void_pad_x', px) } catch (ePx) {}
+    try { server.persistentData.putInt('rrpg_boss_void_pad_z', pz) } catch (ePz) {}
     PAD_READY = true
-    safe('pad_log', function () { console.info(TAG + ' 입구 뿌리·덩굴 돔 신전 v2 생성 완료 — ' + PAD_DIM + ' (' + px + ',' + baseY + ',' + pz + ') · 블록 ' + PAD_DOME_STAT.blocks + ' · 정리 ' + PAD_DOME_STAT.cleared + ' · 줄기 ' + PAD_DOME_STAT.strands + '가닥 · 껍질 ' + PAD_DOME_STAT.shell + ' · 덩굴 ' + PAD_DOME_STAT.vines + ' · 포자꽃 ' + PAD_DOME_STAT.spores + ' · 클러스터 ' + PAD_DOME_STAT.clusters + ' · 석순 ' + PAD_DOME_STAT.drip + ' · 양초 ' + PAD_DOME_STAT.candles + ' · 랜턴 ' + PAD_DOME_STAT.lanterns) })
+    safe('pad_log', function () { console.info(TAG + ' 입구 뿌리·덩굴 돔 신전 v3 생성 완료 — ' + PAD_DIM + ' (' + px + ',' + baseY + ',' + pz + ') · 블록 ' + PAD_DOME_STAT.blocks + ' · 정리 ' + PAD_DOME_STAT.cleared + ' · 줄기 ' + PAD_DOME_STAT.strands + '가닥 · 껍질 ' + PAD_DOME_STAT.shell + ' · 덩굴 ' + PAD_DOME_STAT.vines + ' · 포자꽃 ' + PAD_DOME_STAT.spores + ' · 클러스터 ' + PAD_DOME_STAT.clusters + ' · 석순 ' + PAD_DOME_STAT.drip + ' · 양초 ' + PAD_DOME_STAT.candles + ' · 랜턴 ' + PAD_DOME_STAT.lanterns) })
     return true
   }
   function padY(server) {
