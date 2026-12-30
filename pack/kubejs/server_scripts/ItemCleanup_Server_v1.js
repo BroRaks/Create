@@ -302,7 +302,11 @@
     if (!src) return false
     try {
       if (typeof player.playNotifySound === 'function') {
-        player.playNotifySound(ev, src, soundVolume(), pitch)
+        // 🔊 18번 사운드 믹서: '알림 / 시스템' 배율 — 음소거·0% 면 재생하지 않는다
+        var csc = 1
+        try { var raC = (typeof global !== 'undefined' && global) ? global.RaksAudio : null; if (raC && raC.srv && typeof raC.srv.scale === 'function') csc = raC.srv.scale(player, 'notify') } catch (eRa) {}
+        if (!(csc > 0)) return true
+        player.playNotifySound(ev, src, soundVolume() * csc, pitch)
         return true
       }
     } catch (e1) {}

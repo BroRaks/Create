@@ -1715,6 +1715,7 @@
   }
   // 미니게임 실제 시작(준비 1초 종료) 알림음 — 바닐라 노트블록 플링, 볼륨 0.6 → 0.25 (2026-12-26 형락님: 효과음 너무 큼)
   function playStartSound() {
+    try { var ra = (typeof global !== 'undefined' && global) ? global.RaksAudio : null; if (ra && ra.cli && typeof ra.cli.playByName === 'function') return ra.cli.playByName('NOTE_BLOCK_PLING', 1.5, 'fishing', 0.25) } catch (eRa) {}   // 🔊 18번: 낚시 배율
     try {
       var SE = Java.loadClass('net.minecraft.sounds.SoundEvents')
       var SSI = Java.loadClass('net.minecraft.client.resources.sounds.SimpleSoundInstance')
@@ -1726,6 +1727,7 @@
     } catch (e2) {}
   }
   function playUiClick(pitch) {
+    try { var ra = (typeof global !== 'undefined' && global) ? global.RaksAudio : null; if (ra && ra.cli && typeof ra.cli.playUi === 'function') return ra.cli.playUi('UI_BUTTON_CLICK', pitch) } catch (eRa) {}   // 🔊 18번: UI 배율
     try {
       var SE = Java.loadClass('net.minecraft.sounds.SoundEvents')
       var SSI = Java.loadClass('net.minecraft.client.resources.sounds.SimpleSoundInstance')
@@ -1760,12 +1762,16 @@
     if (!isFinite(pr) || pr < 0) pr = 0
     if (pr > 1) pr = 1
     var pitch = inBox ? (0.95 + pr * 0.25) : (0.85 + pr * 0.15)
-    var vol = inBox ? (0.24 + pr * 0.06) : (0.22 + pr * 0.05)
+    var baseVol = inBox ? (0.24 + pr * 0.06) : (0.22 + pr * 0.05)
+    // 🔊 18번 사운드 믹서: 낚시 배율(0~100%)을 곱한다 — 0(음소거·0%)이면 재생하지 않고 기록만 남긴다
+    var vol = baseVol
+    try { var ra = (typeof global !== 'undefined' && global) ? global.RaksAudio : null; if (ra && ra.cli && typeof ra.cli.mult === 'function') vol = baseVol * ra.cli.mult('fishing') } catch (eRa) {}
     var sndId = inBox ? REEL_SND_IN : REEL_SND_DRAG
-    var rec = { t: t, progress: pr, inBox: !!inBox, pitch: pitch, volume: vol, sound: sndId, played: false }
+    var rec = { t: t, progress: pr, inBox: !!inBox, pitch: pitch, volume: vol, baseVolume: baseVol, sound: sndId, played: false }
     reelSoundCount++
     reelSoundLog.push(rec)
     if (reelSoundLog.length > 64) reelSoundLog.shift()
+    if (!(vol > 0)) { rec.muted = true; return true }
     try {
       var RL = Java.loadClass('net.minecraft.resources.ResourceLocation')
       var SEv = Java.loadClass('net.minecraft.sounds.SoundEvent')

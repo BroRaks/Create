@@ -1,0 +1,34 @@
+audio_mixer/ — RAKS 사운드 믹서(개별 볼륨 설정) 텍스처 (2026-12-30)
+
+아이콘 (ic_*.png)
+  Phosphor Icons — https://github.com/phosphor-icons/core
+  MIT License · Copyright (c) Phosphor Icons
+  fill 스타일 SVG(currentColor)를 색으로 바꿔 192x192 PNG 로 래스터화했습니다.
+  사용한 SVG: speaker-high-fill, cursor-click-fill, bell-fill, fish-fill, sword-fill, plant-fill,
+  play-fill, x-fill, arrows-clockwise-fill, check-fill, check-circle-fill, speaker-slash-fill
+
+유리판 · 버튼 (그 외 PNG)
+  audio_mix_work/gen/gen_audio_textures.py 로 직접 생성한 순수 창작 텍스처 (8-bit RGBA · straight alpha).
+  텍스트는 이미지에 굽지 않고 게임 글꼴로 그립니다.
+
+The MIT License (MIT)
+
+Copyright (c) Phosphor Icons
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

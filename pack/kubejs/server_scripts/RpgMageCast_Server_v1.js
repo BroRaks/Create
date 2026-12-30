@@ -476,7 +476,10 @@
       var src = SoundSource ? SoundSource.PLAYERS : null
       var lv = viewLevel(p)
       if (lv && typeof lv.playSound === 'function') {
-        lv.playSound(null, Number(x) || 0, Number(y) || 64, Number(z) || 0, ev, src, Number(vol) || 1, Number(pitch) || 1)
+        var mx = Number(x) || 0, my = Number(y) || 64, mz = Number(z) || 0
+        // 🔊 18번 사운드 믹서: '보스 / 전투' 배율 (실패 시 원래 브로드캐스트)
+        try { var ra = (typeof global !== 'undefined' && global) ? global.RaksAudio : null; if (ra && ra.srv && typeof ra.srv.playAt === 'function' && ra.srv.playAt(lv, mx, my, mz, ev, src, Number(vol) || 1, Number(pitch) || 1, 'boss')) return } catch (eRa) {}
+        lv.playSound(null, mx, my, mz, ev, src, Number(vol) || 1, Number(pitch) || 1)
         return
       }
       if (p && typeof p.playNotifySound === 'function') p.playNotifySound(ev, src, Number(vol) || 1, Number(pitch) || 1)

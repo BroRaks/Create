@@ -234,7 +234,11 @@
       if (!LIFE_SND_SRC_CLS) LIFE_SND_SRC_CLS = Java.loadClass('net.minecraft.sounds.SoundSource')
       var ev = lifeSoundEventOf(id)
       if (ev !== null && typeof p.playNotifySound === 'function') {
-        p.playNotifySound(ev, LIFE_SND_SRC_CLS.PLAYERS, Number(vol), Number(pitch))
+        // 🔊 18번 사운드 믹서: '생활 / 제작' 배율 — 음소거·0% 면 재생하지 않는다
+        var lsc = 1
+        try { var raL = (typeof global !== 'undefined' && global) ? global.RaksAudio : null; if (raL && raL.srv && typeof raL.srv.scale === 'function') lsc = raL.srv.scale(p, 'life') } catch (eRa) {}
+        if (!(lsc > 0)) return true
+        p.playNotifySound(ev, LIFE_SND_SRC_CLS.PLAYERS, Number(vol) * lsc, Number(pitch))
         return true
       }
     } catch (e1) {}

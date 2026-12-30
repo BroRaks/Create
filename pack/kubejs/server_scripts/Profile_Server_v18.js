@@ -519,7 +519,10 @@
       if (!McSoundEvent) McSoundEvent = Java.loadClass('net.minecraft.sounds.SoundEvent')
       if (!McSoundSource) McSoundSource = Java.loadClass('net.minecraft.sounds.SoundSource')
       var ev = McSoundEvent.createVariableRangeEvent(McResourceLocation.parse('minecraft:entity.player.levelup'))
-      player.playNotifySound(ev, McSoundSource.PLAYERS, 0.6, 1.2)
+      // 🔊 18번 사운드 믹서: '알림 / 시스템' 배율 — 음소거·0% 면 재생하지 않는다
+      var psc = 1
+      try { var raP = (typeof global !== 'undefined' && global) ? global.RaksAudio : null; if (raP && raP.srv && typeof raP.srv.scale === 'function') psc = raP.srv.scale(player, 'notify') } catch (eRa) {}
+      if (psc > 0) player.playNotifySound(ev, McSoundSource.PLAYERS, 0.6 * psc, 1.2)
     } catch (e) {
       soundBroken = true
     }

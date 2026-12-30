@@ -320,6 +320,8 @@
       var pitch = 1.0 / (Math.random() * 0.4 + 1.2) + 0.5
       var x = Number(p.getX()), y = Number(p.getY()), z = Number(p.getZ())
       if (lv && typeof lv.playSound === 'function') {
+        // 🔊 18번 사운드 믹서: '보스 / 전투' 배율 (실패 시 원래 브로드캐스트)
+        try { var ra = (typeof global !== 'undefined' && global) ? global.RaksAudio : null; if (ra && ra.srv && typeof ra.srv.playAt === 'function' && ra.srv.playAt(lv, x, y, z, ev, src, 1.0, pitch, 'boss')) return } catch (eRa) {}
         lv.playSound(null, x, y, z, ev, src, 1.0, pitch)
         return
       }

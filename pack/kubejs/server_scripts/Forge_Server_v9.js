@@ -2487,6 +2487,8 @@
       var lv = null
       try { lv = player.level } catch (eLv) { lv = null }
       if (lv && typeof lv.playSound === 'function') {
+        // 🔊 18번 사운드 믹서: '생활 / 제작' 배율을 받는 사람마다 곱해 보낸다 (실패 시 원래 브로드캐스트)
+        try { var raG = (typeof global !== 'undefined' && global) ? global.RaksAudio : null; if (raG && raG.srv && typeof raG.srv.playAt === 'function' && raG.srv.playAt(lv, p.x, p.y + 1.0, p.z, ev, src, vol, pt, 'life')) return true } catch (eRa) {}
         lv.playSound(null, p.x, p.y + 1.0, p.z, ev, src, vol, pt)
         return true
       }

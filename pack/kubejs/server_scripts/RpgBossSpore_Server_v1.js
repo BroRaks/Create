@@ -740,6 +740,8 @@
       var ev = soundOf(name)
       if (!ev || !level || typeof level.playSound !== 'function') return
       var src = SoundSourceCls ? SoundSourceCls.HOSTILE : null
+      // 🔊 18번 사운드 믹서: '보스 / 전투' 배율을 받는 사람마다 곱해 보낸다 (실패 시 원래 브로드캐스트)
+      try { var ra = (typeof global !== 'undefined' && global) ? global.RaksAudio : null; if (ra && ra.srv && typeof ra.srv.playAt === 'function' && ra.srv.playAt(level, x, y, z, ev, src, vol, pitch, 'boss')) return } catch (eRa) {}
       level.playSound(null, x, y, z, ev, src, vol, pitch)
     } catch (e) {}
   }

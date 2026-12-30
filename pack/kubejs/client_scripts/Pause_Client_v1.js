@@ -11,7 +11,7 @@
 //         RRPGWorld.cli.open · MenuCore.cli.doCard('rules'))을 실행한다.
 //     · 호버: 반투명 화이트 유리 라운드 타일
 //     · 하단 좌측: [ESC] 게임으로 돌아가기 · 길게 눌러 순서 편집 · 우측 상단 검색
-//     · 하단 우측: 원형 퀵 6개 — 계속하기 · 설정 · HUD 편집(global.HudEdit.open) · 우편함 · 채팅 · 나가기(확인 모달)
+//     · 하단 우측: 원형 퀵 7개 — 계속하기 · 설정 · 사운드(global.RaksAudio.cli.open) · HUD 편집(global.HudEdit.open) · 우편함 · 채팅 · 나가기(확인 모달)
 //   편의 기능 3종 (전부 실제 동작 · esc_menu_prefs.json 저장)
 //     1) 검색 필터 — 돋보기 클릭 또는 바로 타이핑 → 한글/영문 라벨·키워드 즉시 필터. ESC/빈값 = 전체 메뉴
 //     2) 아이콘 크게 — 5열 기본 ↔ 4열 대형 + 페이지(< >) · 페이지 점
@@ -86,7 +86,7 @@
     lbadgeDx: 40, lbadgeDy: -36, lbadgeR: 17, perPage: 12,
     lArrowLx: 30, lArrowRx: 1546, lArrowY: 450,
     pdotCy: 867,
-    quickX: [1187, 1253, 1319, 1385, 1451, 1517], quickCy: 822, quickR: 27, quickIcon: 25,
+    quickX: [1121, 1187, 1253, 1319, 1385, 1451, 1517], quickCy: 822, quickR: 27, quickIcon: 25,
     brandX: 56, brandY: 42, brandW: 238, brandH: 48,
     searchBtnX: 1287, searchBtnY: 66, searchBtnR: 23,
     sizePillX: 1320, sizePillY: 44, sizePillW: 168, sizePillH: 44,
@@ -151,6 +151,7 @@
   var QUICK = [
     { id: 'resume', label: '계속하기', icon: 'ic_play' },
     { id: 'settings', label: '설정', icon: 'ic_gear' },
+    { id: 'sound', label: '사운드', icon: 'ic_sound' },
     { id: 'hud', label: 'HUD 편집', icon: 'ic_hud' },
     { id: 'mail', label: '우편함', icon: 'ic_mail' },
     { id: 'chat', label: '채팅', icon: 'ic_chat' },
@@ -227,6 +228,7 @@
     ic_shop: 'kubejs:textures/gui/pause_launcher/ic_shop.png',
     ic_size: 'kubejs:textures/gui/pause_launcher/ic_size.png',
     ic_skill: 'kubejs:textures/gui/pause_launcher/ic_skill.png',
+    ic_sound: 'kubejs:textures/gui/audio_mixer/ic_sound.png',
     ic_stats: 'kubejs:textures/gui/pause_launcher/ic_stats.png',
     ic_voice: 'kubejs:textures/gui/pause_launcher/ic_voice.png',
     keycap: 'kubejs:textures/gui/pause_launcher/keycap.png',
@@ -302,6 +304,7 @@
     ic_shop: [192, 192],
     ic_size: [192, 192],
     ic_skill: [192, 192],
+    ic_sound: [192, 192],
     ic_stats: [192, 192],
     ic_voice: [192, 192],
     keycap: [112, 56],
@@ -934,6 +937,7 @@
     } catch (e2) { return null }
   }
   function playClick() {
+    try { var ra = (typeof global !== 'undefined' && global) ? global.RaksAudio : null; if (ra && ra.cli && typeof ra.cli.playUi === 'function') return ra.cli.playUi('UI_BUTTON_CLICK', 1.0) } catch (eRa) {}   // 🔊 18번: UI 배율
     try {
       var ev = soundField('UI_BUTTON_CLICK')
       if (!ev) return
@@ -988,6 +992,22 @@
       showNotice('채팅 화면을 열 수 없어요')
       return false
     }
+  }
+
+  // 사운드 설정 — RaksAudio_Client_v1.js 가 노출한 global.RaksAudio.cli.open(parent) 을 부른다.
+  //   부모 화면(이 ESC 메뉴)을 넘겨서, 믹서를 닫으면(ESC·X·닫기) 다시 이 메뉴로 돌아온다.
+  //   아직 로드되지 않았거나 없으면 안내만 (새 명령어·키 없음).
+  function openSoundMixer() {
+    var ra = null
+    try { ra = (typeof global !== 'undefined' && global) ? global.RaksAudio : null } catch (e0) { ra = null }
+    if (!ra || !ra.cli || typeof ra.cli.open !== 'function') {
+      showNotice('사운드 설정을 지금은 열 수 없어요 — 잠시 후 다시 시도해 주세요')
+      return false
+    }
+    var ok = false
+    try { ok = !!ra.cli.open(screenRef) } catch (e1) { logOnce('soundMixer', e1); ok = false }
+    if (!ok) { showNotice('사운드 설정을 열지 못했어요'); return false }
+    return true
   }
 
   // HUD 편집 — 옆 작업(HudEdit_Client_v1.js)이 노출한 global.HudEdit.open() 을 부른다.
@@ -1215,6 +1235,7 @@
     }
     if (key === 'q:resume') { playClick(); closeToGame(); return true }
     if (key === 'q:settings') { playClick(); openOptions(); return true }
+    if (key === 'q:sound') { playClick(); return openSoundMixer() }
     if (key === 'q:hud') { playClick(); return openHudEdit() }
     if (key === 'q:mail') { playClick(); return runMenuCommand('우편함') }
     if (key === 'q:chat') { playClick(); return openChat() }

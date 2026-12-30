@@ -319,6 +319,7 @@
   }
 
   function playClick() {
+    try { var ra = (typeof global !== 'undefined' && global) ? global.RaksAudio : null; if (ra && ra.cli && typeof ra.cli.playUi === 'function') return ra.cli.playUi('UI_BUTTON_CLICK', 1.0) } catch (eRa) {}   // 🔊 18번: UI 배율
     try {
       var SE = Java.loadClass('net.minecraft.sounds.SoundEvents')
       var SSI = Java.loadClass('net.minecraft.client.resources.sounds.SimpleSoundInstance')

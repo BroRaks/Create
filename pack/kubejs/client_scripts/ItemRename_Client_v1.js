@@ -353,6 +353,7 @@
   }
 
   function sound(name, pitch) {
+    try { var ra = (typeof global !== 'undefined' && global) ? global.RaksAudio : null; if (ra && ra.cli && typeof ra.cli.playUi === 'function') return ra.cli.playUi(name, pitch) } catch (eRa) {}   // 🔊 18번 사운드 믹서: UI 배율(0~100%) 곱해 재생 — 실패/음소거 시 아래 원래 경로
     try {
       var ev = McSoundEvents ? McSoundEvents[name] : null
       if (ev && typeof ev.value === 'function') ev = ev.value()

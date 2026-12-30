@@ -298,6 +298,12 @@
     if (!server) return
     var px = Math.round(Number(x)), py = Math.round(Number(y)), pz = Math.round(Number(z))
     if (!isFinite(px) || !isFinite(py) || !isFinite(pz)) { px = AX; py = AY + 1; pz = AZ }
+    // 🔊 18번 사운드 믹서: '보스 / 전투' 배율을 받는 사람마다 곱한 패킷으로 보낸다 —
+    //   원래 /playsound 와 같은 차원(DIM) · 반경 80블록 · 같은 위치. 실패하면 원래 명령으로 폴백.
+    try {
+      var ra = (typeof global !== 'undefined' && global) ? global.RaksAudio : null
+      if (ra && ra.srv && typeof ra.srv.playAtId === 'function' && ra.srv.playAtId(server, soundId, vol, pitch, px, py, pz, DIM, 80, 'boss', 'HOSTILE')) return
+    } catch (eRa) {}
     cmd(server, 'execute in ' + DIM + ' run playsound ' + soundId + ' hostile @a[x=' + px + ',y=' + py + ',z=' + pz + ',distance=80] ' + px + ' ' + py + ' ' + pz + ' ' + vol + ' ' + pitch)
   }
   function blockIdAt(level, x, y, z) {

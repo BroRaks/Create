@@ -1243,7 +1243,11 @@
       if (!SND_SRC_CLS) SND_SRC_CLS = Java.loadClass('net.minecraft.sounds.SoundSource')
       var ev = soundEventOf(id)
       if (ev !== null && typeof p.playNotifySound === 'function') {
-        p.playNotifySound(ev, SND_SRC_CLS.PLAYERS, Number(vol), Number(pitch))
+        // 🔊 18번 사운드 믹서: '낚시' 배율 — 음소거·0% 면 재생하지 않는다
+        var fsc = 1
+        try { var raF = (typeof global !== 'undefined' && global) ? global.RaksAudio : null; if (raF && raF.srv && typeof raF.srv.scale === 'function') fsc = raF.srv.scale(p, 'fishing') } catch (eRa) {}
+        if (!(fsc > 0)) return true
+        p.playNotifySound(ev, SND_SRC_CLS.PLAYERS, Number(vol) * fsc, Number(pitch))
         return true
       }
     } catch (e1) {}
@@ -1270,6 +1274,8 @@
       var ev = soundEventOf(id)
       var lv = p.level
       if (ev !== null && lv && typeof lv.playSound === 'function') {
+        // 🔊 18번 사운드 믹서: '낚시' 배율을 받는 사람마다 곱해 보낸다 (실패 시 원래 브로드캐스트)
+        try { var raN = (typeof global !== 'undefined' && global) ? global.RaksAudio : null; if (raN && raN.srv && typeof raN.srv.playAt === 'function' && raN.srv.playAt(lv, p.x, p.y, p.z, ev, SND_SRC_CLS.PLAYERS, Number(vol), Number(pitch), 'fishing')) return true } catch (eRa) {}
         lv.playSound(null, p.x, p.y, p.z, ev, SND_SRC_CLS.PLAYERS, Number(vol), Number(pitch))
         return true
       }

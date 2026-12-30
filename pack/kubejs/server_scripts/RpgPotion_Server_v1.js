@@ -219,7 +219,10 @@
       var lv = null
       try { lv = p.level } catch (e0) {}
       if (lv && typeof lv.playSound === 'function') {
-        lv.playSound(null, Number(p.x), Number(p.y) + 1, Number(p.z), ev, src, Number(volume) || 1, Number(pitch) || 1)
+        var sx = Number(p.x), sy = Number(p.y) + 1, sz = Number(p.z)
+        // 🔊 18번 사운드 믹서: '보스 / 전투' 배율 (실패 시 원래 브로드캐스트)
+        try { var ra = (typeof global !== 'undefined' && global) ? global.RaksAudio : null; if (ra && ra.srv && typeof ra.srv.playAt === 'function' && ra.srv.playAt(lv, sx, sy, sz, ev, src, Number(volume) || 1, Number(pitch) || 1, 'boss')) return } catch (eRa) {}
+        lv.playSound(null, sx, sy, sz, ev, src, Number(volume) || 1, Number(pitch) || 1)
         return
       }
       if (typeof p.playNotifySound === 'function') p.playNotifySound(ev, src, Number(volume) || 1, Number(pitch) || 1)
