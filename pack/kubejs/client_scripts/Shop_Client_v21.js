@@ -1,4 +1,10 @@
 // kubejs/client_scripts/Shop_Client_v21.js
+// v23 (2026-12-31) — 15번: 상세 패널 시세 미니 그래프(스파크라인)
+//   · 서버가 shopText 13번째 필드로 내려준 최근 시세(%) 스냅샷(최대 24개)을 꺾은선으로 그린다.
+//   · 전시대 아래·이름 리본 위에 44px 칸: 제목 '시세 추이' + 직전 대비 ▲초록 / ▼빨강 / —회색,
+//     시작가 기준선(점선) · 현재가 점 강조 · 최저/최고/현재 %.
+//   · 이력이 1개 이하면 그래프 없이 '시세 기록 수집 중' 만 보여 준다 (가짜 선 없음).
+//   · 기존 레이아웃·톤·구매/장바구니/판매 동작은 그대로 — 전시대 높이만 그만큼 줄인다.
 // v22 (2026-12-18) — 인벤토리 9탭 일체형(다크 베이지 & 올리브 · 우편함톤) 리뉴얼
 //   · 왼쪽 9탭 사이드바(Life_Client_v18 · Map_Client_v1 과 같은 모양 · life_parchment 아이콘)를
 //     메인 상점 창 왼쪽에 밀착. '상점' 탭이 활성(세이지 #506B3E)이고 다른 탭을 누르면
@@ -389,6 +395,153 @@
     return COL_RATE_FLAT
   }
 
+  // ══════════════════════════════════════════════════════════════
+  // v23 (2026-12-31) — 시세 미니 그래프 (스파크라인)
+  //   · 서버가 내려준 최근 시세(%) 스냅샷(최대 24개)을 꺾은선으로 그린다
+  //   · 시작가 기준선(점선) · 현재가 점 강조 · 최저/최고/현재 % · 직전 대비 ▲초록 ▼빨강 —회색
+  //   · 이력이 1개 이하면 그래프 없이 '시세 기록 수집 중' 만 보여 준다 (가짜 선 금지)
+  // ══════════════════════════════════════════════════════════════
+  var SPARK_MAX_POINTS = 24
+  var COL_SPARK_UP = (0xFF3E7A3A | 0)     // 상승 — 초록
+  var COL_SPARK_DOWN = (0xFFB23A2E | 0)   // 하락 — 빨강
+  var COL_SPARK_FLAT = (0xFF7A7260 | 0)   // 보합 — 회색
+  var COL_SPARK_BASE = (0x996E6654 | 0)   // 시작가 기준선(점선)
+
+  function parsePriceHistory(raw) {
+    var s = String(raw === undefined || raw === null ? '' : raw).trim()
+    var out = []
+    if (!s) return out
+    var parts = s.split(',')
+    for (var i = 0; i < parts.length; i++) {
+      var t = String(parts[i]).trim()
+      if (!t) continue
+      var n = Math.round(Number(t))
+      if (isNaN(n)) continue
+      if (n < 50) n = 50
+      if (n > 200) n = 200
+      out.push(n)
+    }
+    if (out.length > SPARK_MAX_POINTS) out = out.slice(out.length - SPARK_MAX_POINTS)
+    return out
+  }
+
+  function sparkStats(hist) {
+    var n = hist ? hist.length : 0
+    if (n < 1) return null
+    var minV = hist[0]
+    var maxV = hist[0]
+    for (var i = 1; i < n; i++) {
+      if (hist[i] < minV) minV = hist[i]
+      if (hist[i] > maxV) maxV = hist[i]
+    }
+    var cur = hist[n - 1]
+    var prev = n >= 2 ? hist[n - 2] : cur
+    var pct = 0
+    if (n >= 2 && prev > 0) pct = (cur - prev) / prev * 100
+    var dir = 0
+    if (pct > 0.05) dir = 1
+    else if (pct < -0.05) dir = -1
+    return { n: n, min: minV, max: maxV, cur: cur, prev: prev, pct: pct, dir: dir }
+  }
+
+  // 직전 대비 변동률 문자열 — 소수 1자리까지, .0 은 떼고
+  function sparkPctText(pct) {
+    var a = Math.abs(Number(pct) || 0)
+    var r = Math.round(a * 10) / 10
+    var s = String(r)
+    if (s.length > 2 && s.indexOf('.0') === s.length - 2) s = s.substring(0, s.length - 2)
+    return s
+  }
+
+  function sparkColor(dir) {
+    if (dir > 0) return COL_SPARK_UP
+    if (dir < 0) return COL_SPARK_DOWN
+    return COL_SPARK_FLAT
+  }
+
+  // 1px 선분 (브레젠햄) — g.fill 만 쓴다 (GL 상태 조작 없음)
+  function drawSparkSeg(g, x0, y0, x1, y1, col) {
+    var dx = Math.abs(x1 - x0)
+    var dy = Math.abs(y1 - y0)
+    if (dx > 200) return
+    var sx = x0 < x1 ? 1 : -1
+    var sy = y0 < y1 ? 1 : -1
+    var err = dx - dy
+    var cx = x0
+    var cy = y0
+    var guard = 0
+    while (guard < 400) {
+      g.fill(cx, cy, cx + 1, cy + 1, col)
+      if (cx === x1 && cy === y1) break
+      var e2 = err * 2
+      if (e2 > -dy) { err = err - dy; cx = cx + sx }
+      if (e2 < dx) { err = err + dx; cy = cy + sy }
+      guard++
+    }
+  }
+
+  // 상세 패널 안 시세 그래프 한 칸 (x, y, w, h=44)
+  function drawPriceSparkline(g, font, x, y, w, h, entry) {
+    var hist = (entry && entry.history) ? entry.history : []
+    drawStr(g, font, '시세 추이', x, y + 1, TH.inkSoft, false)
+    if (!hist || hist.length < 2) {
+      // 이력 0~1개 — 가짜 선 없이 수집 중 안내만
+      drawCenterStr(g, font, '시세 기록 수집 중', x + Math.floor(w / 2), y + 17, TH.inkFaint, false)
+      drawCenterStr(g, font, '1시간마다 자동 기록', x + Math.floor(w / 2), y + 29, TH.inkFaint, false)
+      return
+    }
+    var st = sparkStats(hist)
+    var col = sparkColor(st.dir)
+    var dTxt = st.dir > 0 ? ('▲ +' + sparkPctText(st.pct) + '%')
+      : (st.dir < 0 ? ('▼ -' + sparkPctText(st.pct) + '%') : '— 0%')
+    drawRightStr(g, font, dTxt, x + w, y + 1, col, false)
+
+    // 그래프 판
+    var py = y + 11
+    var ph = 23
+    g.fill(x, py, x + w, py + ph, (0x266E6654 | 0))
+    drawBoxBorder(g, x, py, w, ph, (0x556E6654 | 0))
+    var ix = x + 3
+    var iw = w - 6
+    var iy = py + 3
+    var ih = ph - 6
+    var n = hist.length
+    var span = st.max - st.min
+    var xs = []
+    var ys = []
+    for (var i = 0; i < n; i++) {
+      var px = ix + Math.round(i * (iw - 1) / (n - 1))
+      var pyv = span > 0 ? (iy + ih - 1 - Math.round((hist[i] - st.min) / span * (ih - 1))) : (iy + Math.floor(ih / 2))
+      xs.push(px)
+      ys.push(pyv)
+    }
+    // 시작가 기준선 (점선)
+    var baseY = ys[0]
+    for (var bx = ix; bx < ix + iw; bx += 4) {
+      var ex = bx + 2
+      if (ex > ix + iw) ex = ix + iw
+      g.fill(bx, baseY, ex, baseY + 1, COL_SPARK_BASE)
+    }
+    // 꺾은선
+    for (var s = 1; s < n; s++) {
+      drawSparkSeg(g, xs[s - 1], ys[s - 1], xs[s], ys[s], col)
+    }
+    // 현재가 강조 점 (3x3 테두리 + 밝은 중심)
+    var lx = xs[n - 1]
+    var ly = ys[n - 1]
+    g.fill(lx - 1, ly - 1, lx + 2, ly + 2, col)
+    g.fill(lx, ly, lx + 1, ly + 1, TH.offwhite)
+
+    // 최저 · 최고 · 현재 (%)
+    var fy = y + 35
+    var lowTxt = '최저 ' + st.min + '%'
+    var highTxt = '최고 ' + st.max + '%'
+    var curTxt = '현재 ' + st.cur + '%'
+    drawStr(g, font, lowTxt, x, fy, TH.inkFaint, false)
+    drawStr(g, font, highTxt, x + font.width(lowTxt) + 5, fy, TH.inkFaint, false)
+    drawRightStr(g, font, curTxt, x + w, fy, col, false)
+  }
+
   function badgeText(badge) {
     if (badge === 'hot') return '인기'
     if (badge === 'pick') return '추천'
@@ -491,7 +644,9 @@
         componentsStr: parts.length >= 9 ? unescapeField(parts[8]) : '',
         dynamic: parts.length >= 10 ? parseDynamic(parts[9]) : 0,
         priceRate: parts.length >= 11 ? parseRate(parts[10]) : 100,
-        badge: parts.length >= 12 ? parseBadge(unescapeField(parts[11])) : ''
+        badge: parts.length >= 12 ? parseBadge(unescapeField(parts[11])) : '',
+        // v23: 시세 이력 (13번째 필드 · "100,102,104" · 예전 12필드 줄은 빈 이력)
+        history: parts.length >= 13 ? parsePriceHistory(parts[12]) : []
       })
     }
     return out
@@ -2565,8 +2720,11 @@
       var descY = gridY - 3 - descH
       var ribH = 14
       var ribY = descY - 3 - ribH
+      // v23: 이름 리본 위에 시세 미니 그래프(44px) — 그만큼 전시대 높이를 줄인다
+      var sparkH = 44
+      var sparkY = ribY - 4 - sparkH
       var showTop = y + 6
-      var showH = ribY - 4 - showTop
+      var showH = sparkY - 3 - showTop
       if (showH < 26) showH = 26
 
       // 전시대
@@ -2597,6 +2755,22 @@
       })
 
       // 이름 명판 — 세이지 올리브 리본 (밝은 글씨)
+      // v23: 그 위에 시세 미니 그래프 (전시대 아래 · 리본 위)
+      drawPriceSparkline(g, font, innerX, sparkY, innerW, sparkH, obj)
+      if (hit(mx, my, innerX, sparkY, innerW, sparkH) && !state.modalItem) {
+        var histNow = (obj.history && obj.history.length) ? obj.history.length : 0
+        if (histNow < 2) {
+          setTip([
+            { text: '시세 추이', color: TH.ink },
+            { text: '1시간마다 시세를 기록합니다 · 2개부터 그래프 표시', color: TH.inkSoft }
+          ])
+        } else {
+          setTip([
+            { text: '시세 추이 · 최근 기록 ' + histNow + '개', color: TH.ink },
+            { text: '직전 기록 대비 변동 · 1시간마다 자동 기록', color: TH.inkSoft }
+          ])
+        }
+      }
       if (!txNineW(g, W.tab_on, x + 3, ribY, w - 6, ribH)) {
         vgrad(g, x + 4, ribY, w - 8, ribH, (0xFF688954 | 0), (0xFF3E582F | 0))
         drawBoxBorder(g, x + 4, ribY, w - 8, ribH, TH.sageDk)

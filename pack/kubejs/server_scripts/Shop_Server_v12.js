@@ -1,6 +1,17 @@
 // kubejs/server_scripts/Shop_Server_v12.js
 // 이전 Shop_Server_v11.js 는 지우고 넣어 주세요. (Shop_Shared_v2.js / Shop_Client_v21.js 와 함께 사용)
 //
+// ── 시세 이력 (2026-12-31) — 상세 패널 시세 미니 그래프(스파크라인)용 최근 시세 스냅샷 ──
+//   형락님: 개선 10종 중 15번(거래소·상점 시세 미니 그래프) 선택 → "전부 메인에 일단넣고 보고"
+//   1) 품목마다 최근 시세(%) 스냅샷을 고정 큐 최대 HIST_MAX(24)개로 기록 — shop_items 각 품목 compound 의 'hist'
+//      (쉼표로 이은 정수 50~200 · 예 "100,102,104" · 최대 24개 ≈ 96바이트라 persistentData 가 조금만 는다).
+//   2) 기록 시점 — ① 1시간 시세 정산(runMarketTick) 때 전 품목에 한 점(정산한 시간만큼, 최대 MARKET_MAX_CATCHUP=3점)
+//      ② 동적 상품 거래(구매·판매·장바구니 결제)·관리자 수정으로 시세가 실제로 바뀔 때 한 점(직전 값과 같으면 생략).
+//   3) 가격·차익 규칙은 그대로 — v29 카탈로그(569종 · dynamic 0 · priceRate 100)와 구매/판매 계산은 손대지 않는다.
+//      hist 가 없던 기존 저장 데이터·백업 복원 품목은 빈 이력으로 시작한다(가짜 값 채우지 않음).
+//   4) shopText 13번째 필드로 이력을 함께 내려 클라이언트 상세 패널이 꺾은선 그래프로 그린다.
+//      이력이 2개 미만이면 클라이언트는 그래프 없이 '시세 기록 수집 중' 만 표시한다.
+//
 // ── v29 (2026-12-29) — 광물 ×10 + 농사·음식·전리품·목재 등 전 카테고리 재밸런스 (카탈로그 v28 → v29) ──
 //   형락님: "광물들 너무싸다 물고기벌리는시간비해서" → "약 10배 상향" 선택 · "농사하고 음식하고 상점물품들다 비교해서 해줘" /
 //            "올릴꺼올려" → 낚시 10분 수익(4~8만 원) 기준으로 싸게 버려지던 카테고리를 함께 상향.
@@ -352,6 +363,8 @@
   var RATE_MIN = CONFIG.DYNAMIC_MIN_PCT
   var RATE_MAX = CONFIG.DYNAMIC_MAX_PCT
   var RATE_STEP = 2
+  // 시세 이력(스파크라인) — 품목별 최근 시세(%) 스냅샷 고정 큐. 넘치면 가장 오래된 점부터 버린다
+  var HIST_MAX = 24
 
   // ── v9: 1시간 자동 시세 변동 ──────────────────────────────
   var MARKET_INTERVAL_MS = 3600000 // 1시간
@@ -4175,6 +4188,13 @@
       } catch (e7) {
         periodSell = 0
       }
+      // 시세 이력 (2026-12-31) — 예전 저장 데이터에는 없는 필드 → 빈 이력
+      var hist = ''
+      try {
+        if (t.contains('hist')) hist = normalizeHist(t.getString('hist'))
+      } catch (e8) {
+        hist = ''
+      }
       var readId = String(t.getString('id'))
       var num = idNum(readId)
       if (num > maxNum) maxNum = num
@@ -4192,7 +4212,8 @@
         priceRate: rate,
         badge: badge,
         periodBuy: periodBuy,
-        periodSell: periodSell
+        periodSell: periodSell,
+        hist: hist
       })
     }
 
@@ -4301,6 +4322,7 @@
       t.putString('badge', normalizeBadge(s.badge))
       t.putInt('periodBuy', clampVolume(s.periodBuy))
       t.putInt('periodSell', clampVolume(s.periodSell))
+      t.putString('hist', normalizeHist(s.hist))
       arr.add(t)
     }
     SHOP_CACHE.text = null
@@ -4318,7 +4340,8 @@
     }
   }
 
-  // 줄: id|itemId|count|buyPrice|sellPrice|category|rarity|stock|components|dynamic|priceRate|badge
+  // 줄: id|itemId|count|buyPrice|sellPrice|category|rarity|stock|components|dynamic|priceRate|badge|hist
+  //   hist(13번째) — 최근 시세(%) 스냅샷 "100,102,104" (예전 12필드 줄도 클라이언트가 그대로 읽는다)
   function encodeShopText(list) {
     var lines = []
     for (var i = 0; i < list.length; i++) {
@@ -4335,7 +4358,8 @@
         escapeField(normalizeComps(s.componentsStr)),
         normalizeDynamic(s.dynamic),
         clampRate(s.priceRate),
-        escapeField(normalizeBadge(s.badge))
+        escapeField(normalizeBadge(s.badge)),
+        normalizeHist(s.hist)
       ].join('|'))
     }
     return lines.join('\n')
@@ -4904,6 +4928,37 @@
   }
 
   // ── v9: 1시간 자동 시세 변동 ────────────────────────────
+  // 시세 이력 — 쉼표로 이은 정수(50~200) 문자열 ↔ 정수 배열. 최대 HIST_MAX 개만 남긴다.
+  function parseHistList(raw) {
+    var s = String(raw === undefined || raw === null ? '' : raw)
+    var out = []
+    if (!s) return out
+    var parts = s.split(',')
+    for (var i = 0; i < parts.length; i++) {
+      var t = String(parts[i]).trim()
+      if (!t) continue
+      var n = Math.round(Number(t))
+      if (isNaN(n)) continue
+      out.push(clampRate(n))
+    }
+    if (out.length > HIST_MAX) out = out.slice(out.length - HIST_MAX)
+    return out
+  }
+
+  function normalizeHist(raw) {
+    return parseHistList(raw).join(',')
+  }
+
+  // 시세 값 하나를 뒤에 붙인다. skipSame 이면 직전 값과 같을 때는 그대로 둔다.
+  function histAppend(raw, rate, skipSame) {
+    var vals = parseHistList(raw)
+    var v = clampRate(rate)
+    if (skipSame && vals.length > 0 && vals[vals.length - 1] === v) return vals.join(',')
+    vals.push(v)
+    if (vals.length > HIST_MAX) vals = vals.slice(vals.length - HIST_MAX)
+    return vals.join(',')
+  }
+
   function marketNow() {
     try { return Number(Date.now()) } catch (e) { return 0 }
   }
@@ -5004,7 +5059,6 @@
       if (normalizeDynamic(shop[d].dynamic) === 1) { hasDynamic = true; break }
     }
     root.putLong(MARKET_TICK_KEY, now)
-    if (!hasDynamic) return
 
     // 서버가 오래 꺼져 있었으면 폭주하지 않게 최대 MARKET_MAX_CATCHUP 시간분만 정산한다
     var steps = Math.floor((now - last) / MARKET_INTERVAL_MS)
@@ -5015,9 +5069,15 @@
     for (var b = 0; b < shop.length; b++) before.push(clampRate(shop[b].priceRate))
 
     for (var h = 0; h < steps; h++) {
-      for (var i = 0; i < shop.length; i++) {
-        if (normalizeDynamic(shop[i].dynamic) !== 1) continue
-        settleMarketHour(shop[i])
+      if (hasDynamic) {
+        for (var i = 0; i < shop.length; i++) {
+          if (normalizeDynamic(shop[i].dynamic) !== 1) continue
+          settleMarketHour(shop[i])
+        }
+      }
+      // 시세 이력 — 정산한 시간마다 전 품목의 현재 시세를 한 점씩 기록한다 (동적 품목이 없어도 기록)
+      for (var hi = 0; hi < shop.length; hi++) {
+        shop[hi].hist = histAppend(shop[hi].hist, shop[hi].priceRate, false)
       }
     }
 
@@ -5283,8 +5343,11 @@
     }
     // 5번: 변동 상품은 구매할수록 시세가 오르고, 그 거래량은 1시간 정산에 반영된다
     if (entry.dynamic === 1) {
+      // 시세 이력: 이력이 비어 있으면 거래 직전 시세(rateBefore)부터 남겨 변화가 바로 보이게 한다
+      entry.hist = histAppend(entry.hist, rateBefore, true)
       entry.priceRate = clampRate(rateBefore + RATE_STEP * qty)
       entry.periodBuy = clampVolume(entry.periodBuy + qty)
+      entry.hist = histAppend(entry.hist, entry.priceRate, true)
       changed = true
     }
     if (changed) saveShop(server, shop)
@@ -5421,8 +5484,10 @@
     journalRemove(server, txId)
     // 5번: 변동 상품은 팔수록 시세가 내리고, 그 거래량은 1시간 정산에 반영된다
     if (entry.dynamic === 1) {
+      entry.hist = histAppend(entry.hist, rateBefore, true)
       entry.priceRate = clampRate(rateBefore - RATE_STEP * qty)
       entry.periodSell = clampVolume(entry.periodSell + qty)
+      entry.hist = histAppend(entry.hist, entry.priceRate, true)
       saveShop(server, shop)
     }
     pushLog(server, p, action || '판매', entry.itemId, logLabelOf(entry, makeStack(entry.itemId, 1, entry.componentsStr)), totalItems, income)
@@ -5668,8 +5733,11 @@
       var pe = plan[c].entry
       if (pe.stock >= 0) pe.stock = Math.max(0, pe.stock - plan[c].qty)
       if (pe.dynamic === 1) {
-        pe.priceRate = clampRate(clampRate(pe.priceRate) + RATE_STEP * plan[c].qty)
+        var ratePe = clampRate(pe.priceRate)
+        pe.hist = histAppend(pe.hist, ratePe, true)
+        pe.priceRate = clampRate(ratePe + RATE_STEP * plan[c].qty)
         pe.periodBuy = clampVolume(pe.periodBuy + plan[c].qty)
+        pe.hist = histAppend(pe.hist, pe.priceRate, true)
       }
     }
     saveShop(server, shop)
@@ -5837,7 +5905,8 @@
       priceRate: rate,
       badge: badge,
       periodBuy: 0,
-      periodSell: 0
+      periodSell: 0,
+      hist: ''
     }
     // 분해/가공/동적 펌프 차익이 새로 생기는 등록은 거부한다
     var violationsAdd = newAuditViolations(shop, shop.concat([newEntry]))
@@ -5888,6 +5957,7 @@
     }
     // 후보 객체로 먼저 검증하고, 통과한 뒤에만 실제 항목을 바꾼다
     // (캐시된 목록을 검증 전에 오염시키지 않기 위해)
+    var rateOldE = clampRate(entry.priceRate)
     var candidate = {}
     for (var fk in entry) candidate[fk] = entry[fk]
     if (compsRaw) {
@@ -5925,6 +5995,9 @@
       return
     }
     for (var ak in candidate) entry[ak] = candidate[ak]
+    // 관리자 수정으로 시세가 실제로 바뀌었으면(동적 전환·수동 시세 변경) 이력에 한 점 남긴다
+    entry.hist = histAppend(entry.hist, rateOldE, true)
+    entry.hist = histAppend(entry.hist, entry.priceRate, true)
     saveShop(server, shop)
     sendShopState(server, p, '상품을 수정했습니다. (' + entryDisplayName(entry, makeStack(entry.itemId, 1, entry.componentsStr)) + ')')
   }))
