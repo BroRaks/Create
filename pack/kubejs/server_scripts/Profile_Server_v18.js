@@ -18,6 +18,14 @@
 //   · 칭호 스타일(2026-12-30 등급제 폐지): 5등급(일반·희귀·전설·신화·이벤트) 색을 없앴다.
 //     - 8번째 칸 color2 가 비어 있음('' · 없음 · 예전 grade 문자열) → color1 단색 기본 칭호 (쉬머 없음)
 //     - 8번째 칸 color2 가 유효한 색 id → color1 ↔ color2 그라데이션 + 1.8초 흰빛 쉬머 (반짝이는 칭호)
+//
+// 잠긴 칭호 진행률 트래커 (2026-12-31 · [10번]):
+//   · profile:open 의 titles 한 줄 끝에 두 칸을 더한다 — 10번째 = 트래커 종류(cond · fish · admin), 11번째 = 안내 문구(fish).
+//   · 진행률(6번째 칸 '현재/목표')은 획득 조건이 코드에 실제로 있는 잠긴 칭호만 싣는다.
+//     - cond  : 조건 해금 칭호 → evalCur 현재 수치
+//     - fish  : 낚시 도감 전종 완성 자동 지급 [낚시왕] → fishing_records_v1 의 도감 등록 수 / F.FISH.length
+//     - admin : 그 밖의 locked 칭호 → 조건 없음 (클라이언트가 '관리자 부여 전용'으로 표시)
+//   · 비밀(히든) 칭호는 예전처럼 '???' 로만 보내고 진행률·조건을 절대 싣지 않는다.
 (() => {
   var SHARED = global.ProfileShared
   if (!SHARED) {
@@ -589,6 +597,53 @@
     return cur + '/' + pc.need
   }
 
+  // ───────────────────────── 잠긴 칭호 진행률 트래커 (2026-12-31 · [10번]) ─────────────────────────
+  //   /프로필 칭호 탭의 '잠긴 칭호 진행률 트래커'가 쓰는 값. 획득 조건이 코드에 실제로 있는
+  //   잠긴 칭호만 진행률(cur/need)을 싣는다 — 없는 조건을 지어내지 않는다.
+  //     · cond  : profile_titles 의 조건 문자열 → evalCur 로 지금 수치 (progressText 그대로)
+  //     · fish  : 낚시 도감 전종 완성 자동 지급 칭호 [낚시왕] — Fishing_Server_v1.js 의 completeCodex 가
+  //               F.FISH.length 종을 모두 모으면 profile_unlocked 에 넣어 주는 실제 조건
+  //               (칭호 정의는 mode locked · cond none 이라 조건 문자열만으로는 알 수 없다)
+  //     · admin : 위 둘에 해당하지 않는 locked 칭호 — 직접 획득 조건이 없는 관리자 부여 전용
+  //   낚시 기록 키 'fishing_records_v1' 은 Fishing_Server_v1.js 의 REC_KEY 와 같은 키 (읽기만 한다).
+  var FISH_REC_KEY = 'fishing_records_v1'
+  function fishingCore() {
+    try { return (typeof global !== 'undefined' && global) ? global.FishingCore : null } catch (e) { return null }
+  }
+  function fishingTitleProgress(player) {
+    var fc = fishingCore()
+    if (!fc || !fc.FISH || !fc.FISH.length) return null
+    var txt = ''
+    try { txt = String(player.persistentData.getString(FISH_REC_KEY) || '') } catch (e1) { txt = '' }
+    var rec = null
+    if (txt) { try { rec = JSON.parse(txt) } catch (e2) { rec = null } }
+    var n = 0
+    if (rec && typeof rec === 'object' && !(rec instanceof Array)) {
+      for (var i = 0; i < fc.FISH.length; i++) {
+        var base = fc.FISH[i] ? fc.FISH[i].base : ''
+        if (base && rec[base]) n++
+      }
+    }
+    return { cur: Math.min(n, fc.FISH.length), need: fc.FISH.length }
+  }
+  // 잠긴 칭호 한 줄의 트래커 정보 → { kind: ''|'cond'|'fish'|'admin', how, progress: 'cur/need'|'' }
+  function trackInfo(player, t, unl) {
+    var has = unl.has(t.name)
+    if (has || t.mode === 'free') return { kind: '', how: '', progress: '' }
+    if (t.hidden) return { kind: '', how: '', progress: '' }   // 비밀 칭호는 공개 전까지 조건을 숨긴다
+    if (t.mode === 'cond') {
+      return { kind: 'cond', how: '', progress: progressText(player, t, unl) }
+    }
+    // mode === 'locked' — 코드가 자동으로 지급하는 칭호인지 확인 (낚시 도감 전종 완성)
+    var fc = fishingCore()
+    var ctitle = (fc && fc.FISHING) ? String(fc.FISHING.completeTitle || '') : ''
+    if (ctitle && t.name === ctitle) {
+      var fp = fishingTitleProgress(player)
+      if (fp) return { kind: 'fish', how: '낚시 도감 ' + fp.need + '종 전종 완성', progress: fp.cur + '/' + fp.need }
+    }
+    return { kind: 'admin', how: '', progress: '' }
+  }
+
   // 삭제된 칭호 정리 (오프라인 유저도 다음 접속 때 적용)
   function applyPurge(player) {
     var nbt = player.persistentData
@@ -1083,7 +1138,10 @@
       titles: titles.map(t => {
         var has = unl.has(t.name)
         if (t.hidden && !has) return '???|gray|locked|none|0||||1'
-        return `${t.name}|${t.color}|${t.mode}|${t.cond}|${has ? '1' : '0'}|${progressText(player, t, unl)}|${t.icon || ''}|${t.desc || ''}|${t.hidden ? '1' : '0'}`
+        // 10번째 칸 = 트래커 종류(cond · fish · admin), 11번째 칸 = 받은 안내 문구(fish)
+        //   (예전 9칸 그대로 읽어도 되는 덧붙임 — 앞 9칸 의미는 v18 그대로)
+        var tr = trackInfo(player, t, unl)
+        return `${t.name}|${t.color}|${t.mode}|${t.cond}|${has ? '1' : '0'}|${has ? '' : tr.progress}|${t.icon || ''}|${t.desc || ''}|${t.hidden ? '1' : '0'}|${tr.kind}|${tr.how}`
       })
     })
   }

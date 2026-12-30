@@ -33,6 +33,12 @@
 //     색1·색2 버튼을 누르면 7×4 견본 격자 팝업이 열린다 — 타일 한 번 클릭으로 지정, 색2 는 [없음·단색 기본],
 //     Esc·바깥 클릭·× 로 닫힌다. 팝업이 열린 동안 입력칸(EditBox)은 숨기고 팝업 클릭만 받는다.
 //   · 텍스처가 없거나 못 읽으면 모든 부품이 fill 그리기로 자동 폴백한다.
+//   · 잠긴 칭호 진행률 트래커 (2026-12-31 · [10번]):
+//     - 칭호 탭 머리줄: '보유 N / 전체 M · 진행 중 K' 요약 + 필터 [전체/보유/미보유/진행률]
+//     - 진행률 칩 = 잠긴 칭호 트래커: 한 줄씩 [이름 · 획득 조건 · N / M · P% · 가로 진행 바], 달성에 가까운 순
+//     - 카드에도 진행 바 + P% 표시. 조건 해금(cond)·낚시 도감 전종(fish)만 수치, 나머지 잠금은 '관리자 부여 전용'
+//     - 히든(비밀) 칭호는 공개 전까지 조건·진행률을 보여 주지 않는다 (가짜 조건 금지)
+//     - profile:open titles 한 줄의 10·11번째 칸(kind · how)을 읽는다 — 없으면 예전 9칸 규칙으로 폴백
 
 (() => {
   var SHARED = global.ProfileShared
@@ -1518,7 +1524,10 @@
         progress: tp[5] || '',
         icon: tp[6] || '',
         desc: tp[7] || '',
-        hidden: tp[8] === '1'
+        hidden: tp[8] === '1',
+        // 10번째 칸 = 트래커 종류(cond · fish · admin) · 11번째 칸 = 받은 안내 문구(fish) — 예전 서버면 빈 값
+        kind: tp[9] || '',
+        how: tp[10] || ''
       })
     }
     state.pending = state.title
@@ -1565,33 +1574,85 @@
       return t.icon ? t.icon : 'minecraft:enchanted_book'
     }
 
-    function progressPct(t) {
-      if (!t) return 0
+    // 진행률 문자열 '현재/목표' → { cur, need, pct } (없거나 이상하면 null)
+    function progressInfo(t) {
+      if (!t) return null
       var p = String(t.progress || '')
       var m = p.split('/')
-      if (m.length < 2) return 0
+      if (m.length < 2) return null
       var a = Number(m[0])
       var b = Number(m[1])
-      if (!(b > 0) || isNaN(a)) return 0
-      return Math.max(0, Math.min(100, Math.round(a * 100 / b)))
+      if (isNaN(a) || isNaN(b) || !(b > 0)) return null
+      if (a < 0) a = 0
+      if (a > b) a = b
+      return { cur: a, need: b, pct: Math.round(a * 100 / b) }
     }
 
+    function progressPct(t) {
+      var d = progressInfo(t)
+      return d ? Math.max(0, Math.min(100, d.pct)) : 0
+    }
+
+    // 예: '12 / 16 · 75%'
     function progressLabel(t) {
-      var p = String(t.progress || '')
-      if (!p) return ''
-      return p.replace('/', ' / ')
+      var d = progressInfo(t)
+      if (!d) return ''
+      return d.cur + ' / ' + d.need + ' · ' + d.pct + '%'
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // 잠긴 칭호 진행률 트래커 (2026-12-31 · [10번])
+    //   획득 조건이 코드에 실제로 있는 잠긴 칭호만 수치·진행 바로 보여 준다.
+    //   · cond   : 조건 해금(자동) — 서버 progressText (evalCur 현재 수치)
+    //   · fish   : 낚시 도감 전종 완성 자동 지급 [낚시왕] — 서버가 실제 도감 등록 수를 보낸다
+    //   · admin  : 직접 획득 조건이 없는 칭호 — '관리자 부여 전용' 으로 솔직하게 표시
+    //   · hidden : 비밀 칭호 — 공개 전까지 조건·진행률을 숨긴다
+    // ═══════════════════════════════════════════════════════════════
+    function trackKind(t) {
+      if (!t || isOwned(t)) return ''
+      if (t.hidden) return 'hidden'
+      if (t.kind === 'fish') return 'fish'
+      if (t.progress) return 'cond'
+      if (t.kind === 'cond') return 'cond'
+      if (t.kind === 'admin') return 'admin'
+      return (t.mode === 'cond') ? 'cond' : 'admin'
+    }
+
+    function isTrackable(t) {
+      var k = trackKind(t)
+      return (k === 'cond' || k === 'fish') && !!progressInfo(t)
+    }
+
+    // 어떻게 얻는지
+    function howText(t) {
+      var k = trackKind(t)
+      if (k === 'admin') return '관리자 부여 전용'
+      if (k === 'hidden') return '비밀 칭호 · 조건 비공개'
+      if (k === 'fish') return t.how || '낚시 도감 전종 완성'
+      if (k === 'cond') return formatCondText(t.mode, t.cond)
+      return ''
+    }
+
+    // 트래커 한 줄의 둘째 줄 문구 (오른쪽 배지와 겹치지 않게)
+    function rowHow(t) {
+      var k = trackKind(t)
+      if (k === 'admin') return '직접 획득 조건이 없는 칭호예요'
+      if (k === 'hidden') return '조건을 달성하면 공개됩니다'
+      return howText(t)
     }
 
     function counts() {
       var owned = 0
       var total = 0
+      var track = 0
       for (var i = 0; i < state.titles.length; i++) {
         var t = state.titles[i]
         if (t.name === '없음') continue
         total++
         if (t.unlocked) owned++
+        else if (isTrackable(t)) track++
       }
-      return { owned: owned, total: total }
+      return { owned: owned, total: total, track: track }
     }
 
     function visibleTitles() {
@@ -1920,6 +1981,124 @@
     }
 
     // ── 오른쪽 아래 : 칭호 도감 ─────────────────────────────────
+    // 잠긴 칭호 툴팁 — 어떻게 얻는지 · 진행률 · 남은 양 · 관리자 부여 전용
+    function trackerTip(t) {
+      var tk = trackKind(t)
+      if (tk === 'hidden') {
+        return [{ text: '???', color: TH.purple }, { text: '비밀 칭호 · 조건 미공개', color: TH.inkSoft },
+        { text: '조건을 달성하면 공개됩니다', color: TH.ink }]
+      }
+      var tip = [{ text: t.name + (t.hidden ? ' [비밀]' : ''), color: inkSafe(colorInt(t.color)) }]
+      if (t.desc) tip.push({ text: t.desc, color: TH.ink })
+      tip.push({ text: '상태: 미보유', color: TH.grey })
+      if (isTrackable(t)) {
+        var d = progressInfo(t)
+        tip.push({ text: '조건: ' + howText(t), color: TH.inkGold })
+        tip.push({ text: '진행도: ' + progressLabel(t), color: TH.inkGreen })
+        tip.push({ text: '남은 양: ' + Math.max(0, d.need - d.cur), color: TH.inkSoft })
+      } else if (tk === 'admin') {
+        tip.push({ text: '관리자 부여 전용', color: TH.inkGold })
+        tip.push({ text: '직접 획득 조건이 없는 칭호예요', color: TH.inkSoft })
+      } else {
+        tip.push({ text: '조건: ' + howText(t), color: TH.inkGold })
+      }
+      return tip
+    }
+
+    // 진행률 트래커 목록 — 잠긴 칭호를 '지금 달성에 가까운 순'으로
+    //   진행률 있는 조건 칭호(높은 % 먼저) → 진행률 없는 조건 칭호 → 관리자 부여 전용 → 비밀
+    function trackerList() {
+      var q = String(state.search || '').replace(/^\s+|\s+$/g, '').toLowerCase()
+      var out = []
+      for (var i = 0; i < state.titles.length; i++) {
+        var t = state.titles[i]
+        if (t.name === '없음' || isOwned(t)) continue
+        if (q) {
+          if (t.hidden) continue
+          if (String(t.name).toLowerCase().indexOf(q) < 0) continue
+        }
+        out.push({ t: t, i: i })
+      }
+      function rank(o) {
+        var k = trackKind(o.t)
+        if (k === 'hidden') return 3
+        if (k === 'admin') return 2
+        return isTrackable(o.t) ? 0 : 1
+      }
+      out.sort(function (a, b) {
+        var ra = rank(a)
+        var rb = rank(b)
+        if (ra !== rb) return ra - rb
+        if (ra === 0) {
+          var pa = progressPct(a.t)
+          var pb = progressPct(b.t)
+          if (pb !== pa) return pb - pa
+        }
+        return a.i - b.i
+      })
+      var res = []
+      for (var j = 0; j < out.length; j++) res.push(out[j].t)
+      return res
+    }
+
+    // ── 진행률 트래커 한 줄 (전체 너비 304 × 27) ───────────────────
+    var TR_H = 27
+    var TR_STEP = 29
+    function drawTrackerRow(g, font, t, bx, by, mx, my) {
+      var w = GW
+      var h = TR_H
+      var sel = (t.name === state.view)
+      var inView = my >= GY && my <= GY + GH
+      var hov = !state.editing && inView && hit(mx, my, bx, by, w, h)
+      var tone = sel ? 'cardSel' : 'card'
+      if (!drawPanel(g, bx, by, w, h, tone)) {
+        vgrad(g, bx, by, w, h, (0xFFD5CAB4 | 0), (0xFFC1B59D | 0))
+        boxBorder(g, bx, by, w, h, sel ? TH.sage : TH.paperEdge)
+      }
+      if (t.hidden) fillRect(g, bx + 2, by + 2, w - 4, h - 4, withAlpha(0xFF2A2530, 42))
+      if (hov && !sel) fillRect(g, bx + 2, by + 2, w - 4, h - 4, (0x22F4F1EA | 0))
+
+      var md = 20
+      var mcx = bx + 14
+      var mcy = by + 13
+      var tk = trackKind(t)
+      var trk = isTrackable(t)
+      if (tk === 'hidden') {
+        drawMedal(g, mcx, mcy, md, 'minecraft:ender_eye', 'hidden')
+        drawLock(g, mcx, mcy, 10)
+      } else {
+        drawMedal(g, mcx, mcy, md, iconOf(t), sel ? 'selected' : 'locked')
+      }
+
+      var tx = bx + 27
+      var right = bx + w - 5
+      var nameCol = (tk === 'hidden') ? TH.grey : inkSafe(colorInt(t.color))
+      var rightTxt = ''
+      var rightCol = TH.inkGold
+      if (tk === 'hidden') { rightTxt = '비밀 칭호'; rightCol = TH.inkPurple }
+      else if (trk) { rightTxt = progressLabel(t); rightCol = TH.inkGold }
+      else if (tk === 'admin') { rightTxt = '관리자 부여 전용'; rightCol = TH.inkSoft }
+      var rw = rightTxt ? textWidth(font, rightTxt) : 0
+      var nameMax = right - rw - (rw > 0 ? 6 : 0) - tx
+      drawStr(g, font, fitText(font, (tk === 'hidden') ? '???' : t.name, nameMax), tx, by + 2, nameCol, false)
+      if (rightTxt) drawRightStr(g, font, rightTxt, right, by + 2, rightCol, false)
+
+      // 둘째 줄 — 어떻게 얻는지
+      var howCol = (tk === 'cond' || tk === 'fish') ? TH.inkSoft : TH.inkFaint
+      drawStr(g, font, fitText(font, rowHow(t), right - tx), tx, by + 12, howCol, false)
+
+      // 진행 바 — 실제 진행률이 있는 조건 칭호만 (관리자 부여 전용은 바 없음)
+      if (trk) drawBar(g, tx, by + 21, right - tx - 1, 4, progressPct(t), 'red')
+
+      if (hov) hoverTip = trackerTip(t)
+      if (!state.editing) {
+        clickAreas.push({
+          x: bx, y: Math.max(GY, by), w: w, h: Math.min(GY + GH, by + h) - Math.max(GY, by),
+          fn: (function (item) { return function () { state.view = item.name } })(t)
+        })
+      }
+    }
+
     function drawTitleCard(g, font, t, bx, by, mx, my) {
       var w = CARD_W
       var h = CARD_H
@@ -1950,34 +2129,40 @@
 
       var tx = bx + 27
       var tw = bx + w - 4 - tx
+      var tk = trackKind(t)
+      var trk = isTrackable(t)
       var nameCol = owned ? inkSafe(colorInt(t.color)) : (t.hidden ? TH.inkPurple : TH.grey)
       if (t.name === '없음') nameCol = TH.ink
       var nameTxt = fitText(font, (t.hidden && !owned) ? '???' : t.name, tw)
-      drawStr(g, font, nameTxt, tx, by + 4, nameCol, false)
+      drawStr(g, font, nameTxt, tx, by + 3, nameCol, false)
 
       var st = '미보유'
       var stc = TH.inkFaint
       if (t.name === '없음') { st = equipped ? '장착 중' : '기본'; stc = TH.inkSoft }
       else if (owned) { st = '보유'; stc = TH.inkGreen }
       if (t.hidden && !owned) { st = '비밀'; stc = TH.inkPurple }
+      else if (tk === 'admin') { st = '관리자 부여'; stc = TH.inkFaint }
       if (willEquip) { st = '적용 예정'; stc = TH.inkGold }
       if (equipped) { st = '장착 중'; stc = TH.inkGold }
-      fillRect(g, tx, by + 18, 4, 4, stc)
-      drawStr(g, font, fitText(font, st, tw - 7), tx + 7, by + 15, stc, false)
+      fillRect(g, tx, by + 16, 4, 4, stc)
+      drawStr(g, font, fitText(font, st, tw - 7), tx + 7, by + 13, stc, false)
+      // 잠긴 칭호 진행률 — 숫자% + 가는 진행 바 (진행률이 실제로 있는 조건 칭호만)
+      if (trk) drawRightStr(g, font, progressPct(t) + '%', bx + w - 4, by + 13, TH.inkGold, false)
+      if (trk) drawBar(g, tx, by + 21, w - 8 - 27, 5, progressPct(t), 'red')
 
       if (hov) {
-        var tip = []
         if (t.hidden && !owned) {
-          tip = [{ text: '???', color: TH.purple }, { text: '비밀 칭호 · 조건 미공개', color: TH.inkSoft },
+          hoverTip = [{ text: '???', color: TH.purple }, { text: '비밀 칭호 · 조건 미공개', color: TH.inkSoft },
           { text: '조건을 달성하면 공개됩니다', color: TH.ink }]
+        } else if (!owned) {
+          hoverTip = trackerTip(t)
         } else {
-          tip = [{ text: t.name + (t.hidden ? ' [비밀]' : ''), color: inkSafe(colorInt(t.color)) }]
+          var tip = [{ text: t.name + (t.hidden ? ' [비밀]' : ''), color: inkSafe(colorInt(t.color)) }]
           if (t.desc) tip.push({ text: t.desc, color: TH.ink })
-          tip.push({ text: '상태: ' + (owned ? (equipped ? '착용중' : '보유함') : '미보유'), color: owned ? TH.inkGreen : TH.grey })
+          tip.push({ text: '상태: ' + (equipped ? '착용중' : '보유함'), color: TH.inkGreen })
           tip.push({ text: '조건: ' + formatCondText(t.mode, t.cond), color: TH.inkGold })
-          if (t.progress) tip.push({ text: '진행도: ' + progressLabel(t), color: TH.inkGreen })
+          hoverTip = tip
         }
-        hoverTip = tip
       }
 
       if (!state.editing) {
@@ -2023,10 +2208,15 @@
       var tw = bX - 6 - tx
       if (tw < 16) tw = 16
 
-      // 이름 + 진행도
+      var tk = trackKind(t)
+      var trk = isTrackable(t)
+
+      // 이름 + 진행률 (N / M · P%)
+      var rightTxt = trk ? progressLabel(t) : ''
+      var rw = rightTxt ? textWidth(font, rightTxt) : 0
       var nameTxt = t ? ((t.hidden && !owned) ? '??? (비밀 칭호)' : t.name) : '없음'
-      drawStr(g, font, fitText(font, nameTxt, t && t.progress ? tw - 38 : tw), tx, DY + 5, t ? inkSafe(colorInt(t.color)) : TH.ink, false)
-      if (t && t.progress) drawRightStr(g, font, progressLabel(t), tx + tw, DY + 5, TH.inkGold, false)
+      drawStr(g, font, fitText(font, nameTxt, rw ? tw - rw - 6 : tw), tx, DY + 5, t ? inkSafe(colorInt(t.color)) : TH.ink, false)
+      if (rightTxt) drawRightStr(g, font, rightTxt, tx + tw, DY + 5, TH.inkGold, false)
 
       // 상태 알약
       var stateTxt = ''
@@ -2039,6 +2229,15 @@
       } else if (owned) {
         if (t.name === state.pending) { stateTxt = '착용 중'; tone = 'mint' }
         else { stateTxt = '보유 중'; tone = 'plain'; stCol = TH.inkGreen }
+      } else if (tk === 'hidden') {
+        stateTxt = '미보유 · 비밀 칭호'
+        stCol = TH.inkPurple
+      } else if (tk === 'admin') {
+        stateTxt = '미보유 · 관리자 부여 전용'
+        stCol = TH.inkRed
+      } else if (trk) {
+        stateTxt = '미보유 · 조건 달성 시 자동 해금'
+        stCol = TH.inkRed
       } else {
         stateTxt = '미보유 · 적용할 수 없습니다'
         stCol = TH.inkRed
@@ -2046,18 +2245,19 @@
       var chipW = Math.min(tw, textWidth(font, stateTxt) + 14)
       drawPill(g, font, tx, DY + 16, chipW, 11, stateTxt, tone, stCol)
 
-      // 설명 · 조건 · 진행도
+      // 어떻게 얻는지 · 진행 바
       if (t) {
-        if (t.progress) {
-          var dTxt = ''
-          if (t.desc) dTxt = t.desc
-          else if (!owned) dTxt = '조건: ' + formatCondText(t.mode, t.cond)
-          if (dTxt) drawStr(g, font, fitText(font, dTxt, tw), tx, DY + 30, TH.inkSoft, false)
-          drawBar(g, tx, DY + 40, tw, 5, progressPct(t), owned ? 'mint' : 'red')
+        if (trk) {
+          drawStr(g, font, fitText(font, '조건: ' + howText(t), tw), tx, DY + 29, TH.inkSoft, false)
+          drawBar(g, tx, DY + 40, tw, 5, progressPct(t), 'red')
+        } else if (tk === 'admin') {
+          drawStr(g, font, fitText(font, '관리자가 직접 지급하는 칭호예요', tw), tx, DY + 29, TH.inkSoft, false)
+        } else if (tk === 'hidden') {
+          drawStr(g, font, fitText(font, '조건을 달성하면 공개됩니다', tw), tx, DY + 29, TH.inkSoft, false)
         } else {
           var lines = []
-          if (t.desc) lines = wrapLines(font, t.desc, tw, 2)
-          else if (!owned) lines = [fitText(font, '조건: ' + formatCondText(t.mode, t.cond), tw)]
+          if (!owned) lines = [fitText(font, '조건: ' + formatCondText(t.mode, t.cond), tw)]
+          else if (t.desc) lines = wrapLines(font, t.desc, tw, 2)
           for (var i = 0; i < lines.length; i++) {
             drawStr(g, font, lines[i], tx, DY + 29 + i * 9, TH.inkSoft, false)
           }
@@ -2068,10 +2268,17 @@
     function drawTitleBook(g, font, mx, my) {
       drawPanel(g, RX, BOOK_Y, RW, BOOK_H, 'card')
       var cnt = counts()
-      // 머리줄 — 별 글리프 + 칭호 도감 + 보유 수 + 검색칸
+      // 머리줄 — 별 글리프 + 칭호 도감 + 보유 N / 전체 M (+ 진행 중 K) + 검색칸
       if (!txGlyph(g, 'star', GX, 111, 10)) fillRect(g, GX + 2, 113, 6, 6, TH.inkGold)
       drawStr(g, font, '칭호 도감', GX + 13, 112, TH.ink, false)
-      drawStr(g, font, cnt.owned + ' / ' + cnt.total, GX + 13 + textWidth(font, '칭호 도감') + 6, 112, TH.inkGold, false)
+      var sumX = GX + 13 + textWidth(font, '칭호 도감') + 6
+      var sumAvail = 410 - sumX
+      var sumTxt = '보유 ' + cnt.owned + ' / 전체 ' + cnt.total
+      var sumTail = (cnt.track > 0) ? (' · 진행 중 ' + cnt.track) : ''
+      if (textWidth(font, sumTxt + sumTail) > sumAvail) sumTail = ''
+      if (textWidth(font, sumTxt) > sumAvail) sumTxt = cnt.owned + ' / ' + cnt.total
+      drawStr(g, font, sumTxt, sumX, 112, TH.inkGold, false)
+      if (sumTail) drawStr(g, font, sumTail, sumX + textWidth(font, sumTxt), 112, TH.inkSoft, false)
 
       var sfX = 416, sfY = 110, sfW = 88, sfH = 14
       if (!drawPanel(g, sfX, sfY, sfW, sfH, 'well')) {
@@ -2088,13 +2295,13 @@
       }
       if (!state.search) drawStr(g, font, fitText(font, '칭호 검색', sfW - 20), sfX + 15, sfY + 3, TH.inkFaint, false)
 
-      // 필터 탭 — 전체 / 보유 / 미보유
-      var fl = ['전체', '보유', '미보유']
-      var fv = ['all', 'owned', 'locked']
-      for (var i = 0; i < 3; i++) {
-        var bx = GX + i * 54
+      // 필터 탭 — 전체 / 보유 / 미보유 / 진행률(잠긴 칭호 진행률 트래커)
+      var fl = ['전체', '보유', '미보유', '진행률']
+      var fv = ['all', 'owned', 'locked', 'track']
+      for (var i = 0; i < fl.length; i++) {
+        var bx = GX + i * 53
         var by = 127
-        var bw = 52
+        var bw = 51
         var bh = 14
         var on = (state.filter === fv[i])
         var hov = !state.editing && hit(mx, my, bx, by, bw, bh)
@@ -2110,18 +2317,21 @@
             fn: (function (v) { return function () { state.filter = v; state.scroll = 0 } })(fv[i])
           })
         }
+        if (hov && fv[i] === 'track') hoverTip = [{ text: '잠긴 칭호 진행률 트래커', color: TH.inkGold }, { text: '획득 조건 · 현재 진행률 · 진행 바', color: TH.inkSoft }, { text: '관리자 지급 칭호는 관리자 부여 전용으로 표시', color: TH.inkSoft }]
       }
 
-      // 목록 (3열 · 스크롤)
-      var list = visibleTitles()
+      // 목록 — 전체/보유/미보유 = 3열 카드 · 진행률 = 잠긴 칭호 트래커 한 줄씩
+      var isTrack = (state.filter === 'track')
+      var list = isTrack ? trackerList() : visibleTitles()
       var cols = 3
-      var rows = Math.ceil(list.length / cols)
-      var contentH = rows * (CARD_H + CARD_GAP_Y)
+      var rows = isTrack ? list.length : Math.ceil(list.length / cols)
+      var contentH = isTrack ? (rows * TR_STEP) : (rows * (CARD_H + CARD_GAP_Y))
       state.maxScroll = Math.max(0, contentH - GH)
       if (state.scroll > state.maxScroll) state.scroll = state.maxScroll
       if (state.scroll < 0) state.scroll = 0
       if (list.length === 0) {
-        drawStr(g, font, state.search ? '검색 결과가 없어요.' : '해당하는 칭호가 없어요.', GX + 4, GY + 8, TH.inkFaint, false)
+        var emptyTxt = state.search ? '검색 결과가 없어요.' : (isTrack ? '모든 칭호를 보유 중이에요.' : '해당하는 칭호가 없어요.')
+        drawStr(g, font, emptyTxt, GX + 4, GY + 8, TH.inkFaint, false)
       }
       var sc0x = Math.round(LZ.ox + GX * LZ.k)
       var sc0y = Math.round(LZ.oy + GY * LZ.k)
@@ -2131,12 +2341,18 @@
       try { g.enableScissor(sc0x, sc0y, sc1x, sc1y); clipped = true } catch (eSc) { clipped = false }
       try {
         for (var j = 0; j < list.length; j++) {
-          var col = j % cols
-          var row = Math.floor(j / cols)
-          var cx = GX + col * CARD_STEP_X
-          var cy = GY + row * (CARD_H + CARD_GAP_Y) - state.scroll
-          if (cy + CARD_H < GY || cy > GY + GH) continue
-          drawTitleCard(g, font, list[j], cx, cy, mx, my)
+          if (isTrack) {
+            var ry = GY + j * TR_STEP - state.scroll
+            if (ry + TR_H < GY || ry > GY + GH) continue
+            drawTrackerRow(g, font, list[j], GX, ry, mx, my)
+          } else {
+            var col = j % cols
+            var row = Math.floor(j / cols)
+            var cx = GX + col * CARD_STEP_X
+            var cy = GY + row * (CARD_H + CARD_GAP_Y) - state.scroll
+            if (cy + CARD_H < GY || cy > GY + GH) continue
+            drawTitleCard(g, font, list[j], cx, cy, mx, my)
+          }
         }
       } finally {
         if (clipped) { try { g.disableScissor() } catch (eSc2) { } }
