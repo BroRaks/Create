@@ -1,28 +1,21 @@
-chat_con/ — 채팅 이모티콘(콘) 팩 텍스처 (2026-12-30 · 3팩 45종)
-모두 48x48 · 8-bit RGBA · 완전 검정(RGB 0,0,0 · A=255) 0픽셀.
-(세로 스프라이트시트도 같은 규격 48x48xN — frames/fps 로 재생)
+chat_con/ — 채팅 이모티콘(콘) 팩 텍스처 (2026-12-30 · 1팩 4종 · 모두 움직이는 세로 스프라이트시트)
+모두 48x48 셀 × N프레임 세로 시트 · 8-bit RGBA · 완전 검정(RGB 0,0,0 · A=255) 0픽셀 · 알파 0/255 이진(페더 없음).
 
-dalbit_nyang/01.png ~ 15.png — 「달빛 냥냥콘」 (유료 230,000원 · 냥냥 테마)
-  Noto Color Emoji 글리프를 파스텔 타일 위에 올린 스티커.
-  이모지: 😺 😹 😻 😼 😽 🙀 😿 😾 🐱 🐈 🐾 💤 ❤️ ✨ 😎
+usagi_con/ — 「우사기콘」 (무료 0원 · 움직이는 토끼 · 4종)
+  원본: 형락님이 2026-12-30 직접 보내 주신 움직이는 우사기 GIF 4종(사용자 제공 이미지).
+  각 GIF 를 전 프레임에서 배경·주변 요소(나뭇가지·풀·바닥 선·다른 캐릭터·그림자·배경 음표 등)를 지워
+  투명 배경 정사각 프레임으로 만들고 48x48 셀로 줄여 세로 시트로 이어 붙였다.
+  01_arms.png    29프레임 · 15fps (1.93초 루프)  — 팔짱 낀 우사기 (원본 480x270 · 29프레임 · 60~70ms)
+  02_wiggle.png  50프레임 · 30fps (1.67초 루프)  — 우사기 전신 실룩 (원본 498x427 · 50프레임 · 30~40ms)
+  03_earflap.png 42프레임 · 12fps (3.50초 루프)  — 귀 펄럭 실룩 (원본 512x512 · 42프레임 · 80ms)
+  04_walk.png    50프레임 · 30fps (1.67초 루프)  — 노란 옷 입고 걷는 우사기 (원본 480x270 · 50프레임 · 30ms)
+  생성 스크립트: usagi_con_pack_work/segall.py (배경 제거) · usagi_con_pack_work/build_sheets.py (48px 시트)
 
-basic_reaction/01.png ~ 15.png — 「기본 반응콘」 (무료 입문)
-  Noto Color Emoji 글리프를 원형 아이스 블루 배지 위에 올린 스티커.
-  이모지: 👍 👏 🙏 😂 😅 😭 😡 🤔 😮 😳 🥳 😴 🤝 🔥 💯
-
-fantasy_adventure/01.png ~ 15.png — 「판타지 모험콘」 (유료 120,000원 · 모험 테마)
-  Noto Color Emoji 글리프를 로열 퍼플 + 골드 프레임 타일 위에 올린 스티커.
-  이모지: ⚔️ 🛡️ 🏹 🪄 🧪 🐉 👑 💎 🗺️ 🏰 ⚡ ❄️ 🪙 🧙 🔮
-
-이모지 글리프 — Noto Color Emoji
-  Copyright 2013 Google LLC
-  SIL Open Font License 1.1 — https://fonts.google.com/noto/specimen/Noto+Color+Emoji
-  (OFL 1.1 전문: https://openfontlicense.org/open-font-license-official-text/ — 글리프를 이미지로 렌더해
-   배지·타일 위에 합성했으며, 폰트 파일 자체는 동봉하지 않습니다.)
-
-타일 · 배지 · 프레임(파스텔/아이스 블루 원형/로열 퍼플 골드)은 직접 그린 순수 창작 그래픽입니다.
-  생성 스크립트: chat_chb_work/gen_textures.py (달빛 냥냥콘) · chat_con_pack_work/gen_packs.py (추가 2팩)
+2026-12-30 형락님 지시로 예전 정적 콘 3팩(달빛 냥냥콘 · 기본 반응콘 · 판타지 모험콘, Noto Color Emoji 기반)
+  의 폴더와 PNG 45장은 모두 삭제했다. 옛 팩 id 를 가리키는 토큰·보유 목록이 남아 있어도
+  Chat_Shared_v1.js 가 '[콘]' 텍스트로 폴백하고 서버 conOwnedCsv 는 지금 팩만 내려보낸다.
 
 새 팩 추가: kubejs/startup_scripts/Chat_Shared_v1.js 의 PACKS 에 항목을 넣고
-이 폴더 아래 chat_con/<pack_id>/ 파일을 48x48(정적) 또는 48x48xN 세로 시트(애니)로 둡니다.
-권리 문제가 없는 리소스(OFL · CC0 · 직접 제작)만 넣습니다.
+이 폴더 아래 chat_con/<pack_id>/ 파일을 48x48(정적 · frames 1) 또는 48x48xN 세로 시트(frames·fps)로 둡니다.
+시트 규격: 폭 48px 고정 · 높이 48*프레임수 · 세로로 이어 붙임 · 8-bit RGBA · 알파는 0/255.
+권리 문제가 없는 리소스(사용자 제공 · OFL · CC0 · 직접 제작)만 넣습니다.

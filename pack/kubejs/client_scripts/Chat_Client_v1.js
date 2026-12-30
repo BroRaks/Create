@@ -2189,12 +2189,15 @@
       fillRect(g, G.x, G.y, G.w, G.h, (0xF20A0E16 | 0))
       ringRect(g, G.x, G.y, G.w, G.h, (0x3AFFFFFF | 0), 1)
     }
-    if (G.canPrev) chbIcon(g, 'caretLeft', G.prev.x + 3, G.prev.y + 1, 10, C_TEXT)
-    else chbIcon(g, 'caretLeft', G.prev.x + 3, G.prev.y + 1, 10, C_DIM2)
-    if (G.canNext) chbIcon(g, 'caretRight', G.next.x + 3, G.next.y + 1, 10, C_TEXT)
-    else chbIcon(g, 'caretRight', G.next.x + 3, G.next.y + 1, 10, C_DIM2)
+    // 페이지가 1장뿐이면(팩 1종 × 1페이지) 화살표는 숨김 — 카운터 '1 / 1' 만 보여 준다
+    if (G.total > 1) {
+      if (G.canPrev) chbIcon(g, 'caretLeft', G.prev.x + 3, G.prev.y + 1, 10, C_TEXT)
+      else chbIcon(g, 'caretLeft', G.prev.x + 3, G.prev.y + 1, 10, C_DIM2)
+      if (G.canNext) chbIcon(g, 'caretRight', G.next.x + 3, G.next.y + 1, 10, C_TEXT)
+      else chbIcon(g, 'caretRight', G.next.x + 3, G.next.y + 1, 10, C_DIM2)
+    }
     // 헤더 — 팩 이름 + 태그 + 페이지
-    var nameX = G.x + G.pad + 20
+    var nameX = G.x + G.pad + (G.total > 1 ? 20 : 2)
     drawTxt(g, font, G.pack.name, nameX, G.y + 9, C_TEXT, true, false)
     var nmW = tw(font, G.pack.name, false)
     var tagX = nameX + nmW + 6
@@ -2231,9 +2234,10 @@
     ringRect(g, G.gx0, fy, G.gridW, G.footH, (0x3AFFFFFF | 0), 1)
     var infoY = G.infoY
     chbIcon(g, 'coins', G.gx0 + 4, infoY + 1, 10, C_GOLD)
-    drawTxt(g, font, '팩 전체 구매', G.gx0 + 17, infoY + 2, C_DIM, false, false)
-    var px = G.gx0 + 17 + tw(font, '팩 전체 구매', false) + 4
-    var priceTxt = formatWon(G.pack.price)
+    var footLabel = G.pack.price > 0 ? '팩 전체 구매' : '콘 팩'
+    drawTxt(g, font, footLabel, G.gx0 + 17, infoY + 2, C_DIM, false, false)
+    var px = G.gx0 + 17 + tw(font, footLabel, false) + 4
+    var priceTxt = G.pack.price > 0 ? formatWon(G.pack.price) : '무료'
     drawTxt(g, font, priceTxt, px, infoY + 2, C_GOLD, true, false)
     px += tw(font, priceTxt, false) + 5
     chbIcon(g, 'sealCheck', px, infoY + 1, 10, C_EMER)
@@ -2562,7 +2566,7 @@
     if (demoCache) return demoCache
     // 색2 있음(반짝임) · 색2 없음(단색 기본) 예시
     var a = demoEntry('NeonNeon0', 'NeonNeon0', '정점에 선 자', 'light_purple', 'gold', '5만이네 ㅋㅋ')
-    var b = demoEntry('ARTALISS6', 'ARTALISS6', '2026 크리스마스', 'aqua', '', '사수게임 한 판 갈 사람?', [{ t: 'txt', s: '사수게임 한 판 갈 사람? ' }, { t: 'con', pack: 'dalbit_nyang', idx: 2 }])
+    var b = demoEntry('ARTALISS6', 'ARTALISS6', '2026 크리스마스', 'aqua', '', '사수게임 한 판 갈 사람?', [{ t: 'txt', s: '사수게임 한 판 갈 사람? ' }, { t: 'con', pack: 'usagi_con', idx: 0 }])
     var c = { id: -3, kind: 'system', ts: 0, sys: '형락 님이 접속했습니다', prefix: null, speaker: null, target: null, parts: [], rawBody: '', _L: null, _C: null }
     demoCache = [c, b, a]
     return demoCache

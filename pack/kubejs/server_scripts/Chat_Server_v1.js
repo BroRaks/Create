@@ -396,12 +396,17 @@
     return out
   }
   function conOwnedCsv(p) {
-    var list = conOwnedList(p)
-    // 무료 팩은 con_owned 없이도 항상 보유 — 클라 목록에도 함께 내려준다
+    // 예전 정적 콘 팩(달빛 냥냥콘·기본 반응콘·판타지 모험콘)은 삭제됐다 —
+    //   persistentData 에 옛 id 가 남아 있어도 지금 CS.PACKS 에 있는 팩만 내려보낸다(클라가 깨진 텍스처를 찾지 않게).
+    var raw = conOwnedList(p)
+    var list = []
     if (CS && CS.PACKS) {
       for (var i = 0; i < CS.PACKS.length; i++) {
         var pk = CS.PACKS[i]
-        if (pk && pk.free && list.indexOf(pk.id) < 0) list.push(pk.id)
+        if (!pk) continue
+        if (pk.free || raw.indexOf(pk.id) >= 0) {
+          if (list.indexOf(pk.id) < 0) list.push(pk.id)
+        }
       }
     }
     return list.join(',')
@@ -808,6 +813,7 @@
     var idx = Math.floor(Number(nbtStr(event.data, 'idx', '-1')))
     var pk = CS.packById(packId)
     var ic = pk ? CS.packIcon(packId, idx) : null
+    // 없는 팩·번호(삭제된 옛 콘 코드 포함)는 조용히 무시 — 발행·오류 없음
     if (!pk || !ic) return
     var now = Date.now()
     var key = String(uuidOf(p))
@@ -846,6 +852,7 @@
     if (!CS) { p.tell(Text.red('[채팅] 콘 정의(Chat_Shared_v1.js)가 없어 구매할 수 없습니다.')); return }
     var packId = stripCodes(String(nbtStr(event.data, 'pack', '')).trim()).substring(0, 32)
     var pk = CS.packById(packId)
+    // 없는 팩(삭제된 옛 콘 팩 포함) 구매 요청은 무시
     if (!pk) return
     var now = Date.now()
     var key = String(uuidOf(p))

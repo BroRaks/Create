@@ -7,7 +7,7 @@
 //
 // 담긴 것
 //   · 칭호 2색 규칙 — 2026-12-30 등급제 폐지: 색2 없음 = color1 단색 기본(쉬머 없음) · 색2 있음 = color1↔color2 그라데이션 + 흰빛 쉬머
-//   · PACKS         — 이모티콘(콘) 팩 목록. 새 팩은 여기 1줄 + textures/gui/chat_con/<id>/ 에 48x48 PNG
+//   · PACKS         — 이모티콘(콘) 팩 목록. 새 팩은 여기 1줄 + textures/gui/chat_con/<id>/ 에 48x48(또는 48x48xN 세로 시트) PNG
 //   · 콘 토큰       — 본문 속 보이지 않는 글자 \uE100<pack>:<idx>\uE101 (서버 stripCodes 가 지우지 않는 사설 영역)
 //   · 기본 설정값   — raks_chat_prefs.json · 닫힘 오버레이 유지/페이드 시간
 //   · ICON          — textures/gui/chat_chb/icons.png 48x48 셀 번호
@@ -36,54 +36,36 @@ global.ChatShared = (function () {
 
   // ── 이모티콘(콘) 팩 ───────────────────────────────────────────
   //   file  : textures/gui/chat_con/<id>/ 아래 파일 이름
-  //   frames: 1 = 정적 48x48 · 2 이상 = 48x48xN 세로 스프라이트시트
-  //   fps   : frames >= 2 일 때만 의미 있음 (6~12 권장)
-  function staticIcons(n) {
-    var out = []
-    var i
-    for (i = 1; i <= n; i++) {
-      out.push({ file: (i < 10 ? '0' : '') + i + '.png', frames: 1, fps: 0 })
-    }
-    return out
-  }
-  //   가격 기준: Shop v29 경제(10분 수익 4~9만 원) — 기본 반응콘 무료 입문 · 판타지 모험콘 120,000원 · 달빛 냥냥콘 230,000원
+  //   frames: 1 = 정적 48x48 · 2 이상 = 48x48xN 세로 스프라이트시트 (v = frame*48 로 루프 재생)
+  //   fps   : frames >= 2 일 때만 의미 있음 (1~30 · 클라 conFrameOf 가 clamp)
   //   free: true 인 팩은 con_owned 없이도 항상 보유(서버 conHas·conOwnedCsv 가 함께 처리)
+  //
+  //   2026-12-30 형락님 지시: 예전 정적 콘 3팩(달빛 냥냥콘·기본 반응콘·판타지 모험콘)은 모두 삭제하고
+  //   형락님이 보내 준 움직이는 우사기 GIF 4종으로 만든 「우사기콘」 한 팩(무료 0원 · 4종)만 남긴다.
+  //   사라진 옛 콘 토큰(pack id 가 여기 없음)은 parseConTokens 가 깨진 글자 대신 '[콘]' 으로 안전 폴백한다.
   var PACKS = [
     {
-      id: 'dalbit_nyang',
-      name: '달빛 냥냥콘',
-      tag: '냥냥 테마',
-      price: 230000,
-      free: false,
-      cols: 5,
-      rows: 3,
-      icons: staticIcons(15)
-    },
-    {
-      id: 'basic_reaction',
-      name: '기본 반응콘',
-      tag: '무료 입문',
+      id: 'usagi_con',
+      name: '우사기콘',
+      tag: '움직이는 토끼',
       price: 0,
       free: true,
-      cols: 5,
-      rows: 3,
-      icons: staticIcons(15)
-    },
-    {
-      id: 'fantasy_adventure',
-      name: '판타지 모험콘',
-      tag: '모험 테마',
-      price: 120000,
-      free: false,
-      cols: 5,
-      rows: 3,
-      icons: staticIcons(15)
+      cols: 4,
+      rows: 1,
+      icons: [
+        { file: '01_arms.png', frames: 29, fps: 15 },      // 팔짱 낀 우사기 (480x270 GIF 29프레임 · 1.93초 루프)
+        { file: '02_wiggle.png', frames: 50, fps: 30 },    // 전신 실룩 (498x427 GIF 50프레임 · 1.67초 루프)
+        { file: '03_earflap.png', frames: 42, fps: 12 },   // 귀 펄럭 실룩 (512x512 GIF 42프레임 · 3.50초 루프)
+        { file: '04_walk.png', frames: 50, fps: 30 }       // 노란 옷 걷기 (480x270 GIF 50프레임 · 1.67초 루프)
+      ]
     }
   ]
-  var POPUP_COLS = 5
-  var POPUP_ROWS = 3
+  var POPUP_COLS = 4
+  var POPUP_ROWS = 1
   var CON_SIZE = 48
 
+  // 예전 정적 팩(id: dalbit_nyang · basic_reaction · fantasy_adventure)은 삭제됐다.
+  //   옛 con_owned 목록·옛 토큰이 남아 있어도 packById/packIcon 이 null 을 돌려줘 조용히 무시·폴백된다.
   function packById(id) {
     var k = String(id === undefined || id === null ? '' : id)
     var i
@@ -125,7 +107,8 @@ global.ChatShared = (function () {
     return TOKEN_OPEN + String(packId) + ':' + String(idx) + TOKEN_CLOSE
   }
 
-  // 본문 → 조각 배열 [{t:'txt', s}] / [{t:'con', pack, idx}] — 모르는 팩·번호 토큰은 글자로 남긴다
+  // 본문 → 조각 배열 [{t:'txt', s}] / [{t:'con', pack, idx}]
+  //   모르는 팩·번호 토큰(사라진 예전 콘 코드 포함)은 사설영역 문자가 그대로 보이지 않게 '[콘]' 글자로 안전 폴백한다.
   function parseConTokens(text) {
     var s = String(text === undefined || text === null ? '' : text)
     var out = []
@@ -145,6 +128,10 @@ global.ChatShared = (function () {
             i = end + 1
             continue
           }
+          // 없는 팩·번호 → 빈칸/검정 사각형 없이 '[콘]' 텍스트로 폴백
+          buf += '[콘]'
+          i = end + 1
+          continue
         }
       }
       buf += ch
@@ -180,7 +167,7 @@ global.ChatShared = (function () {
     panelW: 420,         // 열림 창 폭 (px)
     panelH: 230,         // 열림 창 높이 (px)
     tab: 0,
-    pack: 'dalbit_nyang'
+    pack: 'usagi_con'
   }
 
   // ── 반짝이는 칭호(2색) / 닫힘 오버레이 타이밍 ────────────────
