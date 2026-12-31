@@ -4737,21 +4737,23 @@ function rrpgSweepPlaza(server) {
   var all = rrpgCollectEntities(level)
   var removed = 0
   var limit = (RRPG_SAFE_RADIUS + 6) * (RRPG_SAFE_RADIUS + 6)
+  var hasLandCheck = (typeof rrpgOnSafeIslandLand === 'function')
   for (var i = 0; i < all.length; i++) {
     var ent = all[i]
     if (!ent) continue
-    if (rrpgIsPlayerEntity(ent)) continue
-    var id = rrpgEntityId(ent)
-    if (!rrpgIsHostile(ent, id)) continue
-    if (rrpgIsDummyTagged(ent)) continue
+    // 2027-01-01: 좌표 선판정 — 안전구역 밖 개체는 타입 문자열 변환(ent.type)·태그 순회 전에 거른다.
+    //   (예전에는 섬 전체 개체의 타입을 모두 읽은 뒤에야 좌표로 걸렀다) 버리는 개체 집합은 같다.
     var ex = Number(ent.x), ez = Number(ent.z)
     if (!isFinite(ex) || !isFinite(ez)) continue
     var dx = ex - RRPG_VILLAGE_X, dz = ez - RRPG_VILLAGE_Z
     // 안전구역 섬 전체(자연형 비대칭 해안 포함) + 최소 보장 원
-    if (dx * dx + dz * dz <= limit || (typeof rrpgOnSafeIslandLand === 'function' && rrpgOnSafeIslandLand(ex, ez, 4))) {
-      rrpgDiscard(ent)
-      removed++
-    }
+    if (!(dx * dx + dz * dz <= limit) && !(hasLandCheck && rrpgOnSafeIslandLand(ex, ez, 4))) continue
+    if (rrpgIsPlayerEntity(ent)) continue
+    var id = rrpgEntityId(ent)
+    if (!rrpgIsHostile(ent, id)) continue
+    if (rrpgIsDummyTagged(ent)) continue
+    rrpgDiscard(ent)
+    removed++
   }
   return removed
 }

@@ -79,6 +79,7 @@
   var PREV_CD = {}        // uuid|스킬id → 직전에 본 쿨타임 끝 시각(long)
   var CAST_RECENT = {}    // uuid → { id, at } 방금 발동한 스킬
   var PRE_HI = {}         // 대상id|공격자uuid → { v, at } HIGHEST 에서 잡은 beforeHurt 전 피해
+  var PRE_HI_N = 0        // PRE_HI 키 개수 — 매 타격 Object.keys() 배열 할당을 피하려고 따로 센다
   var ROGUE_CRIT = {}     // 대상id|공격자uuid → { at } 도적 ×1.5 치명타 표시
   var HEAL_ACC = {}       // uuid → { amount, at, first, x, y, z, e, player } 회복 합산 대기
   var MANA_LAST = {}      // uuid → 직전 틱에 본 raks_job_mana 값
@@ -235,6 +236,26 @@
     }
     return isFinite(end) && end > 0 ? end : 0
   }
+  // 2027-01-01: 매 틱 × 전 플레이어 도는 쿨타임 스캔용 — 직업별 { 스킬 id, persistentData 키 } 목록은
+  //   스킬 표가 정적이라 한 번만 만들고 재사용한다(매 틱·매 스킬 문자열 결합 제거 · 조회 결과는 동일).
+  var JOB_CD_CACHE = {}
+  function jobCdListOf(job) {
+    var cached = JOB_CD_CACHE[job]
+    if (cached) return cached
+    var all = (typeof S.allForJob === 'function') ? S.allForJob(job) : S.forJob(job)
+    var out = []
+    var i
+    for (i = 0; i < all.length; i++) out.push({ id: all[i].id, key: K_CD_PREFIX + all[i].id })
+    JOB_CD_CACHE[job] = out
+    return out
+  }
+  function cooldownEndOfKey(p, cdKey) {
+    var end = 0
+    try { end = Number(p.persistentData.getLong(cdKey)) } catch (e1) {
+      try { end = Number(p.persistentData.getDouble(cdKey)) } catch (e2) {}
+    }
+    return isFinite(end) && end > 0 ? end : 0
+  }
 
   // ── 데미지 이벤트에서 대상 · 공격자 읽기 ───────────────────────────
   function sourceAttacker(source) {
@@ -302,11 +323,18 @@
     var v = preDamageOf(event)
     if (!(v > 0)) return
     var now = Date.now()
+    if (PRE_HI[info.key] === undefined) PRE_HI_N++
     PRE_HI[info.key] = { v: v, at: now }
-    // 오래된 항목 정리
-    if (Object.keys(PRE_HI).length > 200) {
+    // 오래된 항목 정리 (2027-01-01: 키 개수는 카운터로 — 예전에는 타격마다 Object.keys(PRE_HI) 배열을 새로 만들었다)
+    if (PRE_HI_N > 200) {
       var k
-      for (k in PRE_HI) { if (now - PRE_HI[k].at > 500) delete PRE_HI[k] }
+      for (k in PRE_HI) {
+        if (now - PRE_HI[k].at > 500) {
+          delete PRE_HI[k]
+          PRE_HI_N--
+        }
+      }
+      if (PRE_HI_N < 0) PRE_HI_N = 0
     }
   }
   function onPreLow(event) {
@@ -316,6 +344,7 @@
     if (!hi) return
     var now = Date.now()
     delete PRE_HI[info.key]
+    if (PRE_HI_N > 0) PRE_HI_N--
     if (now - hi.at > 250) return
     var after = preDamageOf(event)
     if (!(hi.v > 0) || !(after > 0)) return
@@ -519,12 +548,20 @@
     if (cur === null) return
     var rec = MANA_LAST[uid]
     var prevJob = MANA_JOB[uid]
-    MANA_LAST[uid] = { v: cur, tick: tickCount }
+    // 2027-01-01: 매 틱 새 객체를 만들지 않고 기존 기록을 갱신한다 (직전 값은 아래 비교에 그대로 쓴다)
+    var prevV = rec ? rec.v : 0
+    var prevTick = rec ? rec.tick : 0
+    if (rec) {
+      rec.v = cur
+      rec.tick = tickCount
+    } else {
+      MANA_LAST[uid] = { v: cur, tick: tickCount }
+    }
     MANA_JOB[uid] = jobId
     if (!rec) return                                 // 첫 관측 — 기준점만 잡는다
     if (prevJob !== jobId) return                    // 직업 변경 — 기준점만 새로 잡는다
-    if ((tickCount - rec.tick) > 60) return          // 차원 이탈·접속 공백 뒤 복귀 — 기준점만 새로 잡는다
-    var delta = cur - rec.v
+    if ((tickCount - prevTick) > 60) return          // 차원 이탈·접속 공백 뒤 복귀 — 기준점만 새로 잡는다
+    var delta = cur - prevV
     if (!(delta > 0.001)) return                    // 소모·변화 없음
     // 직업 변경 직후 최대치 채움(RpgJob)은 회복 숫자로 띄우지 않는다
     var jc = jobChangeAtOf(p)
@@ -561,11 +598,11 @@
       uid = uuidStr(p)
       if (!uid) continue
       job = jobIdOf(p)
-      list = job ? ((typeof S.allForJob === 'function') ? S.allForJob(job) : S.forJob(job)) : []
+      list = job ? jobCdListOf(job) : []
       for (j = 0; j < list.length; j++) {
         sk = list[j]
         key = uid + '|' + sk.id
-        end = cooldownEndOf(p, sk.id)
+        end = cooldownEndOfKey(p, sk.key)
         prev = PREV_CD[key]
         if (prev === undefined) { PREV_CD[key] = end; continue }
         if (end > prev + 1) CAST_RECENT[uid] = { id: sk.id, at: now }

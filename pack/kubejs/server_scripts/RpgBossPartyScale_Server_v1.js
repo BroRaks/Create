@@ -440,12 +440,27 @@
   function isBossEntity(ent) {
     if (!ent) return false
     if (isPlayerLike(ent)) return false
-    if (isExcludedTag(ent)) return false
+    // 2027-01-01: 태그 목록은 한 번만 읽는다 — 예전에는 후보 태그마다 getTags()·iterator 를 새로 만들었다.
+    //   (= 포함 태그 중 하나 + 제외 태그 없음. 처음 64개까지만 보는 것도 hasTag 와 같다)
+    var ex = BOSS_SCALE_CFG.EXCLUDE_TAGS
     var tags = BOSS_SCALE_CFG.BOSS_TAGS
-    for (var i = 0; i < tags.length; i++) {
-      if (hasTag(ent, tags[i])) return true
-    }
-    return false
+    var excluded = false
+    var boss = false
+    try {
+      var set = ent.getTags()
+      if (!set) return false
+      var it = set.iterator()
+      var n = 0
+      var t = ''
+      while (it.hasNext() && n < 64) {
+        n++
+        t = String(it.next())
+        if (!excluded && ex.indexOf(t) >= 0) excluded = true
+        if (!boss && tags.indexOf(t) >= 0) boss = true
+        if (excluded && boss) break
+      }
+    } catch (e) { return false }
+    return boss && !excluded
   }
 
   // ── 반경 내 참가자 ─────────────────────────────────────────────

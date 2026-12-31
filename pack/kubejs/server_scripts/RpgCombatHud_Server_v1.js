@@ -176,27 +176,43 @@
   }
   // 2026-12-31 스킬 레벨 성장 — HUD 쿨타임 총량은 그 스킬의 투자 레벨 값(atLevel)으로 계산한다
   //   (구르기·스텝은 레벨이 오를수록 쿨타임이 짧아진다: 구르기 12→8초 · 스텝 6→4초).
+  //   2027-01-01: 이 서버 틱은 매 틱 × 전 플레이어로 돈다 — 스킬 표(정적)와 atLevel 사본(스킬·레벨만으로
+  //   결정되는 순수 계산)을 캐시한다. 결과값은 예전과 100% 같다.
+  var RAW_LIST_CACHE = {}   // jobId → 직업 트리 스킬 + 전 직업 공통 스킬 (원본 표 순서 그대로)
+  var EFF_CACHE = {}        // '스킬id@투자레벨' → S.atLevel(sk, lv) 사본
+  function rawSkillListOf(jobId) {
+    var cached = RAW_LIST_CACHE[jobId]
+    if (cached) return cached
+    var all = (typeof S.allForJob === 'function') ? S.allForJob(jobId) : S.forJob(jobId)
+    var out = []
+    var i
+    for (i = 0; i < all.length; i++) out.push(all[i])
+    // 2026-12-30 Lv.1 전 직업 공통 회피(구르기·스텝) — 직업 트리 밖 공통 스킬도 보유하면 HUD 쿨타임 목록에 넣는다
+    var common = (typeof S.commonSkills === 'function') ? S.commonSkills() : []
+    for (i = 0; i < common.length; i++) out.push(common[i])
+    RAW_LIST_CACHE[jobId] = out
+    return out
+  }
   function skillAtInvestedLvOf(p, sk) {
     var lv = investedLvOf(p, sk.id)
     if (lv < 1) return null
+    var key = String(sk.id) + '@' + lv
+    var hit = EFF_CACHE[key]
+    if (hit) return hit
+    var eff = sk
     if (typeof S.atLevel === 'function') {
-      try { return S.atLevel(sk, lv) || sk } catch (e0) {}
+      try { eff = S.atLevel(sk, lv) || sk } catch (e0) { eff = sk }
     }
-    return sk
+    EFF_CACHE[key] = eff
+    return eff
   }
   function skillListOf(p, jobId) {
     if (!jobId) return []
-    var all = (typeof S.allForJob === 'function') ? S.allForJob(jobId) : S.forJob(jobId)
+    var all = rawSkillListOf(jobId)
     var out = []
     var i, eff
     for (i = 0; i < all.length; i++) {
       eff = skillAtInvestedLvOf(p, all[i])
-      if (eff) out.push(eff)
-    }
-    // 2026-12-30 Lv.1 전 직업 공통 회피(구르기·스텝) — 직업 트리 밖 공통 스킬도 보유하면 HUD 쿨타임 목록에 넣는다
-    var common = (typeof S.commonSkills === 'function') ? S.commonSkills() : []
-    for (i = 0; i < common.length; i++) {
-      eff = skillAtInvestedLvOf(p, common[i])
       if (eff) out.push(eff)
     }
     return out
@@ -211,23 +227,15 @@
   }
 
   // ── 패킷 만들기 / 보내기 ─────────────────────────────────────────
-  function packetOf(p, now) {
-    var jobId = jobIdOf(p)
-    var lv = levelOf(p)
-    var inR = inRrpg(p)
+  //   2027-01-01: 직업·레벨·차원·마나최대·보유 스킬 목록은 pushPlayer 가 한 번만 읽어 넘긴다.
+  //   (예전에는 packetOf 와 sigOf 가 skillListOf·쿨타임 조회를 각각 두 번 했다)
+  function packetOf(p, now, jobId, lv, inR, manaMax, list) {
     var mana = 0
-    var manaMax = 0
     if (inR && jobId && J.usesMana(jobId)) {
-      manaMax = Math.floor(J.manaMax(lv))
-      try {
-        var RLh = (typeof global !== 'undefined' && global) ? global.RpgLevel : null
-        if (RLh && typeof RLh.statEffectsOfPlayer === 'function') manaMax += Math.round(Number(RLh.statEffectsOfPlayer(p).manaMax) || 0)
-      } catch (eMaxH) {}
       mana = Math.floor(manaOf(p))
       if (mana > manaMax + 20) mana = manaMax + 20
       if (mana < 0) mana = 0
     }
-    var list = skillListOf(p, jobId)
     var out = {
       job: jobId,
       level: lv,
@@ -263,13 +271,11 @@
     }
     return out
   }
-  function sigOf(p, pkt) {
+  function sigOf(p, inR, jobId, lv, manaMax, list) {
     // 서명에는 "변할 때만 바뀌는 값"만 넣는다 — 쿨타임 끝 시각(원본 long) · 보유 스킬 목록 · 직업 · 레벨 · 차원.
     // 남은 ms(rem) 를 넣으면 매 틱 달라져서 패킷을 매 틱 보내게 된다.
-    var jobId = pkt.job
-    var sig = (pkt.inRrpg ? 'R' : 'L') + '|' + jobId + '|' + pkt.level + '|' + pkt.manaMax
+    var sig = (inR ? 'R' : 'L') + '|' + jobId + '|' + lv + '|' + manaMax
     if (jobId) {
-      var list = skillListOf(p, jobId)
       var i, n = list.length > MAX_HUD_SKILLS ? MAX_HUD_SKILLS : list.length
       sig += '|' + n
       for (i = 0; i < n; i++) sig += '|' + list[i].id + ':' + cooldownEndOf(p, list[i]) + ':' + investedLvOf(p, list[i].id)
@@ -281,9 +287,21 @@
     var uid = uuidStr(p)
     if (!uid) return
     var now = Date.now()
-    var pkt = packetOf(p, now)
-    var sig = sigOf(p, pkt)
+    var jobId = jobIdOf(p)
+    var lv = levelOf(p)
+    var inR = inRrpg(p)
+    var manaMax = 0
+    if (inR && jobId && J.usesMana(jobId)) {
+      manaMax = Math.floor(J.manaMax(lv))
+      try {
+        var RLh = (typeof global !== 'undefined' && global) ? global.RpgLevel : null
+        if (RLh && typeof RLh.statEffectsOfPlayer === 'function') manaMax += Math.round(Number(RLh.statEffectsOfPlayer(p).manaMax) || 0)
+      } catch (eMaxH) {}
+    }
+    var list = skillListOf(p, jobId)
+    var sig = sigOf(p, inR, jobId, lv, manaMax, list)
     if (!force && LAST_SIG[uid] === sig) return
+    var pkt = packetOf(p, now, jobId, lv, inR, manaMax, list)
     try {
       p.sendData(CH_CD, pkt)
       LAST_SIG[uid] = sig

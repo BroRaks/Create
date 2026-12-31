@@ -196,10 +196,25 @@
   }
   function isBossEntity(ent) {
     if (!ent || isPlayerLike(ent)) return false
-    var i
-    for (i = 0; i < EXCLUDE_TAGS.length; i++) if (hasTag(ent, EXCLUDE_TAGS[i])) return false
-    for (i = 0; i < BOSS_TAGS.length; i++) if (hasTag(ent, BOSS_TAGS[i])) return true
-    return false
+    // 2027-01-01: 매 타격마다 돌던 태그 판정 — getTags()·iterator 를 태그 후보 수(최대 10번)만큼
+    //   새로 만들지 않고 한 번만 순회한다. 판정 결과(제외 태그 있으면 false · 보스 태그 있으면 true)는 같다.
+    var excluded = false
+    var boss = false
+    try {
+      var set = ent.getTags()
+      if (!set) return false
+      var it = set.iterator()
+      var n = 0
+      var t = ''
+      while (it.hasNext() && n < 64) {
+        n++
+        t = String(it.next())
+        if (!excluded && EXCLUDE_TAGS.indexOf(t) >= 0) excluded = true
+        if (!boss && BOSS_TAGS.indexOf(t) >= 0) boss = true
+        if (excluded && boss) break
+      }
+    } catch (e) { return false }
+    return boss && !excluded
   }
   // ── 공격자 귀속 — 플레이어 · 투사체 · 펫/소환수(getOwner 사슬) ────
   function playerFromEntity(e, depth) {
