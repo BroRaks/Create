@@ -98,3 +98,29 @@
   - **기존 경로**: 지정 슬롯 키 발동은 그대로. 왼쪽 Alt(342)는 회피 전용으로 슬롯 키 발동에서 제외.
   - 자세한 내용은 `docs/skill-tab.md` §11 · QA `alt_evade_qa/run_qa.py`.
 - **검증** — `KJ_PACK=/workspace/repo/pack/kubejs python3 /workspace/audit_qa/run_all.py` → **9/9 ALL PASS** · QuickJS 하네스 `alt_evade_qa/run_qa.py` ALL PASS (CombatAddonKeys 12+3 · SkillTab_Client Left Alt 64 검사 — dodge 해제 unknown · 모험 월드 Left Alt → `skilltab:cast` + `dir` · 생활 월드/GUI/Lv.0/연타/Alt+Tab 조합 미발동 · 기존 슬롯 키 회귀). 실기 게임 확인은 재시작 후 필요.
+
+## 9) 2026-12-31 Epic Fight 공격 애니메이션 자동 전진(루트 모션) 제거
+
+> 형락님: **"그리고 epic Fight 모드때문에 때릴때 앞으로 걸어나가는거 안걸어나가지게해줘"** → `"그래"` 승인 · `main` only · 릴리즈 태그/`PATCH_NOTES.txt` 무변경 · 새 채팅 명령어 없음.
+
+### 원인 (Epic Fight 21.18.0 `epic-fight-21.18.0-mc1.21.1-neoforge.jar` 실제 바이트코드 `javap -c -p`)
+- 모든 `ActionAnimation` 계열은 매 틱 `ActionAnimation.tick`(= `AttackAnimation.tick` → `ActionAnimation.tick`) / `linkTick` → `ActionAnimation.move(patch, accessor)` → `validateMovement(...)` → **`getCoordVector(patch, accessor)`** → `((LivingEntity) patch.getOriginal()).move(MoverType.SELF, vec)` 로 애니메이션 좌표만큼 플레이어를 직접 민다(자체 속도·deltaMovement 무관).
+- `getCoordVector` 를 선언한 클래스는 jar 전체에서 **`ActionAnimation` · `ComboAttackAnimation` 둘뿐**이고, `ComboAttackAnimation.getCoordVector` 도 `super(AttackAnimation → ActionAnimation)` 를 먼저 호출한다 → `ActionAnimation.getCoordVector` RETURN 한 곳만 후킹하면 `AttackAnimation` 계열 전부(`ComboAttackAnimation` · `DashAttackAnimation` · `AirSlashAnimation` · `MountAttackAnimation` · `RangedAttackAnimation` · `DatapackAttackAnimation` · WoM 등 무기 공격 모션)를 덮는다.
+- `epicfight-common.toml` · `epicfight-client.toml` 에는 이를 끄는 옵션이 없다(코드 상수).
+- `DodgeAnimation`(구르기 `roll_forward` · 스텝 `step_forward` 등 §8 구르기/스텝 브리지 모션)은 `ActionAnimation` 직속이고 `AttackAnimation` 이 아니다 → 이번 필터에 걸리지 않는다.
+
+### 수정 (`raks_mobs` · class 103 → 107 · jar `6,464,886 B`)
+- **`mixin/EpicFightAttackNoMoveMixin`** (`raks_mobs.mixins.json` common `mixins` 등록 · `@Pseudo` · `@Mixin(targets = "yesman.epicfight.api.animation.types.ActionAnimation", remap = false)`)
+  - `@Inject(method = "getCoordVector(Lyesman/epicfight/world/capabilities/entitypatch/LivingEntityPatch;Lyesman/epicfight/api/asset/AssetAccessor;)Lnet/minecraft/world/phys/Vec3;", at = @At("RETURN"), cancellable = true, remap = false)`
+  - 반환 `Vec3` 의 **수평(x, z)만 0** 으로 바꾼다 — **y(수직)는 그대로 보존**.
+  - Epic Fight 타입을 컴파일 타임에 참조하지 않는다(상수풀에 `yesman.epicfight.*` Class 항목 0 · 미설치 시 조용히 건너뜀 · 모든 예외는 삼키고 원래 값 유지). 핸들러 인자는 `Object` 로 받는다(Mixin 이 실제 인자 타입에서 그대로 전달).
+- **`compat/EpicFightAttackNoMove`** — 판정 담당(전부 클래스 이름 상속 체인 + 리플렉션, `ClassValue`/`ConcurrentHashMap` 캐시).
+  - 막는 조건(3개 모두 참): ① 애니메이션이 `yesman.epicfight.api.animation.types.AttackAnimation` 또는 하위 클래스 ② 패치가 `yesman.epicfight.world.capabilities.entitypatch.player.PlayerPatch` 또는 하위(`ServerPlayerPatch` · `AbstractClientPlayerPatch` · `LocalPlayerPatch`) ③ `patch.getOriginal().level().dimension().location()` 이 `kubejs:rrpg` 또는 `kubejs:rrpg_boss`.
+  - 통과(무변경): `DodgeAnimation`(구르기·스텝) · 공격이 아닌 `ActionAnimation`(예: `GuardAnimation`) · 몹/보스 패치(`HumanoidMobPatch` 등) · 생활 월드(overworld · nether · end · 그 외 모든 차원) · 이미 수평 0 인 좌표.
+  - 공격 판정(`AttackAnimation.attackTick` · `hurtCollidingEntities` · 피해)은 전혀 건드리지 않는다 — 제자리에 선 채로 그대로 때린다.
+- **보존** — 기존 jar 항목 456개 중 455개 SHA-256 바이트 100% 동일(추가 4클래스: `EpicFightAttackNoMove` + 익명 `$1/$2` + `EpicFightAttackNoMoveMixin`, 변경은 `raks_mobs.mixins.json` 1개뿐). `EpicFightAnimBridge` · 보스 모션 믹신 · HUD · 관전 은신 등 그대로.
+
+### 검증
+- `python3 /workspace/ef_nomove_qa/run_qa.py` → **62/62 ALL PASS**: EF 21.18.0 바이트코드로 대상·descriptor·상속 관계(`AttackAnimation` 계열 / `DodgeAnimation` ≠ Attack / `PlayerPatch` 계층) 일치, `mov`→`getCoordVector`→`LivingEntity.move` 경로, 컴파일 클래스 annotation/상수풀 검사, jar 보존 검사, **Java 하네스 45/45** — ① `AttackAnimation` · `ComboAttackAnimation` · `DashAttackAnimation` · `AirSlashAnimation` × (`ServerPlayerPatch`/rrpg · `LocalPlayerPatch`/rrpg_boss) 10틱 이동 Δx=Δz=0 · Δy 보존 ② `DodgeAnimation` 이동 그대로(Δx 5.5 · Δy 0.1) ③ overworld/nether/end/`kubejs:rrpg_other` · 몹 패치 · `GuardAnimation` 영향 0 · null/예외 안전.
+- `KJ_PACK=/workspace/repo/pack/kubejs python3 /workspace/audit_qa/run_all.py` → **9/9 ALL PASS**.
+- **인게임 미검증(서버·클라 재시작 후 실기 필요)**: 모험 월드에서 검 공격 시 제자리에서 휘두르는지 · 콤보·대시 공격도 안 밀리는지 · 구르기/스텝(왼쪽 Alt) 이동 거리·모션이 그대로인지 · 생활 월드와 몹/보스 공격은 그대로인지.

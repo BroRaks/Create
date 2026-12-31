@@ -8,7 +8,8 @@
     "WomSkillLootBlockMixin",
     "BoarEnrageMixin",
     "VoidBlossomBladeActionMixin",
-    "WroughtnautAnimationsMixin"
+    "WroughtnautAnimationsMixin",
+    "EpicFightAttackNoMoveMixin"
   ],
   "client": [
     "PlayerModelMixin",

@@ -1,0 +1,64 @@
+package com.raks.mobs.mixin;
+
+import com.raks.mobs.compat.EpicFightAttackNoMove;
+import net.minecraft.world.phys.Vec3;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Pseudo;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+
+/**
+ * ⚔️ Epic Fight 21.18.0 공격 애니메이션 자동 전진(루트 모션) 제거 — common 믹신(서버·클라 공통).
+ *
+ *   형락님(2026-12-31): "그리고 epic Fight 모드때문에 때릴때 앞으로 걸어나가는거 안걸어나가지게해줘"
+ *
+ *   ── Epic Fight 21.18.0 실제 바이트코드(javap -c -p)로 확인한 이동 경로 ───────────
+ *     ActionAnimation.tick(LivingEntityPatch) / linkTick(...)
+ *       → ActionAnimation.move(LivingEntityPatch, AssetAccessor)
+ *           → validateMovement(...)  (shouldMoveOnCurrentSide · MOVE_ON_LINK · MOVE_TIME)
+ *           → Vec3 v = getCoordVector(LivingEntityPatch, AssetAccessor)   ← ★ 여기
+ *           → ((LivingEntity) patch.getOriginal()).move(MoverType.SELF, v)
+ *     · getCoordVector 를 선언한 클래스는 jar 전체에서 ActionAnimation · ComboAttackAnimation 둘뿐이고
+ *       ComboAttackAnimation 도 super(AttackAnimation → ActionAnimation) 를 먼저 호출한다.
+ *       → ActionAnimation.getCoordVector RETURN 한 곳만 후킹하면 AttackAnimation 계열 전부를 덮는다.
+ *     · 메서드 descriptor: (Lyesman/epicfight/world/capabilities/entitypatch/LivingEntityPatch;
+ *                           Lyesman/epicfight/api/asset/AssetAccessor;)Lnet/minecraft/world/phys/Vec3;
+ *       (protected · 가상 디스패치 — 하위 클래스 오버라이드도 결국 이 super 를 탄다)
+ *
+ *   ── 동작 ───────────────────────────────────────────────────────────────────────
+ *     반환 Vec3 의 **수평(x, z)만 0 으로** 바꾼다(y 는 그대로). 판정은 EpicFightAttackNoMove:
+ *       · this 가 AttackAnimation(또는 하위: Combo · Dash · AirSlash · …)일 때만
+ *       · 패치가 플레이어(PlayerPatch 하위: ServerPlayerPatch · LocalPlayerPatch …)이고
+ *       · 원본 엔티티가 모험 월드(kubejs:rrpg · kubejs:rrpg_boss)일 때
+ *     → DodgeAnimation(구르기 roll_forward · 스텝 step_forward 등)은 AttackAnimation 이 아니므로 그대로 통과한다.
+ *     → 몹·보스 패치, 생활 월드(overworld 등), 그 외 ActionAnimation 은 전부 그대로.
+ *
+ *   ── 안전성 ─────────────────────────────────────────────────────────────────────
+ *     · @Pseudo + targets 문자열: Epic Fight 타입을 컴파일 타임에 참조하지 않는다(미설치 시 조용히 건너뜀).
+ *     · 모든 실패는 조용히 원래 값 유지(try/catch) — 공격 판정·모션 재생 자체는 건드리지 않는다.
+ */
+@Pseudo
+@Mixin(targets = "yesman.epicfight.api.animation.types.ActionAnimation", remap = false)
+public abstract class EpicFightAttackNoMoveMixin {
+
+    @Inject(
+            method = "getCoordVector(Lyesman/epicfight/world/capabilities/entitypatch/LivingEntityPatch;"
+                    + "Lyesman/epicfight/api/asset/AssetAccessor;)Lnet/minecraft/world/phys/Vec3;",
+            at = @At("RETURN"),
+            cancellable = true,
+            remap = false)
+    private void raks_mobs$noForwardRootMotionOnAttack(Object patch, Object accessor,
+                                                       CallbackInfoReturnable<Vec3> cir) {
+        try {
+            Vec3 v = cir.getReturnValue();
+            if (v == null) return;
+            double[] filtered = EpicFightAttackNoMove.filterHorizontal(this, patch, v.x, v.y, v.z);
+            if (filtered != null) {
+                cir.setReturnValue(new Vec3(filtered[0], filtered[1], filtered[2]));
+            }
+        } catch (Throwable ignored) {
+            // 어떤 예외가 나도 원래 루트 모션 값을 그대로 둔다.
+        }
+    }
+}
