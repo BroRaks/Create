@@ -12,7 +12,7 @@ NeoForge 1.21.1 / KubeJS 2101.7.2 기준.
 | `kubejs/startup_scripts/Attendance_Shared_v1.js` | 28일 보상표 · 완주 지점 · 패킷 이름 · 텍스처 크기 · 색 + `global.Attendance` (**startup — 게임 재시작 필요**) |
 | `kubejs/server_scripts/Attendance_Server_v1.js` | 날짜 판정 · 중복 방지 · 원 지급 · 옛 수령 대기 처리 · 접속 안내 · 명령어 `/출석` |
 | `kubejs/client_scripts/Attendance_Client_v1.js` | 28칸 타일 · 도장 연출 · 완주 타임라인 · 우측 패널 (UI: AT-B v2 미니멀 보더리스 플랫) |
-| `kubejs/assets/kubejs/textures/gui/attendance_v2/` | AT-B v2 텍스처 16장 (타일 7종 · 뱃지 2 · CTA 2 · 아이콘 아틀라스 · 링/라운드 · 글로우 · 배경 오버레이) — 8-bit RGBA |
+| `kubejs/assets/kubejs/textures/gui/attendance_v2/` | AT-B v2 텍스처 14장 (타일 7종 · CTA 2 · 아이콘 아틀라스 · 링/라운드 · 글로우 · 배경 오버레이) — 8-bit RGBA |
 | `kubejs/assets/kubejs/textures/gui/attendance_v1/` | 옛 v1 텍스처 13장 (`Attendance_Shared_v1.js` 의 `A.TEX` 표가 아직 가리킴 — 무변경) |
 | `kubejs/assets/kubejs/textures/gui/money_won.png` | 원 아이콘 — 상점·강화와 **같은** 황동 동전을 그대로 씁니다 |
 
@@ -88,14 +88,15 @@ NeoForge 1.21.1 / KubeJS 2101.7.2 기준.
 논리 1600×900 캔버스(ESC-A 런처 · 사운드 믹서와 같은 규칙 — 화면에 맞춰 k 배율) · 시안 블루 `#8FE2FF` 액센트.
 
 - **상단** `출석부 · 28일 출석` · `누적 N일 · 연속 N일 · 최고 연속 N일 · 완주 N회 · 오늘 N일차` · 우상단 `N번째 출석부` ✕ · 큰 `도장 N / 28`.
-- **왼쪽 7×4 타일** — ① 오늘 미수령: 시안 그라데이션 + 글로우 + `[오늘]` 칩 ② 완료: 소프트 체크 뱃지 ③ 오늘 찍음: 골드 그라데이션 + 솔리드 체크 뱃지 ④ 예정: 차분한 톤.
+- **왼쪽 7×4 타일** — ① 오늘 미수령: 시안 그라데이션 + 글로우 + `[오늘]` 칩 ② 완료: 딥 민트/에메랄드 틴트(`#15302B` → `#0F211E`, 상단 민트 캡) ③ 오늘 찍음: 밝은 민트-골드 그라데이션 + `오늘` 소형 라벨 ④ 예정: 차분한 톤.
+  **타일 체크 배지는 없음** — 완료/오늘 찍음은 색 변화만으로 구분합니다(B안 · 2027-01-01).
   완주 타일(7·14·21·28일차)은 은은한 골드 + 왕관 + 완주 이름(첫 주 / 2주 / 3주 / 한 달 완주).
 - **왼쪽 아래** `완주 보상` 타임라인 — 7·14·21·28 노드 (다음 노드는 시안 링 + 글로우). 좌우 끝은 타일 그리드와 1px 정렬.
 - **상태줄** 출석 전/후 안내 + `방향키로 칸 이동 · 클릭 = 보상 보기` · 바닥 키 가이드 `ESC 닫기 · Enter 출석하기 · R 새로고침 · ←→↑↓ 칸 이동`.
 - **오른쪽 패널** `오늘 N일차` → 큰 금액 → `[왕관 N주 완주] 완주 보상`(받은 완주일이면 `[수령 완료]`) → 통계 4행(연속 출석 · 최고 연속 · 누적 출석 · 완주) → `도장 진행` 바(7·14·21 틱) → 다음 완주까지 → (출석 후) `→ 다음 보상 N일차 · 금액` → 흰색 필 `[출석하기]`(Enter · 금액) / 출석 후 비활성 `[오늘 출석 완료]`.
 - **`[수령 대기 받기]`** 는 옛 `pending`·`owed` 가 있을 때만 패널 안에 나타납니다(C).
 - 다른 칸을 고르면(클릭 · 방향키) 오른쪽 패널이 그 일차의 보상 미리보기로 바뀌고, 마우스만 올리면 툴팁이 뜹니다.
-- 도장 연출: 뱃지 팝 + 타일 파동 링 + `+금액` 상승 필 → 완주일이면 소리 세트가 다르고(레벨업·차임) 상태줄 자리에 `★ N일 완주 보상 ★` 배너가 1.5초 뜹니다. `Date.now()` 기준이라 프레임률과 무관합니다.
+- 도장 연출: 타일 파동 링 + `+금액` 상승 필 → 완주일이면 소리 세트가 다르고(레벨업·차임) 상태줄 자리에 `★ N일 완주 보상 ★` 배너가 1.5초 뜹니다. `Date.now()` 기준이라 프레임률과 무관합니다.
 - 쪽지·다른 창으로 넘어가는 왼쪽 9탭 독은 AT-B 시안에서 빠졌습니다(ESC → 메뉴/단축키로 이동).
 
 ## KubeJS Rhino 1.21.1 주의 (이 파일에서 지킨 것)
@@ -115,10 +116,10 @@ NeoForge 1.21.1 / KubeJS 2101.7.2 기준.
 ## 미리보기 · QA (AT-B v2)
 
 ```bash
-KJ_PACK=/workspace/repo/pack/kubejs python3 attendance_atb_v2_qa/qa.py      # 텍스처 16장 · 5상태×8해상도 렌더 · 클릭/키보드 · 패킷 가드 · 연출 (469검사)
+KJ_PACK=/workspace/repo/pack/kubejs python3 attendance_atb_v2_qa/qa.py      # 텍스처 14장 · 5상태×8해상도 렌더 · 클릭/키보드 · 패킷 가드 · 연출
 KJ_PACK=/workspace/repo/pack/kubejs python3 attendance_atb_v2_qa/preview.py # 실제 게임 op 기록 재구성 → downloads/attendance_atb_v2_applied_preview.png
 KJ_PACK=/workspace/repo/pack/kubejs python3 audit_qa/run_all.py             # 팩 전체 정적 + 로드 스모크 (9/9)
-python3 attendance_atb_v2_art/build_textures.py                            # attendance_v2/*.png 16장 재생성
+python3 attendance_atb_v2_art/build_textures.py                            # attendance_v2/*.png 재생성 (완료/오늘 타일은 B안 색 규칙으로)
 ```
 
 미리보기는 모의 MC(`test_forge/mocks.js`) 위에서 **실제 클라이언트 코드**를 돌려 `fill`/`fillGradient`/`blit`/`drawString` 호출을 그대로 기록해 다시 칠한 그림입니다.

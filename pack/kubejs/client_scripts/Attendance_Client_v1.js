@@ -10,12 +10,13 @@
 //      backdrop.png 800×450 전체 화면 오버레이 (확정 시안 배경 — 블러 월드 위에 반투명)
 //      glow.png 128×128 · icons.png 10칸(64px 셀, 흰 글리프 → 셰이더 색 틴트)
 //      tile_today / tile_claim / tile_claim_ms / tile_done / tile_done_ms / tile_up / tile_up_ms (125×90 · 2x)
-//      badge_soft 40×40 · badge_solid 72×72 (글로우 포함) · cta_on 992×216 · cta_off 896×120
+//      cta_on 992×216 · cta_off 896×120
 //      round.png / ring.png 72×72 (9-slice · r=12)
 //  · 모든 blit 은 rawBlit 하나를 거친다 — RenderSystem.enableBlend() · defaultBlendFunc() ·
 //    setShaderColor(1,1,1,1) → (틴트 있으면 setShaderColor) → g.blit → finally 복원.
 //    텍스처가 없으면 그 자리만 fill 그리기로 폴백한다(검정 뭉개짐 방지).
-//  · 기존 기능 100% 유지: /출석 열기 · open 플래그 가드 · 28일 달력 · 도장 연출(뱃지 팝 · +금액) ·
+//  · 완료/오늘 찍음 구분은 타일 색(딥 민트 틴트 · 오늘 찍음 민트-골드)만으로 — 타일 체크 배지 없음 (B안)
+//  · 기존 기능 100% 유지: /출석 열기 · open 플래그 가드 · 28일 달력 · 도장 연출(파동 링 · +금액) ·
 //    완주 배너 · 보상 미리보기(호버 툴팁 · 클릭/방향키 선택) · 수령 대기/밀린 금액 ·
 //    Enter/Space 출석 · R 새로고침 · C 수령 · ESC 닫기 · 자정 갱신 · 패킷 채널/필드 그대로.
 //  · 28일 누적형 — 「매월 1일 초기화」 문구 없음 · 아이템 보상 0 (원 보상만).
@@ -111,8 +112,6 @@
     tileDoneMs: { path: AV + 'tile_done_ms.png', size: [250, 180] },
     tileUp: { path: AV + 'tile_up.png', size: [250, 180] },
     tileUpMs: { path: AV + 'tile_up_ms.png', size: [250, 180] },
-    badgeSoft: { path: AV + 'badge_soft.png', size: [40, 40] },
-    badgeSolid: { path: AV + 'badge_solid.png', size: [72, 72] },
     ctaOn: { path: AV + 'cta_on.png', size: [992, 216] },
     ctaOff: { path: AV + 'cta_off.png', size: [896, 120] },
     round: { path: AV + 'round.png', size: [72, 72] },
@@ -882,49 +881,7 @@
       else { mNameCol = GOLD_A; mAlpha = 0.51 }
       drawMsLabel(g, font, x + w / 2, y + h - 12, ms.name, mNameCol, mAlpha, 10)
     }
-
-    // 체크 배지 (오른쪽 위)
-    var bx = x + w - 18.5
-    var by = dy - 0.5
-    if (claimedToday) {
-      // 연출 중이면 뱃지가 톡 튀어나온다
-      var anim = st.anim
-      if (anim && anim.day === day) {
-        var el = now - anim.t0
-        if (el < 190) {
-          // 아직 찍기 전 — 그리지 않는다
-        } else {
-          var p = clamp((el - 190) / 240, 0, 1)
-          var sc = 1.55 - 0.55 * easeOut(p)
-          drawBadgeSolid(g, bx, by, sc)
-        }
-      } else if (!txFull(g, 'badgeSolid', bx - 18, by - 18, 36, 36, 1, 1, 1, 1)) {
-        fillCircle(g, bx, by, 8, argb(245, 143, 226, 255))
-      }
-    } else if (done) {
-      if (!txFull(g, 'badgeSoft', bx - 10, by - 10, 20, 20, 1, 1, 1, 1)) {
-        fillCircle(g, bx, by, 8, argb(38, 143, 226, 255))
-      }
-    }
-  }
-
-  function drawBadgeSolid(g, cx, cy, scale) {
-    var sc = Number(scale) || 1
-    if (!TX.tried) txInit()
-    var rl = TX.map.badgeSolid
-    if (!rl) { fillCircle(g, cx, cy, 8 * sc, argb(245, 143, 226, 255)); return false }
-    if (Math.abs(sc - 1) < 0.02) return txFull(g, 'badgeSolid', cx - 18, cy - 18, 36, 36, 1, 1, 1, 1)
-    try {
-      g.pose().pushPose()
-      g.pose().translate(cx, cy, 0)
-      g.pose().scale(sc, sc, 1)
-      rawBlit(g, rl, -18, -18, 36, 36, 0, 0, 72, 72, 72, 72, 1, 1, 1, 1)
-      g.pose().popPose()
-      return true
-    } catch (e) {
-      try { g.pose().popPose() } catch (e2) {}
-      return txFull(g, 'badgeSolid', cx - 18, cy - 18, 36, 36, 1, 1, 1, 1)
-    }
+    // 체크 배지 없음 (B안) — 완료/오늘 찍음 구분은 타일 색 변화만으로 한다
   }
 
   function drawGrid(g, font, st, now, mx, my, pushClick) {
