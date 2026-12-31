@@ -1,4 +1,9 @@
 // kubejs/client_scripts/Shop_Client_v21.js
+// v23.2 (2026-01-01) — 16번: 장바구니 탭 결제 요약 판 (총 결제 금액 · 현재 보유 잔액 · 결제 후 잔액)
+//   · 장바구니 목록 아래에 3줄 요약 판을 두고 수량 변경·추가/삭제·비우기·잔액 변경 시 매 프레임 실시간 계산.
+//   · 결제 후 잔액이 모자라면 초록 대신 '부족: N원' 빨강 강조 (전체 결제 버튼은 계속 비활성).
+//   · 장바구니는 구매 전용(서버 shop:buy_cart) — 판매는 상세의 판매·전부 팔기에서 바로 처리한다.
+//   · 그 자리를 위해 한 쪽 목록을 11줄 → 8줄로 줄인다. 기존 담기·수량·삭제·일괄 결제·패킷은 그대로.
 // v23.1 (2026-12-31) — 15번: 상품 카드 툴팁에 [장착 중 비교] 블록 연결
 //   · 장비(무기·방어구·보조손) 위에 호버하면 기존 상품 정보 아래에 비교 블록(▲ 초록 / ▼ 빨강)을 붙인다.
 //   · 비교 계산은 EquipCompare_Client_v1.js 결과를 그대로 재사용 · 비장비는 기존 툴팁 그대로.
@@ -162,7 +167,7 @@
   var MODAL_DIM = (0x70000000 | 0)
 
   var MAX_CART_LINES = 64  // 서버(Shop_Server_v12.js)와 같은 값
-  var CART_ROWS = 11   // v22: 창이 세로로 길어져 한 쪽에 11줄까지
+  var CART_ROWS = 8   // v23.2: 아래 결제 요약 판(3줄) 자리를 내주려고 11 → 8줄 (한 쪽 8줄 · 나머지는 쪽 넘김)
 
   // v9: 위젯(입력칸)을 모달 위 레이어에서 직접 그린다. 그릴 수 없으면 false.
   //     EditBox 는 1.21.1 에서 render(GuiGraphics,int,int,float) → renderWidget 로 이어진다.
@@ -3009,6 +3014,60 @@
       }
     }
 
+    // ── v23.2 (2026-01-01) — 16번: 장바구니 결제 요약 판 ─────────────
+    //   총 결제 금액 · 현재 보유 잔액 · 결제 후 잔액 3줄을 목록 아래 판(556×70)에 그린다.
+    //   모든 값은 매 프레임 state.cart·state.balance 에서 다시 계산한다(실시간 — 수량 +/-, 빼기,
+    //   비우기, 담기, 잔액 갱신이 다음 프레임에 그대로 반영).
+    //   결제 후 잔액이 0 이상이면 초록, 모자라면 '부족: N원' 빨강 — 전체 결제 버튼의 비활성 가드
+    //   (cartIssue → canPay)는 그대로 유지된다. 판매 예상 수령액 모드는 없다(구매 전용 장바구니).
+    function drawCartSummary(g, font, x, y, w, issue, totalPages, total) {
+      var h = 70
+      var padX = 10
+      var lx = x + padX
+      var rx = x + w - padX
+      var kinds = state.cart.length
+      var bal = Math.floor(Number(state.balance) || 0)
+      var after = bal - total
+      var shortBy = after < 0 ? -after : 0
+      var r1 = y + 7
+      var r2 = y + 22
+      var r3 = y + 37
+      var r4 = y + 54
+
+      drawPaper(g, x, y, w, h)
+
+      // 1줄 — 총 결제 금액
+      drawStr(g, font, '총 결제 금액', lx, r1, TH.inkSoft, false)
+      drawRightStr(g, font, SHARED.formatMoney(total) + '원', rx, r1, TH.inkGold, false)
+      fillRect(g, lx, y + 19, w - padX * 2, 1, TH.woodLine)
+
+      // 2줄 — 현재 보유 잔액
+      drawStr(g, font, '현재 보유 잔액', lx, r2, TH.inkSoft, false)
+      drawRightStr(g, font, SHARED.formatMoney(bal) + '원', rx, r2, TH.ink, false)
+      fillRect(g, lx, y + 34, w - padX * 2, 1, TH.woodLine)
+
+      // 3줄 — 결제 후 잔액 (모자라면 부족: N원 빨강)
+      drawStr(g, font, '결제 후 잔액', lx, r3, TH.inkSoft, false)
+      if (shortBy > 0) {
+        drawRightStr(g, font, '부족: ' + SHARED.formatMoney(shortBy) + '원', rx, r3, TH.inkRed, false)
+      } else {
+        drawRightStr(g, font, SHARED.formatMoney(after) + '원', rx, r3, TH.inkGreen, false)
+      }
+      fillRect(g, lx, y + 49, w - padX * 2, 1, TH.woodLine)
+
+      // 4줄 — 결제 가능 안내(또는 막는 이유) 왼쪽 · 쪽 번호 오른쪽
+      var footRight = 0
+      if (totalPages > 1) {
+        var pgTxt = (state.cartPage + 1) + ' / ' + totalPages
+        footRight = font.width(pgTxt) + 8
+        drawRightStr(g, font, pgTxt, rx, r4, TH.inkFaint, false)
+      }
+      if (kinds > 0) {
+        var msg = issue ? issue : '모두 결제할 수 있습니다.'
+        drawStr(g, font, fitText(font, msg, w - padX * 2 - footRight), lx, r4, issue ? TH.inkRed : TH.inkGreen, false)
+      }
+    }
+
     // ── 장바구니 탭 ─────────────────────────────────────────────
     function drawCartTab(g, font, L, mx, my) {
       var cx = L.cx, cw = L.cwFull, cy = L.cy
@@ -3094,18 +3153,9 @@
       var bh = Math.min(15, L.bottomH - 1)
       var bY = by + Math.floor((L.bottomH - bh) / 2)
       var issue = cartIssue()
-      var issueY = by - L.statusH - 11
-      if (kinds > 0) {
-        if (issue) drawStr(g, font, fitText(font, issue, cw - 60), cx, issueY, TH.inkRed, false)
-        else drawStr(g, font, '모두 결제할 수 있습니다.', cx, issueY, TH.inkGreen, false)
-      }
-      if (totalPages > 1) {
-        var pgTxt = (state.cartPage + 1) + ' / ' + totalPages
-        drawRightStr(g, font, pgTxt, cx + cw, issueY, TH.inkFaint, false)
-      }
 
-      var totTxt = '총 결제 ' + SHARED.formatMoney(cartTotal()) + '원'
-      drawStr(g, font, totTxt, cx, bY + Math.floor((bh - 8) / 2), TH.inkGold, false)
+      // v23.2 — 16번: 결제 요약 판 (목록 바로 아래 · 상태 안내 칩 위)
+      drawCartSummary(g, font, cx, cy + 16 + CART_ROWS * 18 + 4, cw, issue, totalPages, cartTotal())
 
       var clearW = 46
       var payW = Math.max(68, font.width('전체 결제') + 20)
@@ -3795,7 +3845,7 @@
         if (Number(en.stock) === 0) return entryDisplayName(en) + ' 은(는) 품절입니다.'
         if (Number(en.stock) > 0 && q > Number(en.stock)) return entryDisplayName(en) + ' 재고가 부족합니다. (남은 ' + en.stock + '개)'
       }
-      if (cartTotal() > Number(state.balance)) return '잔액이 부족합니다. (필요: ' + SHARED.formatMoney(cartTotal()) + '원)'
+      if (cartTotal() > Number(state.balance)) return '잔액이 부족합니다.'   // 부족액은 요약 판 3줄에 '부족: N원' 으로 보여 준다
       return ''
     }
 
