@@ -464,7 +464,7 @@ global.RRPGWorld = (function () {
 
   // ── 단일 섬 원본 표 ──────────────────────────────────────────
   //   poi 줄: [type, tag, name, x, z, lvMin, lvMax, 설명] — x,z 는 월드 절대 좌표(섬 중심 0,0 기준).
-  //   v16: 사냥터는 길가 공터 H1~H14 14곳(초원 3 · 숲 3 · 어두운 숲 4 · 늪지 4 · r15 · 도로 가장자리에서 19.6~20.1칸) + 동쪽 고대 폐허 부두 1곳.
+  //   v16: 사냥터는 길가 공터 H1~H14 14곳(초원 3 · 숲 3 · 어두운 숲 4 · 늪지 4 · r15 · 도로 가장자리에서 19.6~20.1칸) + 동쪽 고대 폐허 부두 1곳 + 공허의 꽃 보스 입구 1곳(443,-285).
   var STARTER_POIS = [
     ['village', 'village', '모험가 마을', -1000, 540, 1, 20, '서남쪽 외해 안전구역 섬의 아늑한 마을 — 중앙 광장 스폰, 대장간·상점·여관·약초 상점, 외곽 우물·분수대, 훈련 허수아비 구역'],
     ['portal', 'portal', '모험 대륙 관문', -497, 269, 1, 20, '안전구역 마을에서 출발 포탈로 넘어오는 모험 대륙 시작 지점 — 관문 우클릭으로 마을로 돌아와요']
@@ -476,10 +476,11 @@ global.RRPGWorld = (function () {
     for (var i = 0; i < PK.length; i++) {
       var p = PK[i]
       STARTER_POIS.push(['hunt', 'hunt' + (i + 1), p.name, p.x, p.z, lv[p.zone - 1][0], lv[p.zone - 1][1],
-        zn[p.zone] + ' · 길가 평탄 사냥터 마당 (지름 ' + Math.round(p.r * 2) + '칸 · 도로에서 바로 진입)'])
+        zn[p.zone] + ' · 사냥터 공터 H' + (i + 1) + ' (지름 ' + Math.round(p.r * 2) + '칸 · 도로 가장자리에서 진입)'])
     }
-    STARTER_POIS.push(['dock', 'eastdock', '고대 폐허 부두', V13DATA.eastDock.shore[0], V13DATA.eastDock.shore[1], 15, 20, '4구역 늪지 동쪽 해안의 고대 폐허 부두 — 다음 섬 뱃길이 놓일 자리'])
-    // 2026-12-29 형락님 "군주 지우고" — 늪지 균사체 포자 군주 입구 포탈(500,38) 제거 → 지도 '늪지 보스 입구' 마커도 제거.
+    STARTER_POIS.push(['dock', 'eastdock', '고대 폐허 부두', V13DATA.eastDock.shore[0], V13DATA.eastDock.shore[1], 15, 20, '4구역 늪지 동쪽 해안의 고대 폐허 부두 — 2섬 잿빛 왕관 모래 관문과 오가는 뱃길 아치 (우클릭)'])
+    // 2026-12-30 v16 — 보스 입구 (443,-285) 보라 점. 옛 공허의 꽃 제단 (487,38) · 옛 균사체 포자 군주 입구 (500,38 · 12-29 제거) 와 무관한 새 자리.
+    STARTER_POIS.push(['boss', 'boss1', '공허의 꽃 · 보스 입구', V13DATA.boss[0], V13DATA.boss[1], 15, 20, '4구역 늪지 북동 · 공허의 꽃 보스 입구 (Lv.15~20) — 제단 위에 0.5초 서면 입장 창이 뜹니다'])
   })()
 
   var RAW = [
@@ -551,11 +552,17 @@ global.RRPGWorld = (function () {
     })
   })()
 
-  function lvTextOf(type, lvMin, lvMax) {
+  function lvTextOf(type, lvMin, lvMax, islandId, tag) {
     if (type === 'village') return '안전지대 · Lv.1~20'
-    if (type === 'portal') return '귀환 포탈'
+    if (type === 'portal') {
+      if (islandId === 'island2' && tag === 'sandgate') return '뱃길 포탈'
+      if (islandId === 'island2' && tag === 'crownportal') return '다음 섬 포탈'
+      if (islandId === 'island3' && tag === 'coralharbor') return '뱃길 포탈'
+      if (islandId === 'island3' && tag === 'coralportal') return '최종 포탈'
+      return '귀환 포탈'
+    }
     if (type === 'dock') return '부두 · Lv.' + lvMin + '~' + lvMax
-    if (type === 'boss') return '보스 텔포진 · Lv.' + lvMin + '~' + lvMax
+    if (type === 'boss') return '보스 입구 · Lv.' + lvMin + '~' + lvMax
     if (lvMin === lvMax) return 'Lv.' + lvMin
     return 'Lv.' + lvMin + '~' + lvMax
   }
@@ -626,7 +633,7 @@ global.RRPGWorld = (function () {
           name: pname, dx: dx, dz: dz,
           x: isl2.center.x + dx, z: isl2.center.z + dz,
           lvMin: lvMin, lvMax: lvMax,
-          lvText: lvTextOf(type, lvMin, lvMax),
+          lvText: lvTextOf(type, lvMin, lvMax, isl2.id, tag),
           zone: zid, zoneName: zone.shell,
           desc: desc,
           mx: round2(pj.x), my: round2(pj.y)

@@ -23,6 +23,8 @@
 //       - 시작의 섬(0,0) · 잿빛 왕관(3000,-650 · 북동) · 침몰한 산호 도시(2300,1800 · 남동) · 모험가 마을(-1000,540).
 //       - 3개 섬 PNG 는 바다 알파 투명 컷아웃(네모 테두리 0) · 구워진 글자 0 → 동적 라벨만 표시.
 //       - 바다 배경: 맑은 판타지 해역 그라데이션 + 미세 해도 격자 · 등심선 · 나침반. 뱃길 3개는 자연스러운 cubic 베지어 곡선 점선.
+//   · v16(2026-12-31) 1·2·3섬 마커 1:1 동기화 — 1섬 v16(새 동선 13구간 · H1~H14 · 보스 입구 443,-285 · 다음 섬 부두 544,148) · 2·3섬 v4.
+//       - 뱃길 점선 좌표를 POI 표(poiById)에서 직접 읽어 옛 v3 좌표(2099,-481 · 1527,1917) 제거 · 사냥터 아이콘이 랜드마크 아이콘과 겹치면 확대 전까지 접음 · 범례 호버 툴팁.
 //   · 구역 호버: 마우스를 구역 위(또는 그 구역 마커·이름 라벨·상단 구역 칩)에 올리면 그 구역 경계(ZONE_RINGS — 실제
 //     starterZoneOf 경계 그대로)가 약한 반투명 채움 + 흰/은빛 외곽선으로 밝아지고 `구역 이름 · 적정 레벨 Lv X~Y` 툴팁이 뜬다.
 //   · 여는 법: /대륙지도 · /RRPG지도 · /지도(대륙지도 별칭) · 메뉴의 지도 카드 · 각 화면의 지도 버튼(RRPGWorld.cli.open)
@@ -539,7 +541,7 @@
     nav: { on: false, poi: '', x: 0, z: 0, name: '' },
     zoom: ZOOM_BASE, zoomTarget: ZOOM_BASE, zoomFocus: null, zoomAnimAt: 0,
     camX: 0, camY: 0,
-    selPoi: '', selInfo: false, hoverPoi: '', hoverZone: -1,
+    selPoi: '', selInfo: false, hoverPoi: '', hoverZone: -1, hoverLegend: '', hoverLegendCol: 0,
     drag: null, labelRects: [], chipRects: [], lastMapClick: { x: 0, y: 0, at: 0 },
     msg: '', msgOk: true, msgAt: 0,
     lastClick: { poi: '', at: 0 },
@@ -872,17 +874,17 @@
     var subFull = (fv === 'world')
       ? ('전체 보기 · 3개 섬 1~12구역 · ' + W.POIS.length + '곳')
       : ((fv === 'island3')
-        ? ('모험 지도 · 9~12구역 · ' + (islObj ? islObj.pois.length : 14) + '개 장소')
+        ? ('모험 지도 · 9~12구역 · ' + (islObj ? islObj.pois.length : 17) + '개 장소')
         : ((fv === 'island2')
-          ? ('모험 지도 · 5~8구역 · ' + (islObj ? islObj.pois.length : 15) + '개 장소')
-          : ('모험 지도 · 1~4구역 · ' + (islObj ? islObj.pois.length : 28) + '개 장소')))
+          ? ('모험 지도 · 5~8구역 · ' + (islObj ? islObj.pois.length : 18) + '개 장소')
+          : ('모험 지도 · 1~4구역 · ' + (islObj ? islObj.pois.length : 18) + '개 장소')))
     var subShort = (fv === 'world')
       ? ('3개 섬 · 1~12구역')
       : ((fv === 'island3')
-        ? ('9~12구역 · ' + (islObj ? islObj.pois.length : 14) + '곳')
+        ? ('9~12구역 · ' + (islObj ? islObj.pois.length : 17) + '곳')
         : ((fv === 'island2')
-          ? ('5~8구역 · ' + (islObj ? islObj.pois.length : 15) + '곳')
-          : ('1~4구역 · ' + (islObj ? islObj.pois.length : 28) + '곳')))
+          ? ('5~8구역 · ' + (islObj ? islObj.pois.length : 18) + '곳')
+          : ('1~4구역 · ' + (islObj ? islObj.pois.length : 18) + '곳')))
     var titleW0 = strW(font, title)
     var avail = maxLeft - HDR.titleX
     var tScale = 1.8
@@ -1103,12 +1105,26 @@
     }
   }
   // ── v15 뱃길(섬 사이 연결) — 자연스러운 cubic 베지어 곡선 점선 ────────
-  //   실제 새 월드 좌표(1섬 동쪽 부두 544,148 ↔ 2섬 모래 관문 2099,-481 · 2섬 잿불 부두 3569,-189 ↔ 3섬 산호 부두 1527,1917 · 마을 출발 포탈 -972,540 ↔ 1섬 시작 지점 -497,269).
+  //   v16(2026-12-31) — 좌표를 POI 표(W.poiById)에서 직접 읽는다(하드코딩 금지 · 1:1 동기화 · 옛 v3 좌표 2099,-481 · 1527,1917 제거):
+  //   1섬 고대 폐허 부두(544,148) ↔ 2섬 모래 관문(2116,-678) · 2섬 잿불 대장간 폐허 부두(3569,-189) ↔ 3섬 산호 부두(1506,1862) · 마을 출발 포탈(-972,540) ↔ 1섬 시작 지점(-497,269).
   //   b1/b2 = 진행 방향의 왼쪽/오른쪽(수직) 법선으로 휘어지는 비율(음수 = 진행 왼쪽, 양수 = 오른쪽).
+  function poiWorldXZ(pid, fx, fz) {
+    var p = null
+    try { p = (W && typeof W.poiById === 'function') ? W.poiById(pid) : null } catch (eP) { p = null }
+    if (p && isFinite(Number(p.x)) && isFinite(Number(p.z))) return [Number(p.x), Number(p.z)]
+    return [fx, fz]
+  }
+  function safeDepartPortalXZ() {
+    try {
+      var S = W.STARTER
+      if (S && S.village && S.safeIsland && S.safeIsland.portal) return [S.village.x + S.safeIsland.portal.dx, S.village.z + S.safeIsland.portal.dz]
+    } catch (eS) {}
+    return [-972, 540]
+  }
   var FERRY_ROUTES = [
-    { a: [544, 148], b: [2099, -481], label: '뱃길 ①', b1: -0.20, b2: -0.10 },
-    { a: [3569, -189], b: [1527, 1917], label: '뱃길 ②', b1: 0.16, b2: 0.14 },
-    { a: [-972, 540], b: [-497, 269], label: '출발 포탈', b1: -0.18, b2: -0.06 }
+    { a: poiWorldXZ('starter:eastdock', 544, 148), b: poiWorldXZ('island2:sandgate', 2116, -678), label: '뱃길 ①', b1: -0.20, b2: -0.10 },
+    { a: poiWorldXZ('island2:ashdock', 3569, -189), b: poiWorldXZ('island3:coralharbor', 1506, 1862), label: '뱃길 ②', b1: 0.16, b2: 0.14 },
+    { a: safeDepartPortalXZ(), b: poiWorldXZ('starter:portal', -497, 269), label: '출발 포탈', b1: -0.18, b2: -0.06 }
   ]
   // t(0..1) 위치의 cubic 베지어 좌표 — pa·pb = 화면 좌표, cPt 는 이번에 계산한 조정점
   function ferryCubic(r, pa, pb, t) {
@@ -1225,9 +1241,16 @@
       }
       order.push(p0)
     }
-    // 그리기 순서: 사냥터·보스 → 포탈 → 마을(맨 위)
-    var rank = function (p) { return p.type === 'village' ? 3 : (p.type === 'portal' ? 2 : 1) }
-    order.sort(function (a, b) { return rank(a) - rank(b) })
+    // 그리기 순서: 사냥터 → 부두 → 보스 → 포탈 → 마을(맨 위). 랜드마크를 먼저 놓고, 사냥터 아이콘이 그 아이콘과 겹치면 접는다.
+    var rank = function (p) {
+      if (p.type === 'village') return 50
+      if (p.type === 'portal') return 40
+      if (p.type === 'boss') return 30
+      if (p.type === 'dock') return 25
+      return 10
+    }
+    order.sort(function (a, b) { return rank(b) - rank(a) })
+    var landmarkIcons = []
     for (i = 0; i < order.length; i++) {
       var poi = order[i]
       var sp = worldToScreen(poi.x, poi.z)
@@ -1236,6 +1259,16 @@
       var small = (poi.type === 'hunt' && hm === 1)
       var msz = small ? 11 : (poi.type === 'village' ? 18 : 16)
       var r = small ? 7 : 9
+      // 겹침 방지 — 사냥터 아이콘이 마을·포탈·보스·부두 아이콘과 겹치는 자리(예: 보스 입구 앞 마당 H12)는 확대 전까지 접는다
+      if (poi.type === 'hunt') {
+        var hitLand = false
+        for (j = 0; j < landmarkIcons.length; j++) {
+          var ldx = sx - landmarkIcons[j].x, ldy = sy - landmarkIcons[j].y
+          var lrr = r + landmarkIcons[j].r - 1
+          if (ldx * ldx + ldy * ldy < lrr * lrr) { hitLand = true; break }
+        }
+        if (hitLand) continue
+      }
       // 호버 판정은 프레임 시작에서 hoverPoiAt(mx,my) 로 미리 끝낸다(라벨 호버·구역 호버와 순서를 맞추기 위해)
       var hov = (st.hoverPoi === poi.id)
       // 해금 마을 후광
@@ -1258,6 +1291,7 @@
         fillRect(g, hx + hs - 5, hy + hs - 2, 5, 2, c0); fillRect(g, hx + hs - 2, hy + hs - 5, 2, 5, c0)
       }
       markers.push({ poi: poi, x: sx, y: sy, r: r })
+      if (poi.type !== 'hunt') landmarkIcons.push({ x: sx, y: sy, r: r })
     }
   }
   // 구역 이름 라벨 자리 — ZONE_RINGS 의 가장 큰 고리 중심(평균 꼭짓점)을 캐시
@@ -1295,8 +1329,7 @@
       var ms = worldMaps()
       for (i = 0; i < ms.length; i++) {
         var c0 = islandCenterOf(ms[i].id)
-        var inm = (ms[i].id === 'island3') ? '침몰된 산호 도시' : ((ms[i].id === 'island2') ? '잿빛 왕관' : '시작의 섬')
-        if (ms[i].id === 'island3') inm = '침몰한 산호 도시'
+        var inm = (ms[i].id === 'island3') ? '침몰한 산호 도시' : ((ms[i].id === 'island2') ? '잿빛 왕관' : '시작의 섬')
         var sp0 = worldToScreen(c0.x, c0.z)
         if (sp0.x < VX - 50 || sp0.x > VX + VW + 50 || sp0.y < VY - 20 || sp0.y > VY + VH + 20) continue
         var tw0 = strW(font, inm)
@@ -1655,7 +1688,18 @@
       : 'RRPG 차원에서 현재 구역이 표시됩니다 · 1~12구역 (Lv.1~60)'
     drawStr(g, font, fit(font, line2, ZW - ZC.padL * 2), ZX + ZC.padL, ZY + ZC.line2Y, inR ? C.goldHi : (0xFFD8D2C4 | 0), false)
   }
-  function drawLegend(g, font) {
+  function legendDescOf(label) {
+    if (label === '마을') return '안전구역 모험가 마을 — 바로 이동'
+    if (label === '사냥터') return '길가 사냥터 공터 H1~H14 — 방문 후 이동'
+    if (label === '포탈') return '섬 사이 뱃길 아치 · 귀환 포탈'
+    if (label === '보스') return '보스 입구 제단 — 공허의 꽃 · 잿빛 왕관 · 침몰한 산호 도시'
+    if (label === '부두') return '섬 사이 뱃길 부두 — 고대 폐허 · 잿불 대장간'
+    if (label === '내 위치') return '현재 내가 서 있는 자리'
+    if (label === '길 안내') return '길 안내 목표 깃발'
+    if (label === '구역 테두리') return '구역에 마우스를 올리면 실제 경계를 강조 표시'
+    return ''
+  }
+  function drawLegend(g, font, mx, my) {
     if (!txNine(g, 'frame', N9.card, LX, LY, LW, LH)) {
       fillRect(g, LX, LY, LW, LH, C.card)
       boxBorder(g, LX, LY, LW, LH, C.line)
@@ -1672,8 +1716,16 @@
     ]
     var x = LX + 8
     var y = LY + 4
+    var hovLabel = '', hovCol = 0
     for (var i = 0; i < items.length; i++) {
       var it = items[i]
+      var itemW = 14 + strW(font, it.label) + 10
+      var ih = hit(mx, my, x - 3, y - 2, itemW + 4, 15)
+      if (ih) {
+        fillRect(g, x - 3, y - 2, itemW + 4, 15, (0x33FFE58A | 0))
+        hovLabel = it.label
+        hovCol = it.col
+      }
       if (!it.key) {
         // 구역 호버 테두리 — 은백 외곽선 사각형
         fillRect(g, x + 1, y + 1, 9, 9, (0xFF283040 | 0))
@@ -1682,9 +1734,11 @@
         fillRect(g, x + 1, y + 1, 9, 9, C.ink)
         fillRect(g, x + 2, y + 2, 7, 7, it.col)
       }
-      drawStr(g, font, it.label, x + 14, y + 2, C.ink, false)
-      x += 14 + strW(font, it.label) + 10
+      drawStr(g, font, it.label, x + 14, y + 2, ih ? C.inkBrown : C.ink, false)
+      x += itemW
     }
+    st.hoverLegend = hovLabel
+    st.hoverLegendCol = hovCol
     var hint = '휠: 확대/축소 · 드래그: 이동 · 클릭: 장소 · 더블클릭: 이동/리셋 · R: 리셋 · ESC: 닫기'
     drawStr(g, font, fit(font, hint, LW - 14), LX + 8, LY + 17, C.inkSoft, false)
   }
@@ -1726,9 +1780,22 @@
   }
   function statusTextOf(poi) {
     if (poi.type === 'village') return { t: '안전지대 — 언제든 바로 이동할 수 있습니다', c: C.sageDeep }
-    if (poi.type === 'portal') return { t: '우클릭하면 안전구역 마을 중앙 광장으로 돌아오는 귀환 포탈입니다', c: C.sageDeep }
-    if (poi.type === 'dock' && !isVisited(poi.id)) return { t: '다음 섬 뱃길이 놓일 고대 폐허 부두 — 직접 가 본 뒤부터 이동할 수 있습니다', c: C.red }
-    if (poi.type === 'dock') return { t: '방문 완료 — 다음 섬 뱃길이 놓일 고대 폐허 부두입니다', c: C.sageDeep }
+    if (poi.type === 'portal') {
+      if (poi.island === 'starter') return { t: '우클릭하면 안전구역 마을 중앙 광장으로 돌아오는 귀환 포탈입니다', c: C.sageDeep }
+      if (poi.tag === 'sandgate' || poi.tag === 'coralharbor') return { t: '우클릭 아치로 이전 섬 부두와 오가는 뱃길 포탈입니다', c: C.sageDeep }
+      return { t: '다음 섬으로 이어지는 포탈 자리 — 아직 열리지 않았습니다', c: C.inkSoft }
+    }
+    if (poi.type === 'dock') {
+      var dockTxt = (poi.island === 'starter')
+        ? '2섬 잿빛 왕관 모래 관문과 오가는 뱃길 부두 — 우클릭 아치'
+        : '3섬 침몰한 산호 도시 산호 부두와 오가는 뱃길 부두 — 우클릭 아치'
+      if (isVisited(poi.id)) return { t: '방문 완료 — ' + dockTxt + ' · 바로 이동할 수 있습니다', c: C.sageDeep }
+      return { t: dockTxt + ' · 지도 이동은 가 본 뒤부터 됩니다', c: C.red }
+    }
+    if (poi.type === 'boss') {
+      if (isVisited(poi.id)) return { t: '방문 완료 — 보스 입구로 바로 이동할 수 있습니다', c: C.sageDeep }
+      return { t: '보스 입구 제단 — 한 번 가 본 뒤부터 이동할 수 있습니다', c: C.red }
+    }
     if (isVisited(poi.id)) return { t: '방문 완료 — 바로 이동할 수 있습니다', c: C.sageDeep }
     return { t: '한 번 가 본 뒤부터 이동할 수 있습니다', c: C.red }
   }
@@ -1785,6 +1852,10 @@
       poi = W.poiById(st.hoverPoi)
       if (poi) { l1 = poi.name; l2 = lvTitleOf(poi) }
     }
+    if (!l1 && st.hoverLegend) {
+      l1 = st.hoverLegend
+      l2 = legendDescOf(st.hoverLegend)
+    }
     if (!l1 && st.hoverZone >= 0) {
       zinfo = W.zoneById(st.hoverZone)
       if (zinfo) {
@@ -1816,6 +1887,9 @@
       if (!txMarker(g, markerKeyOf(poi), tx + 6 + 9, ty + 7 + 9, 14)) fallbackMarker(g, poi, tx + 6 + 9, ty + 7 + 9)
     } else if (zinfo) {
       fillRect(g, tx + 10, ty + 11, 9, 9, zinfo.color || C.sageHi)
+      boxBorder(g, tx + 10, ty + 11, 9, 9, C.outline)
+    } else if (st.hoverLegend) {
+      fillRect(g, tx + 10, ty + 11, 9, 9, st.hoverLegendCol || C.sageHi)
       boxBorder(g, tx + 10, ty + 11, 9, 9, C.outline)
     }
     var textX = tx + 6 + icon + 6
@@ -1868,7 +1942,7 @@
     // 뷰포트 빈 곳 클릭 = 드래그 시작 / 팝업 닫기 (팝업·버튼보다 먼저 넣어야 버튼이 위에 온다)
     push(VX, VY, VW, VH, 'map_area')
     drawZoneCard(g, font, push)
-    drawLegend(g, font)
+    drawLegend(g, font, mx, my)
     drawToast(g, font)
     drawPopup(g, font, mx, my, push)
     drawHoverTip(g, font, mx, my)
