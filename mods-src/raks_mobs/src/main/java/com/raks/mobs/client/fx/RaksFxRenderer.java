@@ -183,7 +183,8 @@ public final class RaksFxRenderer {
         for (RaksFx.Fx f : effects) {
             if (dim != null && dim.equals(f.dim) && !f.expired(now)) { haveFx = true; break; }
         }
-        if (!havePortal && !haveFx) return;
+        boolean haveTrail = WroughtnautTrail.hasActive(now);
+        if (!havePortal && !haveFx && !haveTrail) return;
 
         Vec3 cam = event.getCamera().getPosition();
         float cx = (float) cam.x, cy = (float) cam.y, cz = (float) cam.z;
@@ -209,6 +210,8 @@ public final class RaksFxRenderer {
                 if (dim == null || !dim.equals(f.dim) || !f.ready(now) || f.expired(now)) continue;
                 drawFx(bs, m, f, now, cx, cy, cz, camRight, camUp);
             }
+            // 3) 강철 기사 전용 모션 무기 궤적 리본 (KN-1 돌진 · KN-2 도약 · KN-3 회전 2겹 · KN-4 횡베기 2장 — 바닥 장판 0 의 유일한 시각)
+            if (haveTrail) drawWroughtnautTrails(bs, m, cx, cy, cz, now);
         } finally {
             pose.popPose();
         }
@@ -1990,7 +1993,9 @@ public final class RaksFxRenderer {
         float p = clamp01((float) f.aux);
         int v = f.kind;
         int fillCol, fillA, edgeCol, edgeA, gridCol, gridA;
-        if (v == WroughtnautPatterns.V_SLAM_TELE || v == WroughtnautPatterns.V_SPIN_TELE) {
+        if (v == WroughtnautPatterns.V_SLAM_TELE || v == WroughtnautPatterns.V_SPIN_TELE
+                || v == WroughtnautPatterns.V_RUSH_TELE || v == WroughtnautPatterns.V_LEAP_TELE
+                || v == WroughtnautPatterns.V_CYCLONE_TELE) {
             float pulse = (p > 0.80F) ? (0.80F + 0.20F * (float) Math.sin(p * 40F)) : 1F;
             fillCol = knightChargeRamp(p);
             fillA = (int) ((0.24F + 0.36F * p) * 255F * pulse * keep);
@@ -1998,7 +2003,9 @@ public final class RaksFxRenderer {
             edgeA = (int) ((0.78F + 0.22F * p) * 255F * pulse * keep);
             gridCol = mixCol(KC_PLATINUM, KC_GOLD, 0.35F);
             gridA = (int) (64F * (0.60F + 0.40F * p) * pulse * keep);
-        } else if (v == WroughtnautPatterns.V_SLAM_IMPACT || v == WroughtnautPatterns.V_SPIN_IMPACT) {
+        } else if (v == WroughtnautPatterns.V_SLAM_IMPACT || v == WroughtnautPatterns.V_SPIN_IMPACT
+                || v == WroughtnautPatterns.V_RUSH_IMPACT || v == WroughtnautPatterns.V_LEAP_IMPACT
+                || v == WroughtnautPatterns.V_CYCLONE_IMPACT) {
             float fade = (float) Math.pow(1F - p, 1.4F) * keep;
             fillCol = mixCol(KC_GOLD_HI, 0xFFFFFF, 0.65F * (1F - p));
             fillA = (int) (0.86F * 255F * fade);
@@ -2037,6 +2044,85 @@ public final class RaksFxRenderer {
             return;
         }
         drawExactCells(bs, m, x, y, z, (float) f.x, (float) f.z, cells, fillCol, fillA, edgeCol, edgeA, gridCol, gridA);
+    }
+
+    // ════════════════════════════════════════════════════════════════
+    //  2026-12-31 강철 기사 전용 모션 — 무기 궤적 리본 (WroughtnautTrail 표본 → 카메라 정면 빌보드 리본)
+    //    · KN-1 돌진 베기 · KN-2 도약/수직 낙하 · KN-3 회전 2겹(백금→금 / 금→앰버) · KN-4 횡베기 2장.
+    //    · 바닥 장판 0 인 횡베기(KN-4)의 유일한 시각 표현 — 판정은 서버 부채꼴 계산.
+    // ════════════════════════════════════════════════════════════════
+    private static final int KN_TRAIL_PT = 0xFFF3D0;
+    private static final int KN_TRAIL_GOLD = 0xFFE07A;
+    private static final int KN_TRAIL_AMBER = 0xFFB14A;
+
+    private static int trailColor(int styleBit, float age) {
+        float u = clamp01(age);
+        if (styleBit == 1) return mixCol(KN_TRAIL_GOLD, KN_TRAIL_AMBER, u);
+        return mixCol(KN_TRAIL_PT, KN_TRAIL_GOLD, u);
+    }
+
+    private static void trailQuad(VertexConsumer vc, Matrix4f m,
+                                  float ax, float ay, float az, float bx, float by, float bz,
+                                  float sx, float sy, float sz, float wa, float wb,
+                                  int ca, int aa, int cb, int ab) {
+        // a 끝 +s, a 끝 −s, b 끝 −s, b 끝 +s (양면 — 컬링 무관하게 보이도록 역순도 그린다)
+        float p1x = ax + sx * wa, p1y = ay + sy * wa, p1z = az + sz * wa;
+        float p2x = ax - sx * wa, p2y = ay - sy * wa, p2z = az - sz * wa;
+        float p3x = bx - sx * wb, p3y = by - sy * wb, p3z = bz - sz * wb;
+        float p4x = bx + sx * wb, p4y = by + sy * wb, p4z = bz + sz * wb;
+        v(vc, m, p1x, p1y, p1z, 0F, 0F, ca, aa);
+        v(vc, m, p2x, p2y, p2z, 1F, 0F, ca, aa);
+        v(vc, m, p3x, p3y, p3z, 1F, 1F, cb, ab);
+        v(vc, m, p1x, p1y, p1z, 0F, 0F, ca, aa);
+        v(vc, m, p3x, p3y, p3z, 1F, 1F, cb, ab);
+        v(vc, m, p4x, p4y, p4z, 0F, 1F, cb, ab);
+        v(vc, m, p1x, p1y, p1z, 0F, 0F, ca, aa);
+        v(vc, m, p3x, p3y, p3z, 1F, 1F, cb, ab);
+        v(vc, m, p2x, p2y, p2z, 1F, 0F, ca, aa);
+        v(vc, m, p1x, p1y, p1z, 0F, 0F, ca, aa);
+        v(vc, m, p4x, p4y, p4z, 0F, 1F, cb, ab);
+        v(vc, m, p3x, p3y, p3z, 1F, 1F, cb, ab);
+    }
+
+    private static void drawWroughtnautTrails(MultiBufferSource.BufferSource bs, Matrix4f m,
+                                              float camX, float camY, float camZ, long now) {
+        try {
+            List<WroughtnautTrail.Trail> trails = WroughtnautTrail.snapshot(now);
+            if (trails.isEmpty()) return;
+            VertexConsumer vc = bs.getBuffer(type(TEX_VB_SOLID));
+            for (int ti = 0; ti < trails.size(); ti++) {
+                WroughtnautTrail.Trail tr = trails.get(ti);
+                List<WroughtnautTrail.Sample> s = tr.samples;
+                int n = s.size();
+                for (int i = 0; i < n - 1; i++) {
+                    WroughtnautTrail.Sample a = s.get(i), b = s.get(i + 1);
+                    float ageA = (now - a.tNs) / (float) WroughtnautTrail.TTL_NS;
+                    float ageB = (now - b.tNs) / (float) WroughtnautTrail.TTL_NS;
+                    if (ageA >= 1F || ageB >= 1F) continue;
+                    float ax = (float) (a.x - camX), ay = (float) (a.y - camY), az = (float) (a.z - camZ);
+                    float bx = (float) (b.x - camX), by = (float) (b.y - camY), bz = (float) (b.z - camZ);
+                    float dx = bx - ax, dy = by - ay, dz = bz - az;
+                    float len = (float) Math.sqrt(dx * dx + dy * dy + dz * dz);
+                    if (len < 1e-4F) continue;
+                    float mx = (ax + bx) * 0.5F, my = (ay + by) * 0.5F, mz = (az + bz) * 0.5F;
+                    float vl = (float) Math.sqrt(mx * mx + my * my + mz * mz);
+                    if (vl < 1e-3F) continue;
+                    float vx = -mx / vl, vy = -my / vl, vz = -mz / vl;
+                    float sx = (dy * vz - dz * vy) / len, sy = (dz * vx - dx * vz) / len, sz = (dx * vy - dy * vx) / len;
+                    float sl = (float) Math.sqrt(sx * sx + sy * sy + sz * sz);
+                    if (sl < 1e-4F) continue;
+                    sx /= sl; sy /= sl; sz /= sl;
+                    float wa = 0.17F * (1.25F - 0.65F * ageA), wb = 0.17F * (1.25F - 0.65F * ageB);
+                    int ca = trailColor(tr.styleBit, ageA), cb = trailColor(tr.styleBit, ageB);
+                    int aa = (int) (255F * Math.pow(1F - ageA, 0.8F) * 0.86F);
+                    int ab = (int) (255F * Math.pow(1F - ageB, 0.8F) * 0.86F);
+                    trailQuad(vc, m, ax, ay, az, bx, by, bz, sx, sy, sz, wa, wb, ca, aa, cb, ab);
+                    // 백열 코어 (반폭 0.35배 · 흰색)
+                    int ca2 = mixCol(ca, 0xFFFFFF, 0.55F), cb2 = mixCol(cb, 0xFFFFFF, 0.55F);
+                    trailQuad(vc, m, ax, ay, az, bx, by, bz, sx, sy, sz, wa * 0.36F, wb * 0.36F, ca2, aa, cb2, ab);
+                }
+            }
+        } catch (Throwable ignored) {}
     }
 
     /**

@@ -155,6 +155,13 @@ public class RaksMobs {
                                 payload.halfW(), payload.halfLen(), payload.dirRad(), payload.durMs(), payload.trailMs());
                     } catch (Throwable ignored) {}
                 }));
+        // 🌸 공허의 꽃 VB-3 포자 난사 반동 — 발사 방향 S2C (raks_mobs:void_blossom_motion · 2026-12-31)
+        registrar.playToClient(com.raks.mobs.network.VoidBlossomMotionPayload.TYPE, com.raks.mobs.network.VoidBlossomMotionPayload.STREAM_CODEC, (payload, ctx) ->
+                ctx.enqueueWork(() -> {
+                    try {
+                        com.raks.mobs.client.fx.VoidBlossomMotionClient.onAim(payload);
+                    } catch (Throwable ignored) {}
+                }));
     }
 
     /**

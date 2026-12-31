@@ -1802,7 +1802,11 @@
       ms50: false,
       origSeq: 0,
       marks: [],
-      wipe: null
+      wipe: null,
+      motion: null,
+      motionCooldowns: { petal: 0, spore: 0 },
+      motionCounts: { petal: 0, spore: 0, bloom: 0 },
+      bloomMotion: null
     }
     applyBossData(boss, hpMax, atk)
     syncExitPortalVisual(server, true)
@@ -2017,6 +2021,11 @@
     FIGHT.wipe = w
     VB_WIPE_STAT.casts++
     VB_WIPE_STAT.lastSafe = { dx: spot.dx, dz: spot.dz }
+    // 전용 모션 VB-1 「공허의 개화 충전」 — 보통·어려움만 이벤트 90(raks_bloom_coil 180틱) · 쉬움은 현행 그대로
+    try {
+      if (FIGHT.motion) { vbMotionStop(FIGHT.boss); FIGHT.motion = null }
+      startBloomCoilMotion(server)
+    } catch (eBc) { warnOnce('vb_bloom_coil', eBc) }
     var sx = AX + w.dx, sz = AZ + w.dz
     fxArena(server, {
       act: 'wipe_start', x: AX, y: FX_FLOOR_Y, z: AZ, half: VB_WIPE_HALF,
@@ -2489,6 +2498,7 @@
   function finishVictory(server) {
     if (!FIGHT) return
     var f = FIGHT
+    cleanupVoidMotion(f)
     var boss = f.boss
     var level = server ? server.getLevel(DIM) : null
     var bx = AX, by = AY + 1, bz = AZ
@@ -2546,6 +2556,7 @@
   function endFight(server, reason) {
     var f = FIGHT
     if (!f) return
+    cleanupVoidMotion(f)
     clearVoidBloom(server, reason)
     FIGHT = null
     var level = server ? server.getLevel(DIM) : null
@@ -2594,6 +2605,298 @@
   }
 
   // ══════════════════════════════════════════════════════════════
+  //  전용 모션 3종 (2026-12-31) — 보통·어려움 전용 · 쉬움(easy)은 0% 발동(현행 보존)
+  //   VB-1 공허의 개화 충전(raks_bloom_coil 180틱) — 2페 전멸기(WP-A) 연출만 교체 · 판정 120틱·무적·성소 36칸 그대로
+  //   VB-2 꽃잎 앞강타(raks_petal_slam 64틱)  — 3×5 = 15칸 · 판정 29틱 · ATK ×1.0 + 넉백
+  //   VB-3 포자 난사 반동(raks_spore_recoil 80틱) — 4곳 × 3×3 = 36칸 · 발사 20/32/44/56 · 착탄 40/52/64/76 · ATK ×0.9
+  //   · 모션 재생 = VoidBlossomMotionBridge.play(boss, 90/91/92) → Level.broadcastEntityEvent → 클라 GeckoLib 새 클립.
+  //   · 원작 BOMD 공격(hitbox 1..6)과 겹치지 않게 hitbox 0(유휴)일 때만 시작. 판정 셀은 서버가 직접 계산(floor(x),floor(z)).
+  //   · 예고·착탄 타일 = 기존 S2-C 1×1 vb_circle / vb_impact 를 칸 중심마다 1장씩(신규 렌더러 0 · 1블록=1셀).
+  //   · 사운드 = bosses_of_mass_destruction:* 원본 사운드 이벤트만(합성음 0).
+  //   · 종료 틱에 반드시 원작 stopAttackByte(6) 를 브로드캐스트해 idle 로 복귀시킨다.
+  // ══════════════════════════════════════════════════════════════
+  var VM = S.MOTION
+  var VB_MOTION_KEYS = ['petal', 'spore']
+  var VB_MOTION_CHANCE = 0.20
+  var VB_MOTION_GRACE = 100
+  var VB_BRIDGE_TRIED = false
+  var VB_BRIDGE = null
+  function voidMotionBridge() {
+    if (VB_BRIDGE_TRIED) return VB_BRIDGE
+    VB_BRIDGE_TRIED = true
+    try { VB_BRIDGE = Java.loadClass('com.raks.mobs.compat.VoidBlossomMotionBridge') } catch (e0) { VB_BRIDGE = null }
+    return VB_BRIDGE
+  }
+  function vbMotionPlay(boss, eventId) {
+    var bk = voidMotionBridge()
+    if (!bk || !boss) return false
+    try { return !!bk.play(boss, eventId) } catch (e) { warnOnce('vb_motion_play', e); return false }
+  }
+  function vbMotionStop(boss) {
+    var bk = voidMotionBridge()
+    if (!bk || !boss) return false
+    try { return !!bk.stop(boss) } catch (e) { warnOnce('vb_motion_stop', e); return false }
+  }
+  function vbMotionAim(boss, motionId, fireTick, yawDeg, pitchDeg) {
+    var bk = voidMotionBridge()
+    if (!bk || !boss) return false
+    try { return !!bk.aim(boss, motionId, fireTick, yawDeg, pitchDeg) } catch (e) { warnOnce('vb_motion_aim', e); return false }
+  }
+  function vbMotionCfg(f) {
+    if (!f) return null
+    var def = S.diffOf(f.diff)
+    return def ? def.motions : null
+  }
+  function vbMotionCooldownOf(f, key) {
+    var cfg = vbMotionCfg(f)
+    if (!cfg || !cfg[key]) return 0
+    var ratio = 1
+    try { ratio = Number(f.boss.getHealth()) / Number(f.hpMax) } catch (e) { ratio = 1 }
+    if (!isFinite(ratio)) ratio = 1
+    var v = Number((ratio <= 0.5) ? cfg[key].rageCooldownTicks : cfg[key].cooldownTicks)
+    return v > 0 ? v : 0
+  }
+  function vbMotionHit(server, f, p, mult, kbx, kbz, kbStr) {
+    if (!p || !alive(p) || isCreative(p)) return false
+    var def = f ? S.diffOf(f.diff) : null
+    var dm = def ? Number(def.dmgMult) : 1
+    if (!(dm > 0)) dm = 1
+    var amt = Number(f.atk) * dm * Number(mult || 1)
+    var hit = damagePlayer(p, amt, f ? f.boss : null)
+    if (hit && kbStr > 0) { try { p.push(kbx * kbStr, 0.35, kbz * kbStr) } catch (e) {} }
+    return hit
+  }
+  function vbSound(server, id, vol, pitch, x, y, z) {
+    playSoundAt(server, 'bosses_of_mass_destruction:' + id, vol, pitch, x, y, z)
+  }
+  function vbCellKey(ix, iz) { return ix + ',' + iz }
+  function vbSquareCells(ix, iz) {
+    var out = []
+    var dx, dz
+    for (dx = -1; dx <= 1; dx++) {
+      for (dz = -1; dz <= 1; dz++) out.push({ ix: ix + dx, iz: iz + dz })
+    }
+    return out
+  }
+  function vbPetalCells(ix, iz, ax, az) {
+    var out = []
+    var px = -az, pz = ax
+    var k, l
+    for (k = 1; k <= VM.petalDepth; k++) {
+      for (l = -1; l <= 1; l++) out.push({ ix: ix + ax * k + px * l, iz: iz + az * k + pz * l })
+    }
+    return out
+  }
+  function vbPlayersInCells(server, cells) {
+    var out = []
+    var map = {}
+    var i
+    for (i = 0; i < cells.length; i++) map[vbCellKey(cells[i].ix, cells[i].iz)] = true
+    var list = arenaPlayers(server, 2)
+    for (i = 0; i < list.length; i++) {
+      var p = list[i]
+      if (!p || !alive(p) || isCreative(p)) continue
+      if (map[vbCellKey(Math.floor(Number(p.x)), Math.floor(Number(p.z)))]) out.push(p)
+    }
+    return out
+  }
+  // ── VB-1 공허의 개화 충전 — 2페 WP-A 시전 시작 때 원작 blossom(9) 대신 이벤트 90 을 보낸다(보통·어려움만) ──
+  function startBloomCoilMotion(server) {
+    if (!server || !FIGHT) return false
+    var cfg = vbMotionCfg(FIGHT)
+    if (!cfg || !cfg.bloomCoil) return false
+    var boss = FIGHT.boss
+    if (!vbMotionPlay(boss, 90)) return false
+    FIGHT.bloomMotion = { startTick: TICK, until: TICK + VM.bloomCoilDuration }
+    if (!FIGHT.motionCounts) FIGHT.motionCounts = { petal: 0, spore: 0, bloom: 0 }
+    FIGHT.motionCounts.bloom = Number(FIGHT.motionCounts.bloom || 0) + 1
+    return true
+  }
+  function tickBloomCoilMotion(server, f) {
+    if (!f || !f.bloomMotion) return
+    if (TICK - f.bloomMotion.startTick >= VM.bloomCoilDuration) {
+      vbMotionStop(f.boss)
+      f.bloomMotion = null
+    }
+  }
+  function cleanupVoidMotion(f) {
+    if (!f) return
+    try {
+      if (f.motion) vbMotionStop(f.boss)
+      if (f.bloomMotion) vbMotionStop(f.boss)
+    } catch (e) {}
+    f.motion = null
+    f.bloomMotion = null
+  }
+  // ── VB-2 · VB-3 발동 판정 ──
+  function tryStartVoidMotion(server, f) {
+    if (!f || f.motion) return false
+    var cfg = vbMotionCfg(f)
+    if (!cfg || !cfg.petal || !cfg.spore) return false
+    if (!cfg.petal.enabled && !cfg.spore.enabled) return false
+    if (f.wipe && !f.wipe.hit) return false
+    if (TICK - f.startTick < VB_MOTION_GRACE) return false
+    var boss = f.boss
+    if (!boss) return false
+    if (readHitbox(boss) !== 0) return false
+    var tgt = null
+    try { tgt = boss.getTarget() } catch (e0) { tgt = null }
+    if (!tgt || !alive(tgt) || entityDimId(tgt) !== DIM) return false
+    var d = Math.sqrt(dist2(boss.x, boss.z, tgt.x, tgt.z))
+    var cds = f.motionCooldowns
+    if (!cds) { cds = { petal: 0, spore: 0 }; f.motionCooldowns = cds }
+    var cand = []
+    if (cfg.petal.enabled && TICK >= Number(cds.petal || 0) && d <= VM.petalRange) cand.push('petal')
+    if (cfg.spore.enabled && TICK >= Number(cds.spore || 0)) cand.push('spore')
+    if (cand.length === 0) return false
+    if (Math.random() > VB_MOTION_CHANCE) return false
+    var pick = cand[Math.floor(Math.random() * cand.length)]
+    return startVoidMotion(server, f, pick, tgt)
+  }
+  function startVoidMotion(server, f, key, tgt) {
+    if (!server || !f || !f.boss) return false
+    var boss = f.boss
+    var m = { key: key, startTick: TICK, hitSet: {}, data: {} }
+    var data = m.data
+    var i, cells, c, list
+    if (key === 'petal') {
+      var bx = Number(boss.x), bz = Number(boss.z)
+      var dx = Number(tgt.x) - bx, dz = Number(tgt.z) - bz
+      var ax, az
+      if (Math.abs(dx) >= Math.abs(dz)) { ax = dx >= 0 ? 1 : -1; az = 0 } else { ax = 0; az = dz >= 0 ? 1 : -1 }
+      var ix = Math.floor(bx), iz = Math.floor(bz)
+      cells = vbPetalCells(ix, iz, ax, az)
+      data.ax = ax
+      data.az = az
+      data.cells = cells
+      data.cx = bx
+      data.cz = bz
+      if (!vbMotionPlay(boss, 91)) return false
+    } else if (key === 'spore') {
+      var pls = arenaPlayers(server, 2)
+      var used = {}
+      var squares = []
+      var noise = [0, 5, -5, 3]
+      for (i = 0; i < VM.sporeSquares; i++) {
+        var tx, tz
+        if (i < pls.length && pls[i] && alive(pls[i])) {
+          var v = velOf(pls[i])
+          tx = Number(pls[i].x) + v.x * 8
+          tz = Number(pls[i].z) + v.z * 8
+        } else if (pls.length > 0 && pls[0]) {
+          var ang = (i * 1.9 + noise[i] * 0.11) + Math.random() * 0.8
+          var rr = 8 + (i * 5 + noise[i]) % 12
+          tx = Number(pls[0].x) + Math.cos(ang) * rr
+          tz = Number(pls[0].z) + Math.sin(ang) * rr
+        } else {
+          tx = AX; tz = AZ
+        }
+        var cix = Math.floor(tx), ciz = Math.floor(tz)
+        var key2 = vbCellKey(cix, ciz)
+        if (used[key2]) { cix += 3; key2 = vbCellKey(cix, ciz) }
+        used[key2] = true
+        squares.push({ ix: cix, iz: ciz, cells: vbSquareCells(cix, ciz) })
+      }
+      data.squares = squares
+      if (!vbMotionPlay(boss, 92)) return false
+    } else {
+      return false
+    }
+    f.motion = m
+    var cd = vbMotionCooldownOf(f, key)
+    f.motionCooldowns[key] = TICK + cd
+    if (!f.motionCounts) f.motionCounts = { petal: 0, spore: 0, bloom: 0 }
+    f.motionCounts[key] = Number(f.motionCounts[key] || 0) + 1
+    // 0틱 예고 타일 — 1블록=1셀 vb_circle(반폭 0.5) 1장씩
+    if (key === 'petal') {
+      cells = data.cells
+      for (i = 0; i < cells.length; i++) {
+        c = cells[i]
+        fxVbCircle(server, c.ix + 0.5, c.iz + 0.5, 0.5, VM.petalHitTick * 50, 0)
+      }
+    } else {
+      var sq = data.squares
+      for (i = 0; i < sq.length; i++) {
+        var sc = sq[i].cells
+        for (var j = 0; j < sc.length; j++) {
+          c = sc[j]
+          fxVbCircle(server, c.ix + 0.5, c.iz + 0.5, 0.5, VM.sporeImpactTicks[i] * 50, 0)
+        }
+      }
+    }
+    tickVoidMotion(server, f)
+    return true
+  }
+  function tickVoidMotion(server, f) {
+    if (!f || !f.motion) return
+    var boss = f.boss
+    if (!boss) { f.motion = null; return }
+    var m = f.motion
+    var t = TICK - m.startTick
+    var data = m.data
+    var i, p, list, cells, c, sq
+    if (m.key === 'petal') {
+      if (t === 0) vbSound(server, 'void_blossom_burrow', 1.0, 1.0, data.cx, AY + 4, data.cz)
+      if (t === 18) vbSound(server, 'spike_wave_indicator', 0.7, 1.0, data.cx, AY + 4, data.cz)
+      if (t === 24) vbSound(server, 'void_blossom_fall', 1.0, 1.0, data.cx, AY + 4, data.cz)
+      if (t === 29) {
+        vbSound(server, 'void_blossom_spike', 1.0, 1.0, data.cx, AY + 4, data.cz)
+        vbSound(server, 'spike', 0.9, 1.0, data.cx, AY + 2, data.cz)
+        cells = data.cells
+        for (i = 0; i < cells.length; i++) { c = cells[i]; fxVbImpact(server, c.ix + 0.5, c.iz + 0.5, 0.5, 0, 520) }
+        list = vbPlayersInCells(server, cells)
+        for (i = 0; i < list.length; i++) {
+          p = list[i]
+          var kx = Number(p.x) - data.cx, kz = Number(p.z) - data.cz
+          var kl = Math.sqrt(kx * kx + kz * kz)
+          if (kl < 0.05) { kx = data.ax; kz = data.az } else { kx /= kl; kz /= kl }
+          vbMotionHit(server, f, p, 1.0, kx, kz, 0.9)
+        }
+        sendShake(server, 0.5, 260)
+      }
+      if (t === 30) vbSound(server, 'spike', 0.7, 1.1, data.cx, AY + 2, data.cz)
+      if (t === 44) vbSound(server, 'void_blossom_burrow', 0.8, 1.0, data.cx, AY + 4, data.cz)
+      if (t >= VM.petalDuration - 1) { vbMotionStop(boss); f.motion = null }
+      return
+    }
+    if (m.key === 'spore') {
+      sq = data.squares
+      for (i = 0; i < sq.length; i++) {
+        var fireT = VM.sporeFireTicks[i], hitT = VM.sporeImpactTicks[i]
+        var sx = sq[i].ix + 0.5, sz = sq[i].iz + 0.5
+        if (t === fireT) {
+          vbSound(server, 'comet_shoot', 0.9, 1.0, AX, AY + 8, AZ)
+          var fdx = sx - Number(boss.x), fdz = sz - Number(boss.z)
+          var horiz = Math.sqrt(fdx * fdx + fdz * fdz)
+          var eyeY = Number(boss.y) + 8.8
+          var yawDeg = Math.atan2(-fdx, fdz) * 180.0 / Math.PI
+          var pitchDeg = Math.atan2(eyeY - (AY + 1), Math.max(0.01, horiz)) * 180.0 / Math.PI
+          vbMotionAim(boss, 2, fireT, yawDeg, pitchDeg)
+        }
+        if (t === hitT) {
+          vbSound(server, 'spore_impact', 0.9, 1.0, sx, AY + 2, sz)
+          cells = sq[i].cells
+          for (var j = 0; j < cells.length; j++) { c = cells[j]; fxVbImpact(server, c.ix + 0.5, c.iz + 0.5, 0.5, 0, 480) }
+          list = vbPlayersInCells(server, cells)
+          for (var k = 0; k < list.length; k++) {
+            p = list[k]
+            var kx2 = Number(p.x) - sx, kz2 = Number(p.z) - sz
+            var kl2 = Math.sqrt(kx2 * kx2 + kz2 * kz2)
+            if (kl2 < 0.05) { kx2 = 0; kz2 = 1 } else { kx2 /= kl2; kz2 /= kl2 }
+            vbMotionHit(server, f, p, 0.9, kx2, kz2, 0.8)
+          }
+        }
+      }
+      if (t === 0) vbSound(server, 'spore_prepare', 1.0, 1.0, AX, AY + 8, AZ)
+      if (t === 60) vbSound(server, 'void_blossom_burrow', 0.8, 1.0, AX, AY + 4, AZ)
+      if (t >= VM.sporeDuration - 1) { vbMotionStop(boss); f.motion = null }
+      return
+    }
+    vbMotionStop(boss)
+    f.motion = null
+  }
+
+  // ══════════════════════════════════════════════════════════════
   //  전투 틱
   // ══════════════════════════════════════════════════════════════
   function tickFight(server) {
@@ -2626,6 +2929,12 @@
     }
     if (TICK % 2 === 0) scanHealBlocks(server, boss)
     syncOriginalAttack(server, boss)
+    // 전용 모션 3종 (보통·어려움 전용 · 쉬움은 발동 0)
+    try { tickBloomCoilMotion(server, FIGHT) } catch (eBm) { warnOnce('vb_bloom_motion', eBm) }
+    if (!FIGHT) return
+    try { tickVoidMotion(server, FIGHT) } catch (eVm) { warnOnce('vb_motion_tick', eVm) }
+    if (!FIGHT) return
+    try { tryStartVoidMotion(server, FIGHT) } catch (eVm2) { warnOnce('vb_motion_start', eVm2) }
   }
   function tickPad(server) {
     if (!server) return
@@ -3061,7 +3370,16 @@
     startVoidBloom: startVoidBloom,
     resolveVoidBloom: resolveVoidBloom,
     clearVoidBloom: clearVoidBloom,
-    isBossInvincible: isBossInvincible
+    isBossInvincible: isBossInvincible,
+    // 전용 모션 3종 QA·상태 다리
+    tryStartVoidMotion: tryStartVoidMotion,
+    startVoidMotion: startVoidMotion,
+    tickVoidMotion: tickVoidMotion,
+    startBloomCoilMotion: startBloomCoilMotion,
+    cleanupVoidMotion: cleanupVoidMotion,
+    vbPetalCells: vbPetalCells,
+    vbSquareCells: vbSquareCells,
+    vbMotionCfg: vbMotionCfg
   }
   // P.padTicks 은 제거 — enterTicks 는 S.PAD.enterTicks 를 직접 읽는다.
   try { S.srv = API } catch (eApi) { warnOnce('api', eApi) }

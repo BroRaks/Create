@@ -133,6 +133,23 @@ global.RpgBossVoid = (function () {
     petalHalfWidth: 1.5, petalHalfLen: 8.0, petalDelays: [18, 42, 65], petalSpeed: 0.9
   }
 
+  // ── 전용 모션 3종 파라미터 (2026-12-31 · 보통·어려움 전용 · 쉬움 0%) ──────────────
+  //   VB-1 공허의 개화 충전(raks_bloom_coil 180틱) — 2페 전멸기 연출 (기존 WP-A 판정 120틱 유지 · 무적 규칙 유지)
+  //   VB-2 꽃잎 앞강타(raks_petal_slam 64틱) — 3×5 = 15칸 · 판정 29틱 · ATK ×1.0
+  //   VB-3 포자 난사 반동(raks_spore_recoil 80틱) — 4 × 3×3 = 36칸 · 발사 20/32/44/56 · 착탄 40/52/64/76 · ATK ×0.9
+  //   판정 칸은 전부 1블록=1셀(플레이어 floor(x),floor(z) 셀 멤버십) — 서버 스케줄러와 클라 타일 좌표가 같은 공식.
+  var MOTION = {
+    bloomCoilDuration: 180,        // 9.0s
+    bloomBlastTick: 120,           // 6.0s (기존 WP-A 폭발 틱과 동일)
+    petalDuration: 64, petalHitTick: 29, petalRange: 8.0,
+    petalCols: 3, petalDepth: 5, petalCells: 15,
+    sporeDuration: 80,
+    sporeFireTicks: [20, 32, 44, 56],
+    sporeImpactTicks: [40, 52, 64, 76],
+    sporeSquares: 4, sporeSquareHalf: 1, sporeCells: 36,
+    easyBlooms: false
+  }
+
   // ── 위험 색 ─────────────────────────────────────────────────────
   var COLORS = {
     gold: 0xFFE9A0,
@@ -152,6 +169,11 @@ global.RpgBossVoid = (function () {
     easy: {
       id: 'easy', name: '쉬움', en: 'Easy',
       levelReq: 15, hp: 5000, attack: 7.5, dmgMult: 0.60, gold: 7000,
+      motions: {
+        bloomCoil: false,
+        petal: { enabled: false, cooldownTicks: 0, rageCooldownTicks: 0 },
+        spore: { enabled: false, cooldownTicks: 0, rageCooldownTicks: 0 }
+      },
       rewards: [
         { id: 'kubejs:enhance_stone', name: '강화석', min: 4, max: 6, chance: 1.0 },
         { id: 'kubejs:magic_crystal', name: '마력 결정', min: 1, max: 1, chance: 0.30 },
@@ -161,6 +183,11 @@ global.RpgBossVoid = (function () {
     normal: {
       id: 'normal', name: '보통', en: 'Normal',
       levelReq: 20, hp: 9000, attack: 12, dmgMult: 1.00, gold: 12000,
+      motions: {
+        bloomCoil: true,
+        petal: { enabled: true, cooldownTicks: 240, rageCooldownTicks: 180 },
+        spore: { enabled: true, cooldownTicks: 280, rageCooldownTicks: 220 }
+      },
       rewards: [
         { id: 'kubejs:enhance_stone', name: '강화석', min: 8, max: 12, chance: 1.0 },
         { id: 'kubejs:magic_crystal', name: '마력 결정', min: 1, max: 2, chance: 0.45 },
@@ -171,6 +198,11 @@ global.RpgBossVoid = (function () {
     hard: {
       id: 'hard', name: '어려움', en: 'Hard',
       levelReq: 20, hp: 15000, attack: 16, dmgMult: 1.35, gold: 20000,
+      motions: {
+        bloomCoil: true,
+        petal: { enabled: true, cooldownTicks: 180, rageCooldownTicks: 140 },
+        spore: { enabled: true, cooldownTicks: 220, rageCooldownTicks: 180 }
+      },
       rewards: [
         { id: 'kubejs:enhance_stone', name: '강화석', min: 12, max: 16, chance: 1.0 },
         { id: 'kubejs:magic_crystal', name: '마력 결정', min: 2, max: 3, chance: 0.80 },
@@ -240,6 +272,7 @@ global.RpgBossVoid = (function () {
     PARTY_SCALE: PARTY_SCALE,
     ORIG: ORIG,
     COLORS: COLORS,
+    MOTION: MOTION,
     DIFFS: DIFFS,
     DIFF_ORDER: DIFF_ORDER,
     FIRST_KILL: FIRST_KILL,

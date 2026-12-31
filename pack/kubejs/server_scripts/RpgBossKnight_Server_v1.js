@@ -1166,6 +1166,433 @@
     f.spinCount = (f.spinCount || 0) + 1
     return true
   }
+  // ══════════════════════════════════════════════════════════════
+  //  전용 모션 4종 (2026-12-31) — 보통·어려움 전용 · 쉬움(easy)은 0% 발동(현행 보존)
+  //   KN-1 강철 돌진 베기(72틱 · 1×12 직선 12칸) · KN-2 도약 내려찍기(84틱 · 3×3 9칸)
+  //   KN-3 2연속 360° 회전 베기(96틱 · r5.2 원 89칸 ×2) · KN-4 전진 2연 횡베기(58틱 · 바닥 장판 0 · 서버 부채꼴 판정)
+  //   · 모션 = 원작 LLibrary Animation 을 확장(getAnimations() 에 4종 추가)해 서버가 AnimationHandler 로 직접 보낸다.
+  //     원작 AI Gol 은 자기 Animation 상수일 때만 canUse → 전용 모션 재생 중 원작 AI 는 자동 정지하고,
+  //     판정·이동·사운드·약점 창은 이 스케줄러가 소유한다. 반드시 종료 틱에 NO_ANIMATION(WroughtnautBridge.stop) 을 보낸다.
+  //   · 시각 1:1 피격 칸 장판은 클라 WroughtnautFxHook/WroughtnautPatterns 가 같은 duration·틱으로 자동 표시.
+  //   · 사운드 = Mowzie 원본 사운드 이벤트만(mowziesmobs:wroughtnaut.* · 합성음 0).
+  //   · 약점 창 = 원작 vulnerable 필드(WroughtnautBridge.setVulnerable) → 원작 hurt() 의 '정면 220° 무효 · 등 뒤 140° 피해' 재사용.
+  // ══════════════════════════════════════════════════════════════
+  var MOTIONS = {
+    rush: { id: 0, name: 'KN-1 강철 돌진', duration: 72, minRange: 6.0, maxRange: 14.0,
+      cooldownTicks: { easy: 0, normal: 200, hard: 160 }, rageCooldownTicks: { easy: 0, normal: 160, hard: 120 } },
+    leap: { id: 1, name: 'KN-2 도약 내려찍기', duration: 84, minRange: 6.0, maxRange: 16.0,
+      cooldownTicks: { easy: 0, normal: 0, hard: 280 }, rageCooldownTicks: { easy: 0, normal: 0, hard: 220 } },
+    cyclone: { id: 2, name: 'KN-3 2연속 회전', duration: 96, minRange: 0.0, maxRange: 6.0,
+      cooldownTicks: { easy: 0, normal: 0, hard: 320 }, rageCooldownTicks: { easy: 0, normal: 0, hard: 240 } },
+    twin: { id: 3, name: 'KN-4 2연 횡베기', duration: 58, minRange: 0.0, maxRange: 5.5,
+      cooldownTicks: { easy: 0, normal: 160, hard: 160 }, rageCooldownTicks: { easy: 0, normal: 160, hard: 160 } }
+  }
+  // 난이도별 허용 — 쉬움 = 전부 false(현행 원작 AI + 기존 4패턴만), 보통 = KN-1·KN-4, 어려움 = +KN-2·KN-3
+  var MOTION_DIFF = {
+    easy: { rush: false, leap: false, cyclone: false, twin: false },
+    normal: { rush: true, leap: false, cyclone: false, twin: true },
+    hard: { rush: true, leap: true, cyclone: true, twin: true }
+  }
+  var MOTION_KEYS = ['rush', 'leap', 'cyclone', 'twin']
+  var KN_GRACE_TICKS = 80           // 전투 시작 4초 유예
+  var KN_MOTION_CHANCE = 0.22       // 유휴 틱마다 전용 모션 시작 확률(원작 AI 패턴과 번갈아 나오게)
+  var KN_DASH_LEN = 12              // KN-1 돌진 칸 수
+  var KN_ARENA_EDGE = 2.0           // 아레나 성벽(r=52) 안쪽 여유
+  var KN_BRIDGE_TRIED = false
+  var KN_BRIDGE = null
+  function knightBridge() {
+    if (KN_BRIDGE_TRIED) return KN_BRIDGE
+    KN_BRIDGE_TRIED = true
+    try { KN_BRIDGE = Java.loadClass('com.raks.mobs.compat.WroughtnautBridge') } catch (e0) { KN_BRIDGE = null }
+    return KN_BRIDGE
+  }
+  function motionBridgePlay(boss, id) {
+    var bk = knightBridge()
+    if (!bk) return false
+    try { return !!bk.play(boss, id) } catch (e) { warnOnce('motion_play', e); return false }
+  }
+  function motionBridgeStop(boss) {
+    var bk = knightBridge()
+    if (!bk) return false
+    try { return !!bk.stop(boss) } catch (e) { warnOnce('motion_stop', e); return false }
+  }
+  function motionBridgeVuln(boss, v) {
+    var bk = knightBridge()
+    if (!bk) return false
+    try { return !!bk.setVulnerable(boss, !!v) } catch (e) { warnOnce('motion_vuln', e); return false }
+  }
+  function motionEnabled(diff, key) {
+    var t = MOTION_DIFF[diff]
+    return !!(t && t[key])
+  }
+  function motionCooldownOf(diff, boss, key) {
+    var def = MOTIONS[key]
+    if (!def) return 0
+    var ratio = 1
+    try { ratio = Number(boss.getHealth()) / Number(boss.getMaxHealth()) } catch (e) { ratio = 1 }
+    if (!isFinite(ratio)) ratio = 1
+    var tbl = (ratio <= 0.5) ? def.rageCooldownTicks : def.cooldownTicks
+    var v = Number(tbl[diff] || 0)
+    return v > 0 ? v : 0
+  }
+  // 강철 기사 원본 사운드 이벤트(합성음 0)
+  function knightSound(server, id, vol, pitch, x, y, z) {
+    if (!server) return
+    var px = Math.round(Number(x)), py = Math.round(Number(y)), pz = Math.round(Number(z))
+    if (!isFinite(px) || !isFinite(py) || !isFinite(pz)) { px = ARENA.x; py = ARENA.y + 1; pz = ARENA.z }
+    try {
+      cmd(server, 'execute in ' + DIM + ' run playsound mowziesmobs:wroughtnaut.' + id + ' master @a[x=' + px + ',y=' + py + ',z=' + pz + ',distance=64] ' + px + ' ' + py + ' ' + pz + ' ' + vol + ' ' + pitch)
+    } catch (e) {}
+  }
+  function knightAtk(boss) {
+    var v = attrValue(boss, 'ATTACK_DAMAGE')
+    if (!(v > 0)) v = 1
+    return v
+  }
+  function knightHit(server, boss, p, amount, kbx, kbz, kbStr) {
+    if (!p || !alive(p)) return false
+    try { if (typeof p.isCreative === 'function' && p.isCreative()) return false } catch (e0) {}
+    var amt = Number(amount)
+    if (!(amt > 0)) return false
+    var hit = false
+    try {
+      if (typeof p.hurt === 'function') {
+        var src = p.damageSources().mobAttack(boss)
+        hit = !!p.hurt(src, amt)
+      }
+    } catch (e1) { hit = false }
+    if (hit && kbStr > 0) {
+      try { p.push(kbx * kbStr, 0.35, kbz * kbStr) } catch (e2) {}
+    }
+    return hit
+  }
+  // 보스 위치 스냅(서버 전용 — 돌진·도약 이동). y 는 유지.
+  function knightSetPos(boss, x, y, z) {
+    try { boss.setPos(x, y, z); return true } catch (e0) {}
+    try { boss.moveTo(x, y, z, boss.getYRot(), boss.getXRot()); return true } catch (e1) {}
+    return false
+  }
+  function knightSetYaw(boss, yawDeg) {
+    try { boss.setYRot(yawDeg) } catch (e0) {}
+    try { boss.setYHeadRot(yawDeg) } catch (e1) {}
+    try { boss.yBodyRot = yawDeg } catch (e2) {}
+  }
+  // 점 (x,z) 기준으로 가장 가까운 4방향 격자 축(전·후·좌·우) — 1×N 직선이 정확히 블록 한 줄이 되게 스냅
+  function snapCardinal(dx, dz) {
+    if (Math.abs(dx) >= Math.abs(dz)) return { x: dx >= 0 ? 1 : -1, z: 0 }
+    return { x: 0, z: dz >= 0 ? 1 : -1 }
+  }
+  function yawOfDir(dx, dz) {
+    // MC yaw: 전방 = (-sin yaw, cos yaw)
+    return Math.atan2(-dx, dz) * 180.0 / Math.PI
+  }
+  // KN-1 돌진 12칸이 아레나 안(r-여유)에 전부 들어가는지 — 출발 칸 중심 기준
+  function rushSpaceOk(boss, tgt) {
+    var dx = Number(tgt.x) - Number(boss.x), dz = Number(tgt.z) - Number(boss.z)
+    var ax = snapCardinal(dx, dz)
+    var ix = Math.floor(Number(boss.x)), iz = Math.floor(Number(boss.z))
+    var lim = ARENA.r - KN_ARENA_EDGE
+    var lim2 = lim * lim
+    for (var k = 1; k <= KN_DASH_LEN; k++) {
+      var cx = ix + 0.5 + ax.x * k, cz = iz + 0.5 + ax.z * k
+      var ddx = cx - ARENA.x, ddz = cz - ARENA.z
+      if (ddx * ddx + ddz * ddz > lim2) return false
+    }
+    return true
+  }
+  function leapSpaceOk(boss, tgt) {
+    var ix = Math.floor(Number(tgt.x)), iz = Math.floor(Number(tgt.z))
+    var cx = ix + 0.5, cz = iz + 0.5
+    var lim = ARENA.r - 1.0
+    var dx = cx - ARENA.x, dz = cz - ARENA.z
+    return (dx * dx + dz * dz) <= lim * lim
+  }
+  // ── 발동 판정 — 유휴·거리·쿨·난이도 확인 후 후보 중 하나를 무작위로 시작 ──
+  function tryStartMotion(server, f) {
+    if (!f || f.motion) return false
+    if (!f.diff || f.diff === 'easy') return false
+    if (TICK - f.startTick < KN_GRACE_TICKS) return false
+    var boss = f.boss
+    if (!boss) return false
+    if (!isKnightIdle(boss)) return false
+    var tgt = null
+    try { tgt = boss.getTarget() } catch (e0) { tgt = null }
+    if (!tgt || !alive(tgt) || entityDimId(tgt) !== DIM) return false
+    var d = Math.sqrt(dist2(boss.x, boss.z, tgt.x, tgt.z))
+    var cds = f.motionCooldowns
+    if (!cds) { cds = { rush: 0, leap: 0, cyclone: 0, twin: 0 }; f.motionCooldowns = cds }
+    var cand = []
+    var i, k, def
+    for (i = 0; i < MOTION_KEYS.length; i++) {
+      k = MOTION_KEYS[i]
+      if (!motionEnabled(f.diff, k)) continue
+      if (TICK < Number(cds[k] || 0)) continue
+      def = MOTIONS[k]
+      if (d < def.minRange || d > def.maxRange) continue
+      if (k === 'rush' && !rushSpaceOk(boss, tgt)) continue
+      if (k === 'leap' && !leapSpaceOk(boss, tgt)) continue
+      cand.push(k)
+    }
+    if (cand.length === 0) return false
+    if (Math.random() > KN_MOTION_CHANCE) return false
+    var pick = cand[Math.floor(Math.random() * cand.length)]
+    return startKnightMotion(server, f, pick, tgt)
+  }
+  function startKnightMotion(server, f, key, tgt) {
+    var def = MOTIONS[key]
+    var boss = f.boss
+    if (!def || !boss) return false
+    var m = { key: key, id: def.id, startTick: TICK, duration: def.duration, hitSet: {}, data: {} }
+    var data = m.data
+    if (key === 'rush') {
+      var dx = Number(tgt.x) - Number(boss.x), dz = Number(tgt.z) - Number(boss.z)
+      var ax = snapCardinal(dx, dz)
+      data.ix = Math.floor(Number(boss.x))
+      data.iz = Math.floor(Number(boss.z))
+      data.ax = ax.x
+      data.az = ax.z
+      data.y = Number(boss.y)
+      data.cx = data.ix + 0.5
+      data.cz = data.iz + 0.5
+      knightSetPos(boss, data.cx, data.y, data.cz)
+      knightSetYaw(boss, yawOfDir(ax.x, ax.z))
+    } else if (key === 'leap') {
+      data.ix = Math.floor(Number(tgt.x))
+      data.iz = Math.floor(Number(tgt.z))
+      data.cx = data.ix + 0.5
+      data.cz = data.iz + 0.5
+      data.x0 = Number(boss.x)
+      data.y0 = Number(boss.y)
+      data.z0 = Number(boss.z)
+      knightSetYaw(boss, yawOfDir(data.cx - data.x0, data.cz - data.z0))
+    } else if (key === 'cyclone') {
+      data.cx = Number(boss.x)
+      data.cz = Number(boss.z)
+      knightSetYaw(boss, yawOfDir(Number(tgt.x) - Number(boss.x), Number(tgt.z) - Number(boss.z)))
+    } else if (key === 'twin') {
+      data.cx = Number(boss.x)
+      data.cz = Number(boss.z)
+      data.yaw = yawOfDir(Number(tgt.x) - Number(boss.x), Number(tgt.z) - Number(boss.z))
+      knightSetYaw(boss, data.yaw)
+    }
+    if (!motionBridgePlay(boss, def.id)) return false
+    f.motion = m
+    var cd = motionCooldownOf(f.diff, boss, key)
+    f.motionCooldowns[key] = TICK + cd
+    if (!f.motionCounts) f.motionCounts = { rush: 0, leap: 0, cyclone: 0, twin: 0 }
+    f.motionCounts[key] = Number(f.motionCounts[key] || 0) + 1
+    tickKnightMotion(server, f)
+    return true
+  }
+  // 부채꼴 판정 — 보스 yaw 전방 ±halfDeg · r 이내 (KN-4 횡베기 · 장판 없음)
+  function fanPlayers(server, boss, cx, cz, yawDeg, range, halfDeg) {
+    var out = []
+    var list = arenaPlayers(server, 2)
+    var rad = yawDeg * Math.PI / 180.0
+    var fx = -Math.sin(rad), fz = Math.cos(rad)
+    var half = halfDeg * Math.PI / 180.0
+    for (var i = 0; i < list.length; i++) {
+      var p = list[i]
+      if (!p || !alive(p)) continue
+      var dx = Number(p.x) - cx, dz = Number(p.z) - cz
+      var d2 = dx * dx + dz * dz
+      if (d2 > range * range + 1e-6) continue
+      if (d2 < 1e-6) { out.push(p); continue }
+      var d = Math.sqrt(d2)
+      var dot = (dx * fx + dz * fz) / d
+      var ang = Math.acos(Math.max(-1, Math.min(1, dot)))
+      if (ang <= half + 1e-6) out.push(p)
+    }
+    return out
+  }
+  // 정확히 그 블록 칸(ix, iz)에 서 있는 플레이어 — 1:1 칸 판정 (KN-1 돌진: 플레이어 위치의 floor 셀)
+  function cellPlayers(server, rx, rz) {
+    var out = []
+    var list = arenaPlayers(server, 2)
+    for (var i = 0; i < list.length; i++) {
+      var p = list[i]
+      if (!p || !alive(p)) continue
+      if (Math.floor(Number(p.x)) === rx && Math.floor(Number(p.z)) === rz) out.push(p)
+    }
+    return out
+  }
+  function circlePlayers(server, cx, cz, radius) {
+    var out = []
+    var list = arenaPlayers(server, 2)
+    var r2 = radius * radius + 1e-6
+    for (var i = 0; i < list.length; i++) {
+      var p = list[i]
+      if (!p || !alive(p)) continue
+      if (dist2(p.x, p.z, cx, cz) <= r2) out.push(p)
+    }
+    return out
+  }
+  // ── 전용 모션 틱 처리 — t = 현재 틱 − 시작 틱 (0부터 duration-1 까지) ──
+  function tickKnightMotion(server, f) {
+    if (!f || !f.motion) return
+    var boss = f.boss
+    if (!boss) { f.motion = null; return }
+    var m = f.motion
+    var t = TICK - m.startTick
+    var d = m.data
+    var atk, i, list, p, kbx, kbz
+    if (m.key === 'rush') {
+      atk = knightAtk(boss)
+      if (t === 0) { knightSetPos(boss, d.cx, d.y, d.cz); knightSound(server, 'pre_swing2', 1.0, 1.0, d.cx, d.y + 3, d.cz) }
+      if (t === 6) knightSound(server, 'creak', 0.9, 0.9, d.cx, d.y + 3, d.cz)
+      if (t === 17) knightSound(server, 'grunt2', 1.0, 1.0, d.cx, d.y + 3, d.cz)
+      if (t >= 20 && t <= 31) {
+        var step = t - 20 + 1
+        var nx = d.cx + d.ax * step, nz = d.cz + d.az * step
+        knightSetPos(boss, nx, d.y, nz)
+        if (t === 20) knightSound(server, 'whoosh', 1.0, 1.0, nx, d.y + 2, nz)
+        if (t === 26) knightSound(server, 'swing1', 1.0, 1.0, nx, d.y + 2, nz)
+        if (t === 31) knightSound(server, 'step', 0.9, 1.0, nx, d.y + 1, nz)
+        list = cellPlayers(server, Math.floor(nx), Math.floor(nz))
+        for (i = 0; i < list.length; i++) {
+          p = list[i]
+          if (m.hitSet[playerKey(p)]) continue
+          m.hitSet[playerKey(p)] = true
+          knightHit(server, boss, p, atk * 1.0, d.ax, d.az, 0.9)
+        }
+      }
+      if (t === 34) knightSound(server, 'step', 0.9, 1.05, boss.x, d.y + 1, boss.z)
+      if (t === 36) { motionBridgeVuln(boss, true); knightSound(server, 'axe_land', 0.9, 1.0, boss.x, d.y + 2, boss.z) }
+      if (t === 46) knightSound(server, 'pull1', 0.8, 1.0, boss.x, d.y + 3, boss.z)
+      if (t === 55) knightSound(server, 'release2', 0.8, 1.0, boss.x, d.y + 3, boss.z)
+      if (t === 60) motionBridgeVuln(boss, false)
+      if (t >= m.duration - 1) { motionBridgeVuln(boss, false); motionBridgeStop(boss); f.motion = null }
+      return
+    }
+    if (m.key === 'leap') {
+      atk = knightAtk(boss)
+      if (t === 0) knightSound(server, 'shout2', 1.0, 1.0, d.x0, d.y0 + 3, d.z0)
+      if (t === 8) knightSound(server, 'creak', 0.9, 0.9, d.x0, d.y0 + 3, d.z0)
+      if (t === 18) knightSound(server, 'grunt1', 1.0, 1.0, d.x0, d.y0 + 3, d.z0)
+      if (t === 22) knightSound(server, 'whoosh', 1.0, 0.9, d.x0, d.y0 + 3, d.z0)
+      if (t >= 22 && t <= 37) {
+        var u = (t - 22) / 15.0
+        var hx = d.x0 + (d.cx - d.x0) * u
+        var hz = d.z0 + (d.cz - d.z0) * u
+        var hy = d.y0 + 7.0 * Math.sin(Math.PI * u)
+        knightSetPos(boss, hx, hy, hz)
+      }
+      if (t >= 38 && t <= 41) {
+        var u2 = (t - 37) / 4.0
+        knightSetPos(boss, d.cx, d.y0 + 7.0 * (1.0 - u2) * 0.55, d.cz)
+      }
+      if (t === 40) knightSound(server, 'swing2', 1.0, 1.0, d.cx, d.y0 + 4, d.cz)
+      if (t === 42) {
+        knightSetPos(boss, d.cx, d.y0, d.cz)
+        knightSound(server, 'axe_land', 1.1, 0.95, d.cx, d.y0 + 1, d.cz)
+        knightSound(server, 'step', 1.0, 0.9, d.cx, d.y0 + 1, d.cz)
+        list = arenaPlayers(server, 2)
+        for (i = 0; i < list.length; i++) {
+          p = list[i]
+          if (!p || !alive(p)) continue
+          var pix = Math.floor(Number(p.x)), piz = Math.floor(Number(p.z))
+          if (pix < d.ix - 1 || pix > d.ix + 1 || piz < d.iz - 1 || piz > d.iz + 1) continue
+          kbx = Number(p.x) - d.cx; kbz = Number(p.z) - d.cz
+          var kl = Math.sqrt(kbx * kbx + kbz * kbz)
+          if (kl < 0.05) { kbx = 0; kbz = 1; kl = 1 } else { kbx /= kl; kbz /= kl }
+          if (knightHit(server, boss, p, atk * 1.5, kbx, kbz, 1.4)) m.hitSet[playerKey(p)] = true
+          else m.hitSet[playerKey(p)] = true
+        }
+      }
+      if (t === 45) motionBridgeVuln(boss, true)
+      if (t === 58) knightSound(server, 'pull1', 0.8, 1.0, d.cx, d.y0 + 3, d.cz)
+      if (t === 68) knightSound(server, 'release2', 0.8, 1.0, d.cx, d.y0 + 3, d.cz)
+      if (t >= m.duration - 1) { motionBridgeVuln(boss, false); motionBridgeStop(boss); f.motion = null }
+      return
+    }
+    if (m.key === 'cyclone') {
+      atk = knightAtk(boss)
+      if (t === 0) knightSound(server, 'pre_swing3', 1.0, 1.0, d.cx, (Number(boss.y) + 2.5), d.cz)
+      if (t === 16) knightSound(server, 'whoosh', 0.9, 0.95, d.cx, (Number(boss.y) + 2.5), d.cz)
+      if (t === 24) {
+        knightSound(server, 'grunt3', 1.0, 1.0, d.cx, (Number(boss.y) + 2.5), d.cz)
+        knightSound(server, 'swing1', 1.0, 1.0, d.cx, (Number(boss.y) + 2.5), d.cz)
+        list = circlePlayers(server, d.cx, d.cz, 5.2)
+        for (i = 0; i < list.length; i++) {
+          p = list[i]
+          kbx = Number(p.x) - d.cx; kbz = Number(p.z) - d.cz
+          var l1 = Math.sqrt(kbx * kbx + kbz * kbz)
+          if (l1 < 0.05) { kbx = 0; kbz = 1; l1 = 1 } else { kbx /= l1; kbz /= l1 }
+          knightHit(server, boss, p, atk * 1.0, kbx, kbz, 0.9)
+        }
+      }
+      if (t === 30) knightSound(server, 'creak', 0.9, 0.95, d.cx, (Number(boss.y) + 2.5), d.cz)
+      if (t === 46) knightSound(server, 'whoosh', 1.0, 0.9, d.cx, (Number(boss.y) + 2.5), d.cz)
+      if (t === 52) {
+        knightSound(server, 'grunt1', 1.0, 1.0, d.cx, (Number(boss.y) + 2.5), d.cz)
+        knightSound(server, 'swing3', 1.0, 1.0, d.cx, (Number(boss.y) + 2.5), d.cz)
+        list = circlePlayers(server, d.cx, d.cz, 5.2)
+        for (i = 0; i < list.length; i++) {
+          p = list[i]
+          kbx = Number(p.x) - d.cx; kbz = Number(p.z) - d.cz
+          var l2 = Math.sqrt(kbx * kbx + kbz * kbz)
+          if (l2 < 0.05) { kbx = 0; kbz = 1; l2 = 1 } else { kbx /= l2; kbz /= l2 }
+          knightHit(server, boss, p, atk * 1.15, kbx, kbz, 1.15)
+        }
+      }
+      if (t === 58) knightSound(server, 'step', 0.9, 1.0, d.cx, (Number(boss.y) + 2.5), d.cz)
+      if (t === 66) { motionBridgeVuln(boss, true); knightSound(server, 'pull2', 0.8, 1.0, d.cx, (Number(boss.y) + 2.5), d.cz) }
+      if (t === 80) knightSound(server, 'release2', 0.8, 1.0, d.cx, (Number(boss.y) + 2.5), d.cz)
+      if (t === 90) motionBridgeVuln(boss, false)
+      if (t >= m.duration - 1) { motionBridgeVuln(boss, false); motionBridgeStop(boss); f.motion = null }
+      return
+    }
+    if (m.key === 'twin') {
+      atk = knightAtk(boss)
+      if (t === 0) knightSound(server, 'pre_swing1', 1.0, 1.0, boss.x, (Number(boss.y) + 2.5), boss.z)
+      if (t === 10) knightSound(server, 'creak', 0.9, 1.0, boss.x, (Number(boss.y) + 2.5), boss.z)
+      if (t === 14) {
+        knightSound(server, 'whoosh', 0.9, 1.0, boss.x, (Number(boss.y) + 2.5), boss.z)
+        // 1블록 스텝 — 전방(보스 yaw)으로 1칸, 아레나 안(r-여유)일 때만
+        var sfx = -Math.sin(d.yaw * Math.PI / 180.0), sfz = Math.cos(d.yaw * Math.PI / 180.0)
+        var sx = Number(boss.x) + sfx, sz = Number(boss.z) + sfz
+        var sdx = sx - ARENA.x, sdz = sz - ARENA.z
+        var slim = ARENA.r - KN_ARENA_EDGE
+        if (sdx * sdx + sdz * sdz <= slim * slim) knightSetPos(boss, sx, Number(boss.y), sz)
+      }
+      if (t === 20) {
+        knightSound(server, 'swing1', 1.0, 1.0, boss.x, (Number(boss.y) + 2.5), boss.z)
+        list = fanPlayers(server, boss, Number(boss.x), Number(boss.z), d.yaw, 5.0, 70.0)
+        for (i = 0; i < list.length; i++) {
+          p = list[i]
+          var fx = -Math.sin(d.yaw * Math.PI / 180.0), fz = Math.cos(d.yaw * Math.PI / 180.0)
+          if (knightHit(server, boss, p, atk * 1.0, fx, fz, 0.6)) knightSound(server, 'axe_hit', 0.9, 1.0, boss.x, (Number(boss.y) + 2.5), boss.z)
+        }
+      }
+      if (t === 24) knightSound(server, 'grunt1', 1.0, 1.0, boss.x, (Number(boss.y) + 2.5), boss.z)
+      if (t === 28) knightSound(server, 'whoosh', 0.9, 1.05, boss.x, (Number(boss.y) + 2.5), boss.z)
+      if (t === 32) {
+        knightSound(server, 'swing3', 1.0, 1.0, boss.x, (Number(boss.y) + 2.5), boss.z)
+        list = fanPlayers(server, boss, Number(boss.x), Number(boss.z), d.yaw, 5.2, 70.0)
+        for (i = 0; i < list.length; i++) {
+          p = list[i]
+          var fx2 = -Math.sin(d.yaw * Math.PI / 180.0), fz2 = Math.cos(d.yaw * Math.PI / 180.0)
+          if (knightHit(server, boss, p, atk * 1.1, fx2, fz2, 1.1)) knightSound(server, 'axe_hit', 0.9, 1.05, boss.x, (Number(boss.y) + 2.5), boss.z)
+        }
+      }
+      if (t === 38) knightSound(server, 'step', 0.9, 1.0, boss.x, (Number(boss.y) + 2.5), boss.z)
+      if (t === 46) { motionBridgeVuln(boss, true); knightSound(server, 'pull1', 0.8, 1.0, boss.x, (Number(boss.y) + 2.5), boss.z) }
+      if (t >= m.duration - 1) { motionBridgeVuln(boss, false); motionBridgeStop(boss); f.motion = null }
+      return
+    }
+    // 알 수 없는 키 — 안전 종료
+    motionBridgeVuln(boss, false)
+    motionBridgeStop(boss)
+    f.motion = null
+  }
+  function cleanupKnightMotion(f) {
+    if (!f) return
+    try {
+      if (f.motion && f.boss) { motionBridgeVuln(f.boss, false); motionBridgeStop(f.boss) }
+    } catch (e) {}
+    f.motion = null
+  }
+
   function startFight(server, boss, diffId) {
     if (!server || !boss) return false
     var dk = normDiff(diffId || DEFAULT_DIFF)
@@ -1193,7 +1620,10 @@
       lastBarMax: 0,
       lastBarVal: -1,
       spinReady: TICK + 80,
-      spinCount: 0
+      spinCount: 0,
+      motion: null,
+      motionCooldowns: { rush: 0, leap: 0, cyclone: 0, twin: 0 },
+      motionCounts: { rush: 0, leap: 0, cyclone: 0, twin: 0 }
     }
     bossbarStart(server, mx)
     refreshParticipants(server)
@@ -1224,6 +1654,9 @@
     }
     // 커스텀 패턴 — 차징 후 360° 회전 베기 (재사용 원본 ATTACK_THRICE 모션 · 쿨/체력 구간 SPIN)
     try { fireChargedSpin(server) } catch (eSp) { warnOnce('spin', eSp) }
+    // 전용 모션 4종 (보통·어려움 전용 · 쉬움은 tryStartMotion 내부에서 즉시 false)
+    try { tickKnightMotion(server, f) } catch (eM) { warnOnce('motion_tick', eM) }
+    if (FIGHT === f) { try { tryStartMotion(server, f) } catch (eM2) { warnOnce('motion_start', eM2) } }
   }
   function randInt(min, max) {
     var lo = Math.floor(Number(min) || 0)
@@ -1303,6 +1736,7 @@
   function finishVictory(server) {
     if (!FIGHT) return
     var f = FIGHT
+    cleanupKnightMotion(f)
     var dd = diffOf(f.diff)
     var winners = arenaPlayers(server, 2)
     if (winners.length === 0) {
@@ -1347,6 +1781,7 @@
   function endFight(server, reason) {
     var f = FIGHT
     if (!f) return
+    cleanupKnightMotion(f)
     FIGHT = null
     var level = server ? server.getLevel(DIM) : null
     if (level) discardTaggedNear(level, BOSS_TAG, ARENA.x, ARENA.z, ARENA.r + 12)
@@ -1551,7 +1986,18 @@
     SPIN: SPIN,
     isKnightIdle: isKnightIdle,
     spinCooldownFor: spinCooldownFor,
-    fireChargedSpin: fireChargedSpin
+    fireChargedSpin: fireChargedSpin,
+    MOTIONS: MOTIONS,
+    MOTION_DIFF: MOTION_DIFF,
+    MOTION_KEYS: MOTION_KEYS,
+    motionEnabled: motionEnabled,
+    motionCooldownOf: motionCooldownOf,
+    tryStartMotion: tryStartMotion,
+    startKnightMotion: startKnightMotion,
+    tickKnightMotion: tickKnightMotion,
+    cleanupKnightMotion: cleanupKnightMotion,
+    rushSpaceOk: rushSpaceOk,
+    knightBridge: knightBridge
   }
   try {
     var bridge = (typeof global !== 'undefined' && global) ? global.RpgBossSpore : null

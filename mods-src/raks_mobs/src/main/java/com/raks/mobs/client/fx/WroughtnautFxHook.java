@@ -4,6 +4,7 @@ import com.ilexiconn.llibrary.server.animation.Animation;
 import com.ilexiconn.llibrary.server.animation.IAnimatedEntity;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
 
 import java.util.List;
 
@@ -42,13 +43,92 @@ public final class WroughtnautFxHook {
             if (self.isRemoved() || !self.isAlive()) return;
             if (!self.getTags().contains(BOSS_TAG)) return;
             Animation a = anim.getAnimation();
-            if (a == null || a == IAnimatedEntity.NO_ANIMATION) return;
+            if (a == null || a == IAnimatedEntity.NO_ANIMATION) { resetAnchor(); return; }
             double yaw = self.getYRot();
             try {
                 if (self instanceof LivingEntity) yaw = ((LivingEntity) self).yBodyRot;
             } catch (Throwable ignored) {}
-            emit(self.getX(), self.getY(), self.getZ(), yaw, a.getDuration(), anim.getAnimationTick());
+            int dur = a.getDuration();
+            int tk = anim.getAnimationTick();
+            if (WroughtnautPatterns.isMotionDuration(dur)) {
+                // 전용 모션(72/84/96/58) — 기준점 고정이 필요하다(권선 예고·3×3 대상 칸).
+                boolean fresh = (dur != lastDur) || (tk <= lastTick) || Double.isNaN(anchorX);
+                if (fresh) initAnchor(self, dur, yaw);
+                double ax = anchorX, az = anchorZ;
+                if (dur == WroughtnautPatterns.DUR_CYCLONE) { ax = self.getX(); az = self.getZ(); }
+                double cellX = Math.floor(self.getX()) + 0.5;
+                double cellZ = Math.floor(self.getZ()) + 0.5;
+                List<WroughtnautPatterns.Spec> specs = WroughtnautPatterns.evaluateMotion(dur, tk, ax, az, cellX, cellZ);
+                emitSpecs(specs, self.getX(), self.getY(), self.getZ(), yaw);
+                lastDur = dur;
+                lastTick = tk;
+                return;
+            }
+            resetAnchor();
+            emit(self.getX(), self.getY(), self.getZ(), yaw, dur, tk);
         } catch (Throwable ignored) {}
+    }
+
+    // ── 전용 모션 기준점(앙커) — 클라 전용 상태. 새 시전(틱 리셋·duration 변경)마다 다시 잡는다. ──
+    private static int lastDur = -1;
+    private static int lastTick = -1;
+    private static double anchorX = Double.NaN, anchorZ = Double.NaN;
+
+    private static void resetAnchor() {
+        lastDur = -1;
+        lastTick = -1;
+        anchorX = Double.NaN;
+        anchorZ = Double.NaN;
+    }
+
+    /** 새 전용 모션 시전의 기준점: KN-1 = 보스 출발 칸 중심 · KN-2 = 가장 가까운 플레이어 칸 중심 · KN-3 = 보스 위치. */
+    private static void initAnchor(Entity self, int dur, double yawDeg) {
+        if (dur == WroughtnautPatterns.DUR_LEAP) {
+            double[] cell = nearestPlayerCell(self);
+            anchorX = cell[0];
+            anchorZ = cell[1];
+        } else if (dur == WroughtnautPatterns.DUR_RUSH) {
+            anchorX = Math.floor(self.getX()) + 0.5;
+            anchorZ = Math.floor(self.getZ()) + 0.5;
+        } else {
+            anchorX = self.getX();
+            anchorZ = self.getZ();
+        }
+    }
+
+    /** KN-2 예고 3×3 중심 — 시전 순간 보스와 가장 가까운 플레이어(16블록 이내)의 블록 칸 중심. */
+    private static double[] nearestPlayerCell(Entity self) {
+        double bx = Math.floor(self.getX()) + 0.5, bz = Math.floor(self.getZ()) + 0.5;
+        try {
+            if (self.level() == null) return new double[] { bx, bz };
+            List<?> pls = self.level().players();
+            double best = 16.0 * 16.0;
+            boolean found = false;
+            for (int i = 0; i < pls.size(); i++) {
+                Object o = pls.get(i);
+                if (!(o instanceof Player)) continue;
+                Player p = (Player) o;
+                if (!p.isAlive()) continue;
+                double dx = p.getX() - self.getX(), dz = p.getZ() - self.getZ();
+                double d2 = dx * dx + dz * dz;
+                if (d2 < best) { best = d2; bx = Math.floor(p.getX()) + 0.5; bz = Math.floor(p.getZ()) + 0.5; found = true; }
+            }
+            if (!found) { bx = Math.floor(self.getX()) + 0.5; bz = Math.floor(self.getZ()) + 0.5; }
+        } catch (Throwable ignored) {}
+        return new double[] { bx, bz };
+    }
+
+    /** Spec 목록 → RaksFx.knightFx (절대 기준점 오버라이드 지원). */
+    private static void emitSpecs(List<WroughtnautPatterns.Spec> specs, double x, double y, double z, double yawDeg) {
+        if (specs == null || specs.isEmpty()) return;
+        double dirRad = facingRad(yawDeg);
+        double gy = Math.floor(y + 0.01);
+        for (int i = 0; i < specs.size(); i++) {
+            WroughtnautPatterns.Spec s = specs.get(i);
+            double px = s.hasAnchor() ? s.ox : x;
+            double pz = s.hasAnchor() ? s.oz : z;
+            RaksFx.knightFx(KEY_PREFIX + s.key, s.variant, px, gy, pz, dirRad, s.r, s.inner, s.w, s.aux, TTL_MS);
+        }
     }
 
     /**
@@ -64,5 +144,10 @@ public final class WroughtnautFxHook {
             WroughtnautPatterns.Spec s = specs.get(i);
             RaksFx.knightFx(KEY_PREFIX + s.key, s.variant, x, gy, z, dirRad, s.r, s.inner, s.w, s.aux, TTL_MS);
         }
+    }
+
+    /** 테스트·QA 용 — 전용 모션 한 틱의 Spec 목록을 그대로 얻는다. */
+    public static List<WroughtnautPatterns.Spec> specsForMotion(int dur, int tick, double ax, double az, double cx, double cz) {
+        return WroughtnautPatterns.evaluateMotion(dur, tick, ax, az, cx, cz);
     }
 }

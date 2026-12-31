@@ -27,7 +27,8 @@ public final class ExactTileGrid {
     public static final int REGION_REAR = 5;        // dist <= r && |angleDiff| >= halfRad  (등 뒤 약점 = 정면 halfRad 밖)
     public static final int REGION_STOMP_RING = 6;  // 원(반지름 inner)이 셀 ±w 상자와 교차 (발구르기 확산 고리)
     public static final int REGION_STOMP_BAND = 7;  // 발구르기 전체 위험대 — 고리 3,4,5,6 중 하나라도 교차
-    public static final int REGION_COUNT = 8;
+    public static final int REGION_CORRIDOR = 8;     // 직선 회랑(기점 칸 제외) — 1 <= proj <= r && |perp| <= w (KN-1 강철 돌진 1×12)
+    public static final int REGION_COUNT = 9;
 
     /** 발구르기 확산 거리 — 원작 AnimationFWNStompAttackAI: tick 10/12/14/16 → tick/2 − 2 = 3,4,5,6. */
     public static final double[] STOMP_DISTANCES = { 3.0, 4.0, 5.0, 6.0 };
@@ -112,6 +113,12 @@ public final class ExactTileGrid {
                 }
                 return false;
             }
+            case REGION_CORRIDOR: {
+                double ux = Math.cos(dirRad), uz = Math.sin(dirRad);
+                double t = dx * ux + dz * uz;
+                double p = -dx * uz + dz * ux;
+                return t >= 1.0 - EPS && t <= r + EPS && Math.abs(p) <= w + EPS;
+            }
             default:
                 return false;
         }
@@ -121,6 +128,7 @@ public final class ExactTileGrid {
     public static double boundRadius(int region, double r, double inner, double w) {
         switch (region) {
             case REGION_LINE:
+            case REGION_CORRIDOR:
                 return r + Math.max(0.0, w) + 1.5;
             case REGION_STOMP_RING:
                 return inner + (w <= 0.0 ? STOMP_HALF : w) + 1.5;

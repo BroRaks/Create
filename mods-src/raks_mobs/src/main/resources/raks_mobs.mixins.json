@@ -7,7 +7,8 @@
     "WomLootBlockMixin",
     "WomSkillLootBlockMixin",
     "BoarEnrageMixin",
-    "VoidBlossomBladeActionMixin"
+    "VoidBlossomBladeActionMixin",
+    "WroughtnautAnimationsMixin"
   ],
   "client": [
     "PlayerModelMixin",
@@ -25,7 +26,12 @@
     "VoidBlossomClientSpikeHandlerMixin",
     "VoidBlossomSporeBallMixin",
     "VoidBlossomPetalBladeRendererMixin",
-    "WroughtnautFxHookMixin"
+    "WroughtnautFxHookMixin",
+    "WroughtnautModelMixin",
+    "WroughtnautTrailMixin",
+    "VoidBlossomGeoModelMixin",
+    "VoidBlossomAnimHolderMixin",
+    "VoidBlossomCodeAnimMixin"
   ],
   "injectors": {
     "defaultRequire": 0
