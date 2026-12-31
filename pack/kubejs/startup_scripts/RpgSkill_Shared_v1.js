@@ -91,10 +91,12 @@ global.RpgSkill = (function () {
   //   ult: true = Lv.30 궁극기
   var SKILLS = [
     // ── 2026-12-30 Lv.1 전 직업 공통 회피 — 「구르기」 / 「스텝」 중 하나 (상호 배타) ──
-    //   evadeDist(칸) · iframeTicks(무적 1틱=50ms) 는 스킬 레벨마다 +10% (atLevel).
-    //   구르기: 긴 거리 · 넉넉한 무적 · 보통 쿨타임 / 스텝: 짧은 거리 · 짧은 쿨타임 · 적은 마나.
-    { id: 'evade_roll', baseId: 'evade_roll', tree: 'common', tier: 1, unlock: 1, slot: 0, job: '*', common: true, exclusive: 'evade', style: 'evade', name: '구르기', trigger: 'key_only', triggerShort: '지정 키 · 구르기', triggerLong: '스킬 탭에서 지정한 키 — 바라보는 방향으로 4.5칸 구르기 · 잠깐 무적', cooldownMs: 8000, cooldownSec: 8, manaCost: 8, coef: 0, manaPower: 0, range: 4.5, radius: 0, knockback: 0, hits: 0, evadeDist: 4.5, iframeTicks: 12, fxStyle: 'evade', effectShort: '전방 4.5칸 구르기 · 무적 0.6초', effectLong: '바라보는 방향으로 4.5칸 구르며 잠깐 무적 — 낙하·세계 밖·kill 피해는 무적 제외 · 쿨타임 8초 · 마나 8 · 스킬 레벨이 오를 때마다 거리·무적 시간 +10%' },
-    { id: 'evade_step', baseId: 'evade_step', tree: 'common', tier: 1, unlock: 1, slot: 0, job: '*', common: true, exclusive: 'evade', style: 'evade', name: '스텝', trigger: 'key_only', triggerShort: '지정 키 · 스텝', triggerLong: '스킬 탭에서 지정한 키 — 바라보는 방향으로 2.5칸 빠른 스텝 · 잠깐 무적', cooldownMs: 4000, cooldownSec: 4, manaCost: 4, coef: 0, manaPower: 0, range: 2.5, radius: 0, knockback: 0, hits: 0, evadeDist: 2.5, iframeTicks: 6, fxStyle: 'evade', effectShort: '전방 2.5칸 스텝 · 무적 0.3초', effectLong: '바라보는 방향으로 2.5칸 빠르게 스텝 — 낙하·세계 밖·kill 피해는 무적 제외 · 쿨타임 4초 · 마나 4 · 스킬 레벨이 오를 때마다 거리·무적 시간 +10%' },
+    //   evadeDist(칸) · iframeTicks(무적 1틱=50ms, 소수 가능) · cooldownMs 는 스킬 레벨마다 성장한다 (atLevel).
+    //     거리 = evadeDist(Lv.1) → evadeDistMax(Lv.5) 선형 보간 · 쿨타임 = cooldownMs(Lv.1) → cooldownMsMax(Lv.5) 선형 보간
+    //     무적 = iframeTicks(Lv.1) → iframeTicksMax(Lv.5) 선형 보간 (구르기 5.6→12틱 = 0.28→0.60초 · 스텝 2.8→6틱 = 0.14→0.30초)
+    //   구르기: 긴 거리 · 넉넉한 무적 · 긴 쿨타임 / 스텝: 짧은 거리 · 짧은 무적 · 짧은 쿨타임 · 적은 마나.
+    { id: 'evade_roll', baseId: 'evade_roll', tree: 'common', tier: 1, unlock: 1, slot: 0, job: '*', common: true, exclusive: 'evade', style: 'evade', name: '구르기', trigger: 'key_only', triggerShort: '지정 키 · 구르기', triggerLong: '스킬 탭에서 지정한 키 — 바라보는 방향으로 2.4칸 구르기 · 잠깐 무적', cooldownMs: 12000, cooldownSec: 12, cooldownMsMax: 8000, manaCost: 30, coef: 0, manaPower: 0, range: 2.4, radius: 0, knockback: 0, hits: 0, evadeDist: 2.4, evadeDistMax: 4, iframeTicks: 5.6, iframeTicksMax: 12, fxStyle: 'evade', effectShort: '전방 2.4칸 구르기 · 무적 0.28초', effectLong: '바라보는 방향으로 구르며 잠깐 무적 — 낙하·세계 밖·kill 피해는 무적 제외 · 마나 30 · 레벨이 오를 때마다 거리·쿨타임·무적 성장 (Lv.1 2.4칸·12초·0.28초 → Lv.5 4칸·8초·0.6초)' },
+    { id: 'evade_step', baseId: 'evade_step', tree: 'common', tier: 1, unlock: 1, slot: 0, job: '*', common: true, exclusive: 'evade', style: 'evade', name: '스텝', trigger: 'key_only', triggerShort: '지정 키 · 스텝', triggerLong: '스킬 탭에서 지정한 키 — 바라보는 방향으로 1.2칸 빠른 스텝 · 잠깐 무적', cooldownMs: 6000, cooldownSec: 6, cooldownMsMax: 4000, manaCost: 15, coef: 0, manaPower: 0, range: 1.2, radius: 0, knockback: 0, hits: 0, evadeDist: 1.2, evadeDistMax: 2, iframeTicks: 2.8, iframeTicksMax: 6, fxStyle: 'evade', effectShort: '전방 1.2칸 스텝 · 무적 0.14초', effectLong: '바라보는 방향으로 빠르게 스텝 — 낙하·세계 밖·kill 피해는 무적 제외 · 마나 15 · 레벨이 오를 때마다 거리·쿨타임·무적 성장 (Lv.1 1.2칸·6초·0.14초 → Lv.5 2칸·4초·0.3초)' },
     { id: 'w_slash', baseId: 'whirl_slash', tree: 'warrior', tier: 1, unlock: 1, slot: 0, job: 'warrior', style: 'shield', name: '검 휘두르기', trigger: 'key_only', triggerShort: '지정 키 · 검 휘두르기', triggerLong: '스킬 탭에서 지정한 키 — 내 둘레 360° 검 휘두르기', cooldownMs: 4000, cooldownSec: 4, manaCost: 5, coef: 1, manaPower: 0, range: 0, radius: 3.2, knockback: 0.5, fxStyle: 'shield', effectShort: '내 둘레 360° 검 휘두르기', effectLong: '내 둘레 360° 검 휘두르기 — 공격력 100% 피해 · 쿨타임 4초 · 마나 5 · 스킬 레벨이 오를 때마다 피해·효과 +15%' },
     { id: 'w_bash', baseId: 'earth_shatter', tree: 'warrior', tier: 1, unlock: 1, slot: 1, job: 'warrior', style: 'shield', name: '방패 치기', trigger: 'key_only', triggerShort: '지정 키 · 방패 치기', triggerLong: '스킬 탭에서 지정한 키 — 전방 원뿔 방패 강타 · 둔화', cooldownMs: 6000, cooldownSec: 6, manaCost: 7, coef: 1.1, manaPower: 0, range: 4.5, radius: 2.6, knockback: 0.4, slowTicks: 40, resistTicks: 40, fxStyle: 'shield', effectShort: '전방 원뿔 방패 강타 · 둔화', effectLong: '전방 원뿔 방패 강타 · 둔화 — 공격력 110% 피해 · 쿨타임 6초 · 마나 7 · 스킬 레벨이 오를 때마다 피해·효과 +15%' },
     { id: 'w_rush', baseId: 'shield_rush', tree: 'warrior', tier: 1, unlock: 1, slot: 2, job: 'warrior', style: 'shield', name: '돌진 박치기', trigger: 'key_only', triggerShort: '지정 키 · 돌진 박치기', triggerLong: '스킬 탭에서 지정한 키 — 전방 돌진 박치기 · 넉백', cooldownMs: 6000, cooldownSec: 6, manaCost: 7, coef: 1.3, manaPower: 0, range: 4, radius: 2, knockback: 0.9, resistTicks: 40, fxStyle: 'shield', effectShort: '전방 돌진 박치기 · 넉백', effectLong: '전방 돌진 박치기 · 넉백 — 공격력 130% 피해 · 쿨타임 6초 · 마나 7 · 스킬 레벨이 오를 때마다 피해·효과 +15%' },
@@ -444,11 +446,29 @@ global.RpgSkill = (function () {
     var durKeys = ['durationTicks', 'burnTicks', 'poisonTicks', 'slowTicks', 'resistTicks', 'freezeTicks', 'iframeTicks']
     for (k = 0; k < durKeys.length; k++) {
       var dk = durKeys[k]
+      if (dk === 'iframeTicks' && Number(skill.iframeTicksMax) > 0) continue   // 아래에서 Lv.1 → Lv.MAX 선형 보간
       if (Number(skill[dk]) > 0) out[dk] = Math.max(1, Math.round(skill[dk] * dm))
     }
     if (Number(skill.reduce) > 0) out.reduce = round3(Math.min(0.6, skill.reduce * cm))
-    // 2026-12-30 회피 스킬(구르기·스텝) — 이동 거리도 지속 시간과 같은 +10%/Lv 로 늘어난다
-    if (Number(skill.evadeDist) > 0) out.evadeDist = round3(skill.evadeDist * dm)
+    // 2026-12-31 회피 스킬(구르기·스텝) — 거리·쿨타임이 스킬 레벨마다 성장한다 (Lv.1 → Lv.MAX 선형 보간).
+    //   · 거리: evadeDist(Lv.1) → evadeDistMax(Lv.MAX), 소수 둘째 자리 반올림
+    //   · 쿨타임: cooldownMs(Lv.1) → cooldownMsMax(Lv.MAX) · cooldownSec 도 같은 값으로 맞춘다 (예: 구르기 12초 → 8초)
+    //   · 무적: iframeTicks(Lv.1) → iframeTicksMax(Lv.MAX) 선형 보간 (소수 틱 허용 — 1틱 = 50ms, 소수 둘째 자리)
+    if (Number(skill.evadeDist) > 0) {
+      var dMax = Number(skill.evadeDistMax) > 0 ? Number(skill.evadeDistMax) : Number(skill.evadeDist)
+      var dNow = Number(skill.evadeDist) + (dMax - Number(skill.evadeDist)) * (L - 1) / (MAX_SKILL_LV - 1)
+      out.evadeDist = Math.round(dNow * 100) / 100
+    }
+    if (Number(skill.cooldownMs) > 0 && Number(skill.cooldownMsMax) > 0) {
+      var cdNow = Number(skill.cooldownMs) + (Number(skill.cooldownMsMax) - Number(skill.cooldownMs)) * (L - 1) / (MAX_SKILL_LV - 1)
+      out.cooldownMs = Math.round(cdNow)
+      out.cooldownSec = Math.round(out.cooldownMs / 100) / 10
+    }
+    if (Number(skill.iframeTicks) > 0 && Number(skill.iframeTicksMax) > 0) {
+      var iMax = Number(skill.iframeTicksMax)
+      var iNow = Number(skill.iframeTicks) + (iMax - Number(skill.iframeTicks)) * (L - 1) / (MAX_SKILL_LV - 1)
+      out.iframeTicks = Math.round(iNow * 100) / 100
+    }
     return out
   }
   // 전직 트리(전직 후 Lv.20·30) 스킬 id 전부 — 전직 초기화·전직 변경 때 그 투자를 비운다.

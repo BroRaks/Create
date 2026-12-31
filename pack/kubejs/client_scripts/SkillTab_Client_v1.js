@@ -927,9 +927,10 @@
     if (Number(sk.evadeDist) > 0) {
       var eFrom = (baseLv > 0) ? atLevelOf(sk, baseLv) : null
       var dTo = Number(eff.evadeDist) || Number(sk.evadeDist) || 0
+      var cdTo = fmtEvadeCd(eff, sk)
       var iTo = fmtEvadeSec(Number(eff.iframeTicks) || Number(sk.iframeTicks) || 1)
-      if (eFrom) return '거리 ' + fmtEvadeDist(eFrom.evadeDist) + '→' + fmtEvadeDist(dTo) + '칸 · 무적 ' + fmtEvadeSec(eFrom.iframeTicks) + '→' + iTo + '초'
-      return '거리 ' + fmtEvadeDist(dTo) + '칸 · 무적 ' + iTo + '초'
+      if (eFrom) return '거리 ' + fmtEvadeDist(eFrom.evadeDist) + '→' + fmtEvadeDist(dTo) + '칸 · 쿨 ' + fmtEvadeCd(eFrom, sk) + '→' + cdTo + '초 · 무적 ' + fmtEvadeSec(eFrom.iframeTicks) + '→' + iTo + '초'
+      return '거리 ' + fmtEvadeDist(dTo) + '칸 · 쿨 ' + cdTo + '초 · 무적 ' + iTo + '초'
     }
     // baseLv 가 0(미투자)이고 lv가 2 이상이면 Lv.1 기준과 비교해 보여 준다
     var baseEff = null
@@ -1170,11 +1171,18 @@
     return s + (((c - 0xAC00) % 28) !== 0 ? '을' : '를')
   }
   function fmtEvadeDist(v) {
-    var n = Math.round((Number(v) || 0) * 10) / 10
+    var n = Math.round((Number(v) || 0) * 100) / 100
     return String(n)
   }
+  function fmtEvadeCd(eff, sk) {
+    var sec = Number(eff && eff.cooldownSec)
+    if (!(sec > 0)) sec = Number(sk && sk.cooldownSec) || 0
+    return String(Math.round(sec * 10) / 10)
+  }
   function fmtEvadeSec(ticks) {
-    var t = (Math.max(1, Math.floor(Number(ticks) || 1)) * 50) / 1000
+    // 2026-12-31 무적 시간도 레벨 성장 — 소수 틱(구르기 5.6틱 = 0.28초 등) 그대로 초로 바꾼다
+    var ms = Math.max(1, Math.round((Number(ticks) || 0) * 50))
+    var t = ms / 1000
     var s = t.toFixed(2)
     if (s.charAt(s.length - 1) === '0') s = s.substring(0, s.length - 1)
     if (s.charAt(s.length - 1) === '0') s = s.substring(0, s.length - 1)
@@ -1185,7 +1193,7 @@
     var eff = atLevelOf(sk, lv || 1)
     var dist = Number(eff.evadeDist) || Number(sk.evadeDist) || 0
     var ticks = Number(eff.iframeTicks) || Number(sk.iframeTicks) || 1
-    return '거리 ' + fmtEvadeDist(dist) + '칸 · 무적 ' + fmtEvadeSec(ticks) + '초'
+    return '거리 ' + fmtEvadeDist(dist) + '칸 · 쿨 ' + fmtEvadeCd(eff, sk) + '초 · 무적 ' + fmtEvadeSec(ticks) + '초'
   }
 
   // ── 투자 조작 (미리 찍기) ────────────────────────────────────────
@@ -1683,7 +1691,6 @@
     // 전체 설명 — effectLong (반복 꼬리 문구는 뺀다)
     var desc = String(sk.effectLong || sk.effectShort || sk.triggerLong || '')
     desc = desc.split(' · 스킬 레벨이 오를 때마다 피해·효과 +15%').join('')
-    desc = desc.split(' · 스킬 레벨이 오를 때마다 거리·무적 시간 +10%').join('')
     // 쿨타임·마나는 바로 아래 전용 줄에 따로 보여 주니 설명에서는 덜어 낸다
     var cutCd = desc.indexOf(' · 쿨타임 ')
     if (cutCd >= 0) desc = desc.substring(0, cutCd)
@@ -1743,11 +1750,13 @@
     cy += 2
     // 쿨타임 · 마나 · 현재 계수/피해/지속/감소
     var manaTxt = Number(sk.manaCost) > 0 ? ('마나 ' + sk.manaCost) : '마나 없음'
-    drawStr(g, font, '쿨타임 ' + sk.cooldownSec + '초 · ' + manaTxt + ' · 지정 키 발동', tx + padX, cy, JC.ink, false)
+    // 쿨타임은 지금 보고 있는 레벨(미리 찍은 레벨 포함)의 실제 값 — 구르기·스텝은 레벨마다 줄어든다
+    var cdShowEff = atLevelOf(sk, curEffLv)
+    drawStr(g, font, '쿨타임 ' + fmtEvadeCd(cdShowEff, sk) + '초 · ' + manaTxt + ' · 지정 키 발동', tx + padX, cy, JC.ink, false)
     cy += lineH + 1
     if (changed) {
       var chTxt = baseLv >= 1 ? previewText(sk, baseLv, curLv) : effectValueText(sk, curEffLv)
-      drawFitLine(g, font, '미리 찍음 Lv.' + curLv + ' · ' + chTxt, tx + padX, cy, innerW, JC.good, 0.7)
+      drawFitLine(g, font, '미리 찍음 Lv.' + curLv + ' · ' + chTxt, tx + padX, cy, innerW, JC.good, 0.62)
     } else if (baseLv > 0) {
       drawFitLine(g, font, '현재 Lv.' + baseLv + ' · ' + effectValueText(sk, baseLv), tx + padX, cy, innerW, JC.sageDeep, 0.7)
     } else {
@@ -1888,20 +1897,31 @@
       roundRect(g, x + w - sW - 6, y + 6, sW, 12, 3, JC.sage, JC.sageDk)
       drawCenterStr(g, font, sTxt, x + w - 6 - sW / 2, y + 8, JC.cream, false)
     }
-    // 수치 4줄 — Lv.1 기준 · 최대 레벨 성장치
-    var e1 = atLevelOf(sk, 1)
-    var e5 = atLevelOf(sk, maxLv)
-    var d1 = Number(e1.evadeDist) || Number(sk.evadeDist) || 0
-    var d5 = Number(e5.evadeDist) || d1
-    var i1 = Number(e1.iframeTicks) || Number(sk.iframeTicks) || 1
-    var i5 = Number(e5.iframeTicks) || i1
+    // 수치 4줄 — 현재 레벨(미투자면 Lv.1) 실제 값 · 다음 레벨(또는 최대 레벨) 성장치
+    var showLv = curLv > 0 ? curLv : 1
+    var eNow = atLevelOf(sk, showLv)
+    var dNow = Number(eNow.evadeDist) || Number(sk.evadeDist) || 0
+    var iNow = Number(eNow.iframeTicks) || Number(sk.iframeTicks) || 1
+    var cdNow = fmtEvadeCd(eNow, sk)
+    var eMax = atLevelOf(sk, maxLv)
+    var dMax = Number(eMax.evadeDist) || dNow
+    var cdMax = fmtEvadeCd(eMax, sk)
     var tc = locked ? JC.inkFaint : JC.ink
     var sc = locked ? JC.inkFaint : JC.inkSoft
     var ly = y + 47
-    drawStr(g, font, '전방 ' + fmtEvadeDist(d1) + '칸 ' + (isRoll ? '구르기' : '스텝'), x + 9, ly, tc, false)
-    drawStr(g, font, '무적 ' + fmtEvadeSec(i1) + '초 · 쿨타임 ' + sk.cooldownSec + '초', x + 9, ly + 11, sc, false)
+    drawStr(g, font, '전방 ' + fmtEvadeDist(dNow) + '칸 ' + (isRoll ? '구르기' : '스텝'), x + 9, ly, tc, false)
+    drawStr(g, font, '무적 ' + fmtEvadeSec(iNow) + '초 · 쿨타임 ' + cdNow + '초', x + 9, ly + 11, sc, false)
     drawStr(g, font, '마나 ' + (Number(sk.manaCost) || 0) + ' · 스킬 최대 Lv.' + maxLv, x + 9, ly + 22, sc, false)
-    drawFitLine(g, font, 'Lv.' + maxLv + ' 거리 ' + fmtEvadeDist(d5) + '칸 · 무적 ' + fmtEvadeSec(i5) + '초', x + 9, ly + 33, w - 16, locked ? JC.inkFaint : JC.sageDeep, 0.62)
+    var growTxt = ''
+    if (curLv > 0 && curLv < maxLv) {
+      var eNext = atLevelOf(sk, curLv + 1)
+      growTxt = '다음 Lv.' + (curLv + 1) + ' → ' + fmtEvadeDist(eNext.evadeDist) + '칸 · 쿨 ' + fmtEvadeCd(eNext, sk) + '초'
+    } else if (curLv >= maxLv) {
+      growTxt = '최대 Lv.' + maxLv + ' — ' + fmtEvadeDist(dMax) + '칸 · 쿨 ' + cdMax + '초'
+    } else {
+      growTxt = '최대 Lv.' + maxLv + ' → ' + fmtEvadeDist(dMax) + '칸 · 쿨 ' + cdMax + '초'
+    }
+    drawFitLine(g, font, growTxt, x + 9, ly + 33, w - 16, locked ? JC.inkFaint : JC.sageDeep, 0.62)
     // 아래 줄 — [−] [+] · 레벨 배지 · [장착]
     var by = y + h - 17
     var bh = 12, bw = 14
@@ -2602,6 +2622,16 @@
     } catch (eHot) {}
     return true
   }
+  // 2026-12-31 회피 스킬 입력 방향 — 스킬 키를 누른 순간 눌려 있는 WASD (W=87 A=65 S=83 D=68). 없으면 '' (바라보는 방향)
+  function evadeDirFromKeys() {
+    try {
+      if (glfwKeyDown(87)) return 'forward'
+      if (glfwKeyDown(83)) return 'backward'
+      if (glfwKeyDown(65)) return 'left'
+      if (glfwKeyDown(68)) return 'right'
+    } catch (eDir0) {}
+    return ''
+  }
   function tryCastFromKey(kind, code) {
     try {
       // 키보드 1·2 는 RRPG 전용 포션 퀵슬롯 키 — 스킬 단축키로 발동하지 않는다
@@ -2617,7 +2647,7 @@
       if (now - db < 150) return false
       keyDebounce[dkey] = now
       lastCast = { slot: Number(s.slot), skill: String(s.skill), key: String(s.keyLabel || ''), at: now }
-      try { mc.player.sendData(ST.CH.CAST, { skill: String(s.skill), slot: Number(s.slot), key: String(s.keyLabel || '') }) } catch (eSend) { logOnce('send', eSend); return false }
+      try { mc.player.sendData(ST.CH.CAST, { skill: String(s.skill), slot: Number(s.slot), key: String(s.keyLabel || ''), dir: String(evadeDirFromKeys()) }) } catch (eSend) { logOnce('send', eSend); return false }
       return true
     } catch (e) { logOnce('cast', e); return false }
   }

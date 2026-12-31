@@ -103,13 +103,14 @@
     var skillId = nbtStr(data, 'skill')
     if (!skillId) return
     var keyLabel = nbtStr(data, 'key')
+    var evadeDir = nbtStr(data, 'dir')   // 2026-12-31 회피 스킬 입력 방향(없으면 '' → 바라보는 방향)
     var b = bridge()
     if (!b) {
       warnOnce('bridge', 'RpgSkill_Server_v1.js 의 S.srv.castByKey 가 없습니다 (서버 재시작 필요)')
       return
     }
     var res = ''
-    try { res = String(b.castByKey(p, skillId, keyLabel) || '') } catch (eCast) {
+    try { res = String(b.castByKey(p, skillId, keyLabel, evadeDir) || '') } catch (eCast) {
       warnOnce('cast_' + skillId, eCast)
       return
     }

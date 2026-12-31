@@ -1772,30 +1772,121 @@
   }
 
   // ── 2026-12-30 전 직업 Lv.1 회피 — 「구르기」/「스텝」 ────────────────
-  //   바라보는 방향(수평)으로 evadeDist 칸 이동(그림자 선풍과 같은 안전 경로 판정 + tp) · iframeTicks×50ms 무적.
+  //   입력 방향(기본: 바라보는 방향)으로 evadeDist 칸 이동(그림자 선풍과 같은 안전 경로 판정 + tp) · iframeTicks×50ms 무적.
   //   무적은 LivingIncomingDamageEvent 에서 취소한다 — 낙하·세계 밖·kill(BYPASSES_INVULNERABILITY) 피해는 제외.
-  function castEvade(p, jobId, skill) {
+  //
+  // ── 2026-12-31 형락님 "구르기 스텝 모션이 epic Fight 꺼가 더좋더라고" — EF 모션 브리지 연동 ──
+  //   raks_mobs 의 com.raks.mobs.bridge.EpicFightAnimBridge(7d974e4) 를 그대로 호출한다(모드 수정 없음).
+  //     · 구르기: 앞 epicfight:biped/skill/roll_forward · 뒤 roll_backward · 좌우 wom:biped/skill/roll_left|right(없으면 roll_forward)
+  //     · 스텝:   epicfight:biped/skill/step_forward|backward|left|right
+  //   ★ 이중 이동 방지: EF 의 DodgeAnimation 은 ActionAnimation 계열이라 「루트 모션」이 들어 있다
+  //     (javap 확인 — ActionAnimation.tick → move → LivingEntity.move(MoverType.SELF, rootCoord), 클라 LocalPlayerPatch 가 적용.
+  //      roll_forward≈3.5칸 · step_forward≈1.3칸 을 애니메이션이 직접 민다. deltaMovement 와 무관해 스케일 조절 불가).
+  //     그래서 EF 모션이 실제로 재생된 발동에서는 즉시 tp 하지 않고, EF 루트 모션이 끝나는 시점(구르기 0.65초 · 스텝 0.45초)에
+  //     서버가 정확히 「출발점 + 성장표 거리」 지점으로 보정 tp 한다(최종 이동거리 = atLevel 성장표 그대로, 이중 이동 0).
+  //     EF 미설치 · 일반(VANILLA) 모드 · 생활 월드처럼 EF 가 재생되지 않으면 예전처럼 즉시 tp 한다.
+  var EPIC_ANIM = null
+  try { EPIC_ANIM = Java.loadClass('com.raks.mobs.bridge.EpicFightAnimBridge') } catch (eEfLoad) { EPIC_ANIM = null }
+  var EVADE_EF_ANIM = {
+    evade_roll: { forward: 'epicfight:biped/skill/roll_forward', backward: 'epicfight:biped/skill/roll_backward', left: 'wom:biped/skill/roll_left', right: 'wom:biped/skill/roll_right' },
+    evade_step: { forward: 'epicfight:biped/skill/step_forward', backward: 'epicfight:biped/skill/step_backward', left: 'epicfight:biped/skill/step_left', right: 'epicfight:biped/skill/step_right' }
+  }
+  var EVADE_EF_TURN_MS = { evade_roll: 650, evade_step: 450 }   // EF 루트 모션 종료 + 여유(구르기 0.633s · 스텝 0.35s)
+  var EVADE_TP_PENDING = {}   // uuid → { p, name, x, y, z, yaw, pitch, due }
+  var EVADE_DIRS = ['forward', 'backward', 'left', 'right']
+  function evadeDirOf(ctx) {
+    var d = (ctx && ctx.evadeDir) ? String(ctx.evadeDir) : ''
+    if (d === 'back') d = 'backward'
+    if (EVADE_DIRS.indexOf(d) < 0) d = 'forward'
+    return d
+  }
+  // 입력 방향 벡터 — forward = 바라보는 방향(hLookVec) · left = 시선 기준 왼쪽 · right = 오른쪽 · backward = 뒤
+  function evadeDirVec(h, dir) {
+    if (dir === 'backward') return { x: -h.x, z: -h.z }
+    if (dir === 'left') return { x: h.z, z: -h.x }
+    if (dir === 'right') return { x: -h.z, z: h.x }
+    return { x: h.x, z: h.z }
+  }
+  function evadeAnimId(base, dir) {
+    var table = EVADE_EF_ANIM[base]
+    if (!table) return ''
+    try {
+      if (!EPIC_ANIM || typeof EPIC_ANIM.isAvailable !== 'function' || !EPIC_ANIM.isAvailable()) return ''
+      var id = String(table[dir] || table.forward || '')
+      if (id && typeof EPIC_ANIM.hasAnimation === 'function' && !EPIC_ANIM.hasAnimation(id)) {
+        id = String(table.forward || '')   // 좌우 구르기(wom) 미등록이면 앞 구르기로 대체
+        if (id && !EPIC_ANIM.hasAnimation(id)) id = ''
+      }
+      return id
+    } catch (eEfId) { return '' }
+  }
+  function playEvadeMotion(p, base, dir) {
+    var id = evadeAnimId(base, dir)
+    if (!id) return false
+    try {
+      if (!EPIC_ANIM || typeof EPIC_ANIM.playSkillAnimation !== 'function') return false
+      return !!EPIC_ANIM.playSkillAnimation(p, id, 0.0)
+    } catch (eEfPlay) { return false }
+  }
+  // 서버 tp 실행 — 명령 실패 시 teleportTo 로 대체. 성공 여부 반환.
+  function evadeTeleport(p, name, x, y, z, yaw, pitch) {
+    var ok = false
+    try {
+      var server = p.server
+      if (server && typeof server.runCommandSilent === 'function') {
+        server.runCommandSilent('execute in ' + DIM + ' run tp ' + name + ' ' +
+          (Math.round(x * 100) / 100) + ' ' + (Math.round(y * 1000) / 1000) + ' ' +
+          (Math.round(z * 100) / 100) + ' ' + (Math.round(yaw * 10) / 10) + ' ' + (Math.round(pitch * 10) / 10))
+        ok = true
+      }
+    } catch (eTp) { warnOnce('evade_tp', eTp) }
+    if (!ok) {
+      try { if (typeof p.teleportTo === 'function') { p.teleportTo(x, y, z); ok = true } } catch (eTp2) { warnOnce('evade_tp2', eTp2) }
+    }
+    return ok
+  }
+  // EF 모션 종료 뒤 보정 tp — EVADE_TP_PENDING 을 매 틱 확인한다
+  function evadeTpTick() {
+    var any = false
+    var k
+    for (k in EVADE_TP_PENDING) { any = true; break }
+    if (!any) return
+    var now = Date.now()
+    for (k in EVADE_TP_PENDING) {
+      var job = EVADE_TP_PENDING[k]
+      if (!job || job.due > now) continue
+      delete EVADE_TP_PENDING[k]
+      try {
+        if (!job.p || !inRrpg(job.p)) continue
+        evadeTeleport(job.p, job.name, job.x, job.y, job.z, job.yaw, job.pitch)
+      } catch (eTpTick) { warnOnce('evade_tp_tick', eTpTick) }
+    }
+  }
+  function castEvade(p, jobId, skill, ctx) {
     var level = viewLevel(p)
     var pos = posOf(p)
     if (!pos || !level) return false
     var h = hLookVec(p)
-    var maxR = num0(skill.evadeDist, num0(skill.range, 3))
-    if (!(maxR > 0.5)) maxR = 3
+    var base = String(skill.baseId || skill.id || 'evade_roll')
+    var dirName = evadeDirOf(ctx)
+    var dv = evadeDirVec(h, dirName)
+    var maxR = num0(skill.evadeDist, num0(skill.range, 2.4))
+    if (!(maxR > 0.5)) maxR = 2.4
     var safeX = pos.x, safeY = pos.y, safeZ = pos.z
     var moved = 0
     var step = 0.5
     for (var t = step; t <= maxR + 0.001; t += step) {
-      var nx = pos.x + h.x * t
+      var nx = pos.x + dv.x * t
       var ny = pos.y
-      var nz = pos.z + h.z * t
+      var nz = pos.z + dv.z * t
       if (!isOpenCell(level, nx, ny, nz) || !isOpenCell(level, nx, ny + 1.0, nz)) break
       safeX = nx; safeY = ny; safeZ = nz
       moved = t
     }
-    // 0.5칸 격자에 안 맞는 거리(스킬 레벨로 늘어난 4.95칸 등)는 남은 거리를 한 번 더 시도한다
+    // 0.5칸 격자에 안 맞는 거리(예: Lv.1 2.4칸 · Lv.2 2.8칸)는 남은 거리를 한 번 더 시도한다
     if (moved > 0 && maxR - moved >= 0.05) {
-      var rx = pos.x + h.x * maxR
-      var rz = pos.z + h.z * maxR
+      var rx = pos.x + dv.x * maxR
+      var rz = pos.z + dv.z * maxR
       if (isOpenCell(level, rx, pos.y, rz) && isOpenCell(level, rx, pos.y + 1.0, rz)) {
         safeX = rx; safeY = pos.y; safeZ = rz; moved = maxR
       }
@@ -1808,26 +1899,20 @@
     var name = playerName(p)
     if (!name) return false
     var yaw = yawOf(p), pitch = pitchOf(p)
-    var ok = false
-    try {
-      var server = p.server
-      if (server && typeof server.runCommandSilent === 'function') {
-        server.runCommandSilent('execute in ' + DIM + ' run tp ' + name + ' ' +
-          (Math.round(safeX * 100) / 100) + ' ' + (Math.round(safeY * 1000) / 1000) + ' ' +
-          (Math.round(safeZ * 100) / 100) + ' ' + (Math.round(yaw * 10) / 10) + ' ' + (Math.round(pitch * 10) / 10))
-        ok = true
-      }
-    } catch (eTp) { warnOnce('evade_tp', eTp) }
-    if (!ok) {
-      try { if (typeof p.teleportTo === 'function') { p.teleportTo(safeX, safeY, safeZ); ok = true } } catch (eTp2) { warnOnce('evade_tp2', eTp2) }
-    }
-    if (!ok) return false
-    // 무적 프레임 — 지금부터 iframeTicks×50ms 동안 들어오는 피해를 취소한다
-    var ifr = Math.max(1, Math.floor(num0(skill.iframeTicks, 8))) * 50
+    // 무적 프레임 — 지금부터 iframeTicks×50ms 동안 들어오는 피해를 취소한다 (레벨 성장: 소수 틱 허용)
+    var ifr = Math.max(1, Math.round(num0(skill.iframeTicks, 8) * 50))
     EVADE_IFRAME[uuidStr(p)] = Date.now() + ifr
-    fxEmit(p, String(skill.baseId || skill.id || 'evade_roll'), 'cast', {
+    // EF 모션 재생 — 재생됐으면 EF 루트 모션이 끝난 뒤 보정 tp, 아니면 지금 바로 tp
+    var efPlayed = playEvadeMotion(p, base, dirName)
+    if (efPlayed) {
+      var turnMs = num0(EVADE_EF_TURN_MS[base], 600)
+      EVADE_TP_PENDING[uuidStr(p)] = { p: p, name: name, x: safeX, y: safeY, z: safeZ, yaw: yaw, pitch: pitch, due: Date.now() + turnMs }
+    } else {
+      if (!evadeTeleport(p, name, safeX, safeY, safeZ, yaw, pitch)) return false
+    }
+    fxEmit(p, base, 'cast', {
       kind: String(skill.id || ''), name: String(skill.name || ''), from: before,
-      to: { x: safeX, y: safeY, z: safeZ }, moved: moved, dur: ifr, dir: h
+      to: { x: safeX, y: safeY, z: safeZ }, moved: moved, dur: ifr, dir: dv, face: dirName, ef: efPlayed ? 1 : 0
     })
     return true
   }
@@ -1838,7 +1923,7 @@
     switch (base) {
       case 'evade_roll':
       case 'evade_step':
-        return castEvade(p, jobId, skill)
+        return castEvade(p, jobId, skill, ctx)
       case 'shield_rush':
         if (style === 'greatsword') return castGreatswordLeap(p, jobId, skill)
         return castShieldRush(p, jobId, skill)
@@ -2136,7 +2221,7 @@
   //   법사(mage) 스킬은 즉시 발동하지 않고 RpgMageCast.srv.prime 으로 선택(프라이밍)만 한다.
   //   그 뒤 우클릭 캐스팅이 끝나면 RpgMageCast 가 S.srv.castDirect 로 실제 발동한다.
   //   타 직업(및 RpgMageCast 가 없는 QA 환경)은 예전처럼 castDirect 로 바로 발동한다.
-  function castByKey(p, skillId, keyLabel) {
+  function castByKey(p, skillId, keyLabel, evadeDir) {
     if (!p || !isPlayerLike(p)) return 'no_player'
     if (!inRrpg(p)) return 'notrigger'
     var skill = S.byId(String(skillId === undefined || skillId === null ? '' : skillId))
@@ -2148,19 +2233,20 @@
       if (!skill.instant && M && M.srv && typeof M.srv.prime === 'function') {
         return M.srv.prime(p, skill.id, keyLabel)
       }
-      return castDirect(p, skill.id, keyLabel)
+      return castDirect(p, skill.id, keyLabel, evadeDir)
     }
-    return castDirect(p, skillId, keyLabel)
+    return castDirect(p, skillId, keyLabel, evadeDir)
   }
   // 실제로 바로 발동 — 우클릭 캐스팅 완료·타 직업 단축키가 쓴다.
-  function castDirect(p, skillId, keyLabel) {
+  //   evadeDir(선택): 회피 스킬 입력 방향 'forward'|'backward'|'left'|'right' — 없으면 바라보는 방향(forward).
+  function castDirect(p, skillId, keyLabel, evadeDir) {
     if (!p || !isPlayerLike(p)) return 'no_player'
     if (!inRrpg(p)) return 'notrigger'
     var skill = S.byId(String(skillId === undefined || skillId === null ? '' : skillId))
     if (!skill) return 'no_skill'
     // 2026-12-24 SP 12트리 — 무기 자세(검방/대검·단도/쌍도·단궁/장궁·지팡이/마도서)로 스킬 id 를 바꿔 끼우지 않는다.
     //   스킬 id 가 곧 그 스킬이며, 쓸 수 있는지는 tryCast 의 해금·SP 투자·트리 접근 검사가 판단한다.
-    var ctx = { source: 'key' }
+    var ctx = { source: 'key', evadeDir: String(evadeDir || '') }
     var base = String(skill.baseId || skill.id || '')
     var needTarget = (base === 'backstab') || (base === 'abyss_exec') || (base === 'ambush_teleport') || (base === 'venom_flurry' && String(skill.style || 'single') !== 'dual')
     if (needTarget) {
@@ -2419,6 +2505,8 @@
   try {
     ServerEvents.tick(function (event) {
       tickCount++
+      // 2026-12-31 EF 회피 모션 뒤 보정 tp — 매 틱 확인(EF 루트 모션 종료 시점)
+      safe('evadeTpTick', function () { evadeTpTick() })
       if (tickCount % 20 !== 0) return
       safe('tick', function () {
         cleanupExpired()

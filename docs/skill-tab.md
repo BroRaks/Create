@@ -154,19 +154,24 @@ KJ_PACK=work/Create_tier15/pack/kubejs python3 audit_qa/run_all.py
 > `main` only · 릴리즈 태그·`PATCH_NOTES.txt` 무변경 · 기존 스킬·전직·슬롯·단축키 데이터 100% 보존.
 
 - **전 직업 공통 Lv.1 스킬 2종 (상호 배타 택1)** — `RpgSkill_Shared_v1.js` `SKILLS` 에 `common: true · job: '*' · tree: 'common' · exclusive: 'evade'` 로 추가. 직업 4종·전직 8종 모두 `treeAccessible` 통과 · 스킬 탭에서 SP 1로 배우고 슬롯(1~5)에 장착해 지정 키로 발동한다.
-- **수치** (`iframeTicks` 1틱 = 50ms · `evadeDist` 칸 · 둘 다 스킬 레벨마다 +10% — `atLevel`):
+- **수치 (2026-12-31 최종 확정)** — 형락님 **"구르기 스텝 1렙은 이동거리 더줄여버리고 쿨도 좀더길게해"** → **"렙하나씩 찍어야 쿨줄고 이동거리도늘고"** → **"렙별로 무적시간도 차이나야해"** → **"구르기 5렙 4칸으로하고 아래로 더늘리고 / 스텝은 2칸 하고 아래로 늘리고"** → **"마나 사용량확 올려야겠어"**. Lv.1이 가장 짧은 거리·긴 쿨타임·짧은 무적이고, SP를 1씩 더 찍을 때마다 거리·무적이 늘고 쿨타임이 준다. `atLevel` 이 `evadeDist`→`evadeDistMax` · `cooldownMs`→`cooldownMsMax` · `iframeTicks`→`iframeTicksMax` 를 Lv.1~Lv.5 선형 보간한다(무적 1틱 = 50ms · 소수 틱 허용: `iframeTicks×50` 을 반올림해 ms 로 적용).
 
-| | 구르기 `evade_roll` | 스텝 `evade_step` |
+| | 구르기 `evade_roll` Lv.1 → Lv.5 | 스텝 `evade_step` Lv.1 → Lv.5 |
 |---|---|---|
 | 해금 · SP | Lv.1 · SP 1 (최대 Lv.5) | Lv.1 · SP 1 (최대 Lv.5) |
-| 이동 거리 | 전방 4.5칸 (Lv.5 6.3칸) | 전방 2.5칸 (Lv.5 3.5칸) |
-| 무적 프레임 | 0.6초 (12틱 → Lv.5 17틱 0.85초) | 0.3초 (6틱 → Lv.5 8틱 0.4초) |
-| 쿨타임 | 8초 | 4초 |
-| 마나 | 8 | 4 |
+| 이동 거리 | 2.4 → 2.8 → 3.2 → 3.6 → **4.0칸** | 1.2 → 1.4 → 1.6 → 1.8 → **2.0칸** |
+| 쿨타임 | 12 → 11 → 10 → 9 → **8초** | 6.0 → 5.5 → 5.0 → 4.5 → **4.0초** |
+| 무적 프레임 | 0.28 → 0.36 → 0.44 → 0.52 → **0.60초** (5.6→7.2→8.8→10.4→12틱) | 0.14 → 0.18 → 0.22 → 0.26 → **0.30초** (2.8→3.6→4.4→5.2→6틱) |
+| 마나 | 30 (고정) | 15 (고정) |
+
+> 마나 상향 근거 — 자연 회복 2/초 기준 Lv.5 쿨마다 써도 구르기 8초 회복 +16 < 30(순손실 -14) · 스텝 4초 회복 +8 < 15(순손실 -7) 로 계속 쓰면 마나가 줄어든다.
 
 - **상호 배타** — 하나를 배우면(투자 Lv.1 이상) 다른 하나는 잠김: 카드에 자물쇠 + `잠김 — 구르기 선택 중`, 클릭 시 `구르기/스텝을 배우는 중이라 … 잠겨 있어요 — 바꾸려면 [스킬 초기화]` 안내. 서버 `applySkillBatch` 도 최종 상태에 둘 다 >0 · 이미 배운 쪽을 0으로 내리기 · 반대쪽으로 갈아타기를 거부한다. **스킬 초기화(resetSkills)로 둘 다 비운 뒤 다시 고른다.**
-- **발동** (`RpgSkill_Server_v1.js` `castEvade`) — 바라보는 방향(수평)으로 `evadeDist` 칸 이동(그림자 선풍과 같은 안전 경로 `isOpenCell` 판정 · 0.5칸 격자 + 남은 거리 보정 · `execute in kubejs:rrpg run tp`). 못 갈 공간이면 실패 안내 후 쿨타임·마나 미차감. 무적 프레임은 켜진 뒤 `iframeTicks×50ms` 동안 `LivingIncomingDamageEvent` 를 취소 — **낙하 · 세계 밖 · kill(BYPASSES_INVULNERABILITY) 피해는 제외**(옛 회피기 규칙 그대로). 전 직업 공통 스킬이라 직업 일치·주손 무기 검사는 하지 않는다(기존 직업 스킬은 그대로 검사).
+- **발동** (`RpgSkill_Server_v1.js` `castEvade`) — 입력 방향(스킬 키를 누른 순간 눌린 WASD — `skilltab:cast` 의 `dir` 필드 · 없으면 바라보는 방향)으로 `evadeDist` 칸 이동(그림자 선풍과 같은 안전 경로 `isOpenCell` 판정 · 0.5칸 격자 + 남은 거리 보정 · `execute in kubejs:rrpg run tp`). 못 갈 공간이면 실패 안내 후 쿨타임·마나 미차감. 무적 프레임은 켜진 뒤 `iframeTicks×50ms`(레벨 반올림 ms) 동안 `LivingIncomingDamageEvent` 를 취소 — **낙하 · 세계 밖 · kill(BYPASSES_INVULNERABILITY) 피해는 제외**(옛 회피기 규칙 그대로). 전 직업 공통 스킬이라 직업 일치·주손 무기 검사는 하지 않는다(기존 직업 스킬은 그대로 검사).
+- **Epic Fight 회피 모션 (2026-12-31 · 형락님 "구르기 스텝 모션이 epic Fight 꺼가 더좋더라고")** — `castEvade` 가 `Java.loadClass('com.raks.mobs.bridge.EpicFightAnimBridge')`(7d974e4 그대로 · raks_mobs 수정 없음)로 `isAvailable()`·`hasAnimation(id)`·`playSkillAnimation(player, id, 0.0)` 를 호출한다. 방향별 ID: 구르기 `epicfight:biped/skill/roll_forward` · `roll_backward` · 좌우는 `wom:biped/skill/roll_left|right`(없으면 `roll_forward`), 스텝 `epicfight:biped/skill/step_forward|backward|left|right`. EF 미설치·일반(VANILLA) 모드·생활 월드면 브리지가 `false` → 예전처럼 KubeJS 연출만.
+- **이중 이동 방지** — EF `DodgeAnimation` 은 `ActionAnimation` 계열이라 루트 모션이 들어 있다(javap 확인: `ActionAnimation.tick → move → LivingEntity.move(MoverType.SELF, rootCoord)`, 클라 `LocalPlayerPatch` 가 적용 · `roll_forward`≈3.5칸 · `step_forward`≈1.3칸 · `deltaMovement` 와 무관). 그래서 EF 모션이 재생된 발동에서는 즉시 tp 하지 않고, 루트 모션이 끝나는 시점(구르기 650ms · 스텝 450ms — 애니메이션 0.633s · 0.35s)에 서버 틱(`evadeTpTick`)이 **출발점 + 성장표 거리** 지점으로 보정 tp 한다 → 최종 이동거리는 Lv.1~5 성장표 그대로(이중 이동 0). EF 가 재생되지 않으면 즉시 tp.
 - **연출** (`RpgSkillFx_Server_v1.js` `fxEvade`) — 출발·도착 먼지 고리 + 경로 잔상(구르기: 몸통 높이 나선 · 스텝: 낮은 직선) + 바닐라 `CLOUD/SMOKE` · 구르기 `ITEM_TRIDENT_RIPTIDE_2`+`PLAYER_ATTACK_SWEEP` · 스텝 `ITEM_TRIDENT_RIPTIDE_1`+`PLAYER_ATTACK_SWEEP`.
 - **HUD** — `RpgCombatHud_Server_v1.js` `skillListOf` 가 보유한 공통 스킬을 `rpg:hud_cd` 목록에 포함 → 슬롯 5칸의 쿨타임 덮개·남은 초·발동 번쩍임이 그대로 동작한다. `RpgHud_Client_v1.js` `iconKeyOf` 는 `evade_roll`/`evade_step` → `shadow_step` 아이콘 키로 넘긴다(raks_mobs 자바 HUD 아이콘표에 있는 키, 모드 수정 없음).
 - **UI** (`SkillTab_Client_v1.js`) — 2026-12-26 부터 비워 둔(`SKILL_WINDOW_EMPTY = true`) 12트리 격자 표시는 그대로 두고, 왼쪽 본문에 **Lv.1 회피 선택** 화면만 그린다: 직업 띠 · `Lv.1 회피 선택` · 카드 2장(아이콘 · 이름 · 성격 · 전방 N칸 · 무적 · 쿨타임 · 마나 · Lv.5 성장치 · `[−]` `[+]` `Lv.N/5` `[장착]`) · 안내 상자(선택 완료/미리 선택/잠김·전환 안내). 오른쪽 SP 박스 · 단축키 슬롯 5칸 · `[되돌리기]` `[적용]` · `[스킬 초기화]` 는 기존 화면을 공유한다. `[장착]` 은 첫 빈 슬롯에 바로 장착, 슬롯 클릭 피커 보유 목록에도 공통 스킬이 나온다. 헤더 부제 `· Lv.1 회피 선택 — 구르기 / 스텝 (모든 직업 공통 · 하나만 선택)`. 아이콘은 `icons_skills.png` 빈 칸 `[1,3]`(구르기 · 회전 화살표) · `[2,3]`(스텝 · 이중 화살표).
 - **QA** — `KJ_PACK=roll_step_work/repo/pack/kubejs python3 roll_step_work/qa/run_qa.py` (서버 467 · 클라 328 검사) · `audit_qa/run_all.py` 9/9 ALL PASS. 미리보기: `roll_step_work/preview/*.png` (코드 재현 이미지).
+- **2026-12-31 레벨 성장 확장** — `RpgSkill_Shared_v1.js` `atLevel` 이 구르기·스텝의 거리·쿨타임을 레벨에 따라 보간한다. 서버 `tryCast` 는 `atLevel(skill, 투자 Lv)` 사본으로 쿨타임(`cooldownMs`)·액션바(`cooldownSec`)·이동(`evadeDist`)을 적용하고, `RpgCombatHud_Server_v1.js` `skillListOf` 도 투자 레벨 사본을 실어 `rpg:hud_cd` 의 `cd`(총 쿨타임 ms)가 레벨 값을 따른다(클라 `RpgHud_Client` 는 그 `cdMs` 로 쿨타임 막대를 그린다). 스킬 창 카드·툴팁은 현재 레벨 수치(전방 N칸 · 무적 · 쿨타임)와 `다음 Lv.N → N칸 · 쿨 N초`(최대 레벨이면 최대 성장치)를 `atLevel` 계산 그대로 표시한다. 툴팁의 쿨타임 줄·`현재 Lv.N`·`미리 찍음`·`다음 Lv.N` 모두 `atLevel` 사본을 쓰고, `fmtEvadeSec` 은 소수 틱(0.28초 등)을 그대로 표시한다. 상호 배타는 그대로 — 한쪽을 고르면 반대쪽은 잠기고, 고른 쪽만 Lv.2~5로 올릴 수 있다. QA: `roll_lv_scale_work/qa/run_qa.py` (Lv.1·중간·Lv.5 이동거리/쿨타임 계산 검증 · 상호 배타 상태에서 선택한 쪽만 레벨업 검증 포함).

@@ -174,18 +174,30 @@
     try { return Math.max(0, Math.floor(Number(p.persistentData.getInt('raks_skill_lv_' + skillId)) || 0)) } catch (e1) {}
     return 0
   }
+  // 2026-12-31 스킬 레벨 성장 — HUD 쿨타임 총량은 그 스킬의 투자 레벨 값(atLevel)으로 계산한다
+  //   (구르기·스텝은 레벨이 오를수록 쿨타임이 짧아진다: 구르기 12→8초 · 스텝 6→4초).
+  function skillAtInvestedLvOf(p, sk) {
+    var lv = investedLvOf(p, sk.id)
+    if (lv < 1) return null
+    if (typeof S.atLevel === 'function') {
+      try { return S.atLevel(sk, lv) || sk } catch (e0) {}
+    }
+    return sk
+  }
   function skillListOf(p, jobId) {
     if (!jobId) return []
     var all = (typeof S.allForJob === 'function') ? S.allForJob(jobId) : S.forJob(jobId)
     var out = []
-    var i
+    var i, eff
     for (i = 0; i < all.length; i++) {
-      if (investedLvOf(p, all[i].id) >= 1) out.push(all[i])
+      eff = skillAtInvestedLvOf(p, all[i])
+      if (eff) out.push(eff)
     }
     // 2026-12-30 Lv.1 전 직업 공통 회피(구르기·스텝) — 직업 트리 밖 공통 스킬도 보유하면 HUD 쿨타임 목록에 넣는다
     var common = (typeof S.commonSkills === 'function') ? S.commonSkills() : []
     for (i = 0; i < common.length; i++) {
-      if (investedLvOf(p, common[i].id) >= 1) out.push(common[i])
+      eff = skillAtInvestedLvOf(p, common[i])
+      if (eff) out.push(eff)
     }
     return out
   }

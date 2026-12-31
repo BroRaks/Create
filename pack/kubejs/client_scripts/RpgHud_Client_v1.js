@@ -1718,6 +1718,19 @@
 
   // ── 위 줄 스킬 5칸 바 — 판/테두리 없이 수평 정중앙 · 키캡 글자만 ─────────
   //   2026-12-24 SP 12트리: view.list 는 SkillTabCore.getSlots() 의 장착 슬롯 5칸(빈 칸은 null).
+  // 2026-12-31 스킬 레벨 성장 — 쿨타임 막대 총량은 서버가 레벨 반영해 보낸 cdMs(rpg:hud_cd)를 우선 쓴다
+  function hudSkillCdTotal(id, sk) {
+    var list = cdState && cdState.skills ? cdState.skills : null
+    var i
+    if (list) {
+      for (i = 0; i < list.length; i++) {
+        if (String(list[i].id) === String(id) && Number(list[i].cdMs) > 0) return Number(list[i].cdMs)
+      }
+    }
+    var total = Number(sk && sk.cooldownMs)
+    if (!(total > 0)) total = Math.max(1, Number(sk && sk.cooldownSec || 1) * 1000)
+    return total
+  }
   function drawV5SkillBar(g, font, w, x0, y0, s, now, view, st) {
     if (!view || !st) return null
     var list = view.list
@@ -1744,8 +1757,7 @@
       }
       rem = (cdUntil[sk.id] || 0) - now
       if (rem < 0) rem = 0
-      total = Number(sk.cooldownMs)
-      if (!(total > 0)) total = Math.max(1, Number(sk.cooldownSec || 1) * 1000)
+      total = hudSkillCdTotal(sk.id, sk)
       locked = st.level < (sk.unlock || 1)
       cost = Math.max(0, Number(sk.manaCost) || 0)
       noMana = !locked && rem <= 0 && cost > 0 && st.mana < cost
@@ -1973,8 +1985,7 @@
         }
         rem = (cdUntil[sk.id] || 0) - now
         if (rem < 0) rem = 0
-        total = Number(sk.cooldownMs)
-        if (!(total > 0)) total = Math.max(1, Number(sk.cooldownSec || 1) * 1000)
+        total = hudSkillCdTotal(sk.id, sk)
         locked = st.level < (sk.unlock || 1)
         cost = Math.max(0, Number(sk.manaCost) || 0)
         noMana = !locked && rem <= 0 && cost > 0 && st.mana < cost
