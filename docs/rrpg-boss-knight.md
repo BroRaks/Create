@@ -118,6 +118,20 @@
 - 구현: `PATTERN_TIME_SCALE = { easy: 1.0, normal: 0.85, hard: 0.72 }` · `scalePatternTicks(diff, ticks)` 가 `Math.round(틱 × 배율)` 후 하한 60틱으로 클램프. 적용 지점 = `spinCooldownFor` · `fireChargedSpin` 유예 · `startFight.spinReady` · `motionCooldownOf` · `tryStartMotion` 유예 · `motionChanceOf`
 - 검증: `boss_tempo_qa/verify.py` → **22/22 ALL PASS** (QuickJS 실행 — 위 Before→After 전 수치 + 쉬움 100% 보존 단정)
 
+## 🎯 KN-2 도약 내려찍기 — 다인전 낙하 앵커 고정 (2027-01-01)
+
+형락님 지시: **`18번` 강철 기사 `KN-2` 다인전 낙하 위치 고정 보강** — `KN-2`(도약 내려찍기 · `3×3=9칸` · 어려움 전용)가 다인전에서 타깃/앵커가 중간에 바뀌거나 어긋날 수 있던 미검증 한계를 없앤다.
+
+- **단일 불변 앵커 잠금 (`RpgBossKnight_Server_v1.js`)**: `startKnightMotion('leap')` 발동 시작 순간 대상 플레이어 좌표를 `leapAnchorCell(tx, tz)` 로 1×1 셀 중심에 스냅하고 아레나 경계(`r − KN_LEAP_EDGE(1.0)` = 51)로 클램프해 `anchorX · anchorY · anchorZ`(셀 인덱스 `ix·iz` 포함)로 고정한다. `anchorY` 는 발동 순간 보스가 선 바닥 높이(= 도약 착지 높이).
+- **3요소 모두 같은 잠금 앵커만 참조**:
+  1. **예고 장판(통짜 3×3)** — 서버가 발동 순간 `WroughtnautBridge.anchor(boss, ax, ay, az)` → S2C 패킷 `raks_mobs:wroughtnaut_anchor` 로 아레나 전역(반경 128블록) 플레이어에게 앵커를 보내고, 클라 `WroughtnautFxHook` 이 그 앵커로 `V_LEAP_TELE` / `V_LEAP_IMPACT` 3×3 을 그린다(기존 '가장 가까운 플레이어' 추측 폐기 · 패킷 미수신 시에만 종전 추측 폴백).
+  2. **보스 도약 목표** — 비행 보간(`t 22~37`) · 착지(`t 42`) 좌표가 전부 `anchorX/anchorY/anchorZ`.
+  3. **착탄 판정(3×3)** — `t 42` 피격 칸 검사가 잠금 앵커에서 파생한 `ix±1 · iz±1` 셀과 넉백 기준점 `anchorX/anchorZ`.
+- **불변성**: 시작 이후 `getTarget()` 을 다시 읽지 않는다. 도약 중 대상이 죽거나 로그아웃·이탈하거나 다른 플레이어가 어그로를 끌어도 장판·착탄 위치는 그대로이며, 착탄 시점에 그 3×3 안에 있는 모든 아레나 플레이어가 맞는다.
+- **높이 고정 보강**: 종전에는 도약 중 보스가 하늘로 뜨면 예고 장판 높이가 보스 y 를 따라 올라갔으나, 이제 예고/착탄 장판은 잠금 앵커 높이(`anchorY`)만 사용한다.
+- **무변경**: `KN-1`/`KN-3`/`KN-4`·원작 모션/판정·`481a66d` 난이도 시간 배율(`1.00/0.85/0.72`)·`58c524a` 360° 바닥 장판 제거·`f50734a` 통짜 병합은 100% 그대로. 모션 duration(84틱)·판정 틱(42)·3×3 9칸·사운드도 무변경.
+- **파일**: `server_scripts/RpgBossKnight_Server_v1.js` · `mods-src/raks_mobs/.../network/WroughtnautAnchorPayload.java`(신규) · `compat/WroughtnautBridge.java`(`anchor` 추가) · `RaksMobs.java`(payload 등록) · `client/fx/WroughtnautFxHook.java`(앵커 수신·LEAP 앵커/높이 고정) · `pack/mods/raks_mobs-1.0.0.jar` 재빌드.
+
 ## QA
 
 - `steel_cataclysm_apply_work/qa/run_qa.py` → **ALL PASS** — ExactTileUnitTest 93건(Java 실제 컴파일 클래스) · Java↔Python 독립 원작 공식 교차 검증 15케이스(셀 집합 완전 일치) · QuickJS 강철 기사 SPIN + 기존 191건 회귀 · ASM 믹신 검증 · jar 엔트리 누락 0.

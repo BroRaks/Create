@@ -5,7 +5,10 @@ import com.ilexiconn.llibrary.server.animation.Animation;
 import com.ilexiconn.llibrary.server.animation.AnimationHandler;
 import com.ilexiconn.llibrary.server.animation.IAnimatedEntity;
 import com.raks.mobs.motion.WroughtnautMotions;
+import com.raks.mobs.network.WroughtnautAnchorPayload;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
+import net.neoforged.neoforge.network.PacketDistributor;
 
 /**
  * ⚔️ 강철 기사(mowziesmobs:ferrous_wroughtnaut) 전용 모션 서버 브리지 — KubeJS 서버 스크립트용 (2026-12-31).
@@ -16,6 +19,8 @@ import net.minecraft.world.entity.Entity;
  *      않으므로 서버 스케줄러가 반드시 지속틱 경과 후 이걸 호출해야 한다.
  *  · setVulnerable(boss, bool) — 원작 public 필드 vulnerable. true 인 동안 원작 hurt() 규칙
  *      (정면 220° 무효 · 등 뒤 140° 만 피해 · 피격 시 모션 취소)을 그대로 재사용한다.
+ *  · anchor(boss, ax, ay, az) — KN-2 도약의 잠금 앵커(3×3 중심)를 아레나 전역(반경 128) 플레이어에게 S2C 전송(2027-01-01).
+ *      클라 WroughtnautFxHook 이 예고/착탄 장판을 서버 착탄 판정과 같은 앵커로 그린다.
  *  · 그 외 전부 no-op/false — Mowzie's Mobs 미설치·다른 엔티티에 절대 예외를 던지지 않는다.
  *  · 생활 월드 격리: 이 브리지는 호출자가 넘긴 개체에만 동작한다 — 스크립트가 rrpg_boss_knight 태그 개체만 호출.
  */
@@ -70,6 +75,21 @@ public final class WroughtnautBridge {
         EntityWroughtnaut w = asBoss(boss);
         if (w == null) return false;
         return send(w, IAnimatedEntity.NO_ANIMATION);
+    }
+
+    /** KN-2 잠금 앵커(3×3 중심) S2C 브로드캐스트 — 아레나 전역(반경 128) 플레이어. 실패 시 false. */
+    public static boolean anchor(Entity boss, double ax, double ay, double az) {
+        EntityWroughtnaut w = asBoss(boss);
+        if (w == null) return false;
+        if (!(Double.isFinite(ax) && Double.isFinite(ay) && Double.isFinite(az))) return false;
+        try {
+            if (!(w.level() instanceof ServerLevel sl)) return false;
+            PacketDistributor.sendToPlayersNear(sl, null, ax, ay + 2.0, az, 128.0,
+                    new WroughtnautAnchorPayload(w.getId(), WroughtnautMotions.ID_LEAP, ax, ay, az));
+            return true;
+        } catch (Throwable t) {
+            return false;
+        }
     }
 
     /** 원작 vulnerable 필드 설정 — 후딜 약점 창(등 뒤 140° 만 피해). */

@@ -7,6 +7,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 
 import java.util.List;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * ⚔️ 강철 기사 (mowziesmobs:ferrous_wroughtnaut) — C안(백금 황금 기사단) 1:1 정확한 피격 칸 바닥 장판 (클라이언트 전용).
@@ -43,7 +44,12 @@ public final class WroughtnautFxHook {
             if (self.isRemoved() || !self.isAlive()) return;
             if (!self.getTags().contains(BOSS_TAG)) return;
             Animation a = anim.getAnimation();
-            if (a == null || a == IAnimatedEntity.NO_ANIMATION) { resetAnchor(); return; }
+            int selfId = self.getId();
+            if (a == null || a == IAnimatedEntity.NO_ANIMATION) {
+                if (lastDur == WroughtnautPatterns.DUR_LEAP) ANCHORS.remove(selfId);
+                resetAnchor();
+                return;
+            }
             double yaw = self.getYRot();
             try {
                 if (self instanceof LivingEntity) yaw = ((LivingEntity) self).yBodyRot;
@@ -53,13 +59,28 @@ public final class WroughtnautFxHook {
             if (WroughtnautPatterns.isMotionDuration(dur)) {
                 // 전용 모션(72/84/96/58) — 기준점 고정이 필요하다(권선 예고·3×3 대상 칸).
                 boolean fresh = (dur != lastDur) || (tk <= lastTick) || Double.isNaN(anchorX);
-                if (fresh) initAnchor(self, dur, yaw);
+                if (dur == WroughtnautPatterns.DUR_LEAP) {
+                    // KN-2 — 서버가 발동 순간 잠근 불변 앵커(예고 장판·도약 목표·착탄 3×3 공용)를 우선 사용한다.
+                    //   다인전에서도 '가장 가까운 플레이어' 추측 대신 서버 착탄 판정과 같은 3×3 을 그린다.
+                    Anchor sync = liveAnchor(selfId);
+                    if (sync != null) {
+                        anchorX = sync.x;
+                        anchorY = sync.y;
+                        anchorZ = sync.z;
+                    } else if (fresh) {
+                        initAnchor(self, dur, yaw);
+                    }
+                } else if (fresh) {
+                    initAnchor(self, dur, yaw);
+                }
                 double ax = anchorX, az = anchorZ;
                 if (dur == WroughtnautPatterns.DUR_CYCLONE) { ax = self.getX(); az = self.getZ(); }
                 double cellX = Math.floor(self.getX()) + 0.5;
                 double cellZ = Math.floor(self.getZ()) + 0.5;
                 List<WroughtnautPatterns.Spec> specs = WroughtnautPatterns.evaluateMotion(dur, tk, ax, az, cellX, cellZ);
-                emitSpecs(specs, self.getX(), self.getY(), self.getZ(), yaw);
+                // KN-2 는 도약 중 보스가 하늘로 떠도 예고 장판이 따라 올라가지 않도록 잠금 앵커 높이(anchorY)를 쓴다.
+                double ey = (dur == WroughtnautPatterns.DUR_LEAP) ? anchorY : self.getY();
+                emitSpecs(specs, self.getX(), ey, self.getZ(), yaw);
                 lastDur = dur;
                 lastTick = tk;
                 return;
@@ -72,12 +93,50 @@ public final class WroughtnautFxHook {
     // ── 전용 모션 기준점(앙커) — 클라 전용 상태. 새 시전(틱 리셋·duration 변경)마다 다시 잡는다. ──
     private static int lastDur = -1;
     private static int lastTick = -1;
-    private static double anchorX = Double.NaN, anchorZ = Double.NaN;
+    private static double anchorX = Double.NaN, anchorY = Double.NaN, anchorZ = Double.NaN;
+
+    // ── KN-2 잠금 앵커 S2C 수신 저장소 (2027-01-01) — 서버 WroughtnautBridge.anchor 가 보낸 3×3 중심. ──
+    /** 앵커 TTL(ms) — KN-2 모션(84틱=4.2초)보다 길고 다음 도약 쿨(≥7.9초)보다 짧다. */
+    public static final long ANCHOR_TTL_MS = 6000L;
+
+    private static final class Anchor {
+        final double x, y, z;
+        final long atNanos;
+        Anchor(double x, double y, double z, long atNanos) {
+            this.x = x;
+            this.y = y;
+            this.z = z;
+            this.atNanos = atNanos;
+        }
+    }
+
+    private static final ConcurrentHashMap<Integer, Anchor> ANCHORS = new ConcurrentHashMap<>();
+
+    /** 서버 잠금 앵커 수신 — KN-2(전용 모션 id 1)만. 실패해도 절대 예외를 던지지 않는다. */
+    public static void onAnchor(int entityId, int motionId, double ax, double ay, double az) {
+        try {
+            if (motionId != 1) return;
+            if (!(Double.isFinite(ax) && Double.isFinite(ay) && Double.isFinite(az))) return;
+            ANCHORS.put(entityId, new Anchor(ax, ay, az, System.nanoTime()));
+        } catch (Throwable ignored) {}
+    }
+
+    private static Anchor liveAnchor(int entityId) {
+        Anchor a = ANCHORS.get(entityId);
+        if (a == null) return null;
+        long age = System.nanoTime() - a.atNanos;
+        if (age < 0L || age > ANCHOR_TTL_MS * 1_000_000L) {
+            ANCHORS.remove(entityId, a);
+            return null;
+        }
+        return a;
+    }
 
     private static void resetAnchor() {
         lastDur = -1;
         lastTick = -1;
         anchorX = Double.NaN;
+        anchorY = Double.NaN;
         anchorZ = Double.NaN;
     }
 
@@ -87,20 +146,24 @@ public final class WroughtnautFxHook {
             double[] cell = nearestPlayerCell(self);
             anchorX = cell[0];
             anchorZ = cell[1];
-        } else if (dur == WroughtnautPatterns.DUR_RUSH) {
+            anchorY = cell[2];
+            return;
+        }
+        if (dur == WroughtnautPatterns.DUR_RUSH) {
             anchorX = Math.floor(self.getX()) + 0.5;
             anchorZ = Math.floor(self.getZ()) + 0.5;
         } else {
             anchorX = self.getX();
             anchorZ = self.getZ();
         }
+        anchorY = self.getY();
     }
 
-    /** KN-2 예고 3×3 중심 — 시전 순간 보스와 가장 가까운 플레이어(16블록 이내)의 블록 칸 중심. */
+    /** KN-2 폴백(서버 앵커 패킷 미수신 시) — 시전 순간 보스와 가장 가까운 플레이어(16블록 이내)의 블록 칸 중심 + 그 높이. */
     private static double[] nearestPlayerCell(Entity self) {
-        double bx = Math.floor(self.getX()) + 0.5, bz = Math.floor(self.getZ()) + 0.5;
+        double bx = Math.floor(self.getX()) + 0.5, bz = Math.floor(self.getZ()) + 0.5, by = self.getY();
         try {
-            if (self.level() == null) return new double[] { bx, bz };
+            if (self.level() == null) return new double[] { bx, bz, by };
             List<?> pls = self.level().players();
             double best = 16.0 * 16.0;
             boolean found = false;
@@ -111,11 +174,11 @@ public final class WroughtnautFxHook {
                 if (!p.isAlive()) continue;
                 double dx = p.getX() - self.getX(), dz = p.getZ() - self.getZ();
                 double d2 = dx * dx + dz * dz;
-                if (d2 < best) { best = d2; bx = Math.floor(p.getX()) + 0.5; bz = Math.floor(p.getZ()) + 0.5; found = true; }
+                if (d2 < best) { best = d2; bx = Math.floor(p.getX()) + 0.5; bz = Math.floor(p.getZ()) + 0.5; by = p.getY(); found = true; }
             }
-            if (!found) { bx = Math.floor(self.getX()) + 0.5; bz = Math.floor(self.getZ()) + 0.5; }
+            if (!found) { bx = Math.floor(self.getX()) + 0.5; bz = Math.floor(self.getZ()) + 0.5; by = self.getY(); }
         } catch (Throwable ignored) {}
-        return new double[] { bx, bz };
+        return new double[] { bx, bz, by };
     }
 
     /** Spec 목록 → RaksFx.knightFx (절대 기준점 오버라이드 지원). */

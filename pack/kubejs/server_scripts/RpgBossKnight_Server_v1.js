@@ -1236,6 +1236,8 @@
   var KN_MOTION_CHANCE = 0.22       // 유휴 틱마다 전용 모션 시작 확률(원작 AI 패턴과 번갈아 나오게)
   var KN_DASH_LEN = 12              // KN-1 돌진 칸 수
   var KN_ARENA_EDGE = 2.0           // 아레나 성벽(r=52) 안쪽 여유
+  var KN_LEAP_HALF = 1.5            // KN-2 도약 3×3 반폭 (클라 WroughtnautPatterns.LEAP_HALF 와 동일)
+  var KN_LEAP_EDGE = 1.0            // KN-2 잠금 앵커 중심을 성벽(r=52) 안쪽 r−1 로 클램프하는 여유
   var KN_BRIDGE_TRIED = false
   var KN_BRIDGE = null
   function knightBridge() {
@@ -1258,6 +1260,12 @@
     var bk = knightBridge()
     if (!bk) return false
     try { return !!bk.setVulnerable(boss, !!v) } catch (e) { warnOnce('motion_vuln', e); return false }
+  }
+  // KN-2 잠금 앵커(anchorX/Y/Z) S2C — 클라 예고 장판이 서버 착탄 3×3 과 같은 앵커를 쓰게 한다(2027-01-01)
+  function motionBridgeAnchor(boss, ax, ay, az) {
+    var bk = knightBridge()
+    if (!bk) return false
+    try { return !!bk.anchor(boss, Number(ax), Number(ay), Number(az)) } catch (e) { warnOnce('motion_anchor', e); return false }
   }
   function motionEnabled(diff, key) {
     var t = MOTION_DIFF[diff]
@@ -1340,12 +1348,37 @@
     }
     return true
   }
-  function leapSpaceOk(boss, tgt) {
-    var ix = Math.floor(Number(tgt.x)), iz = Math.floor(Number(tgt.z))
+  // KN-2 불변 앵커 — 발동 순간 대상 좌표를 1×1 셀(중심 cx/cz)로 스냅하고 아레나 경계(r−KN_LEAP_EDGE)로 클램프.
+  //   이후 예고 장판(S2C 앵커) · 보스 도약 목표 · 착탄 3×3 판정은 모두 이 값만 참조한다(대상 변경·사망·이탈에도 불변).
+  function leapAnchorCell(tx, tz) {
+    var ix = Math.floor(Number(tx)), iz = Math.floor(Number(tz))
+    if (!isFinite(ix) || !isFinite(iz)) { ix = Math.floor(ARENA.x); iz = Math.floor(ARENA.z) }
+    var lim = ARENA.r - KN_LEAP_EDGE
+    var lim2 = lim * lim
     var cx = ix + 0.5, cz = iz + 0.5
-    var lim = ARENA.r - 1.0
     var dx = cx - ARENA.x, dz = cz - ARENA.z
-    return (dx * dx + dz * dz) <= lim * lim
+    var d2 = dx * dx + dz * dz
+    if (d2 > lim2) {
+      var d = Math.sqrt(d2)
+      if (d < 1e-6) { cx = ARENA.x; cz = ARENA.z } else { cx = ARENA.x + dx / d * lim; cz = ARENA.z + dz / d * lim }
+      ix = Math.floor(cx); iz = Math.floor(cz)
+      var cix = Math.floor(ARENA.x), ciz = Math.floor(ARENA.z)
+      var k
+      for (k = 0; k < 8; k++) {
+        cx = ix + 0.5; cz = iz + 0.5
+        var ex = cx - ARENA.x, ez = cz - ARENA.z
+        if (ex * ex + ez * ez <= lim2 + 1e-9) break
+        if (ix !== cix) ix += (ix > cix ? -1 : 1)
+        if (iz !== ciz) iz += (iz > ciz ? -1 : 1)
+      }
+    }
+    return { ix: ix, iz: iz, cx: ix + 0.5, cz: iz + 0.5 }
+  }
+  function leapSpaceOk(boss, tgt) {
+    var cell = leapAnchorCell(tgt.x, tgt.z)
+    var lim = ARENA.r - KN_LEAP_EDGE
+    var dx = cell.cx - ARENA.x, dz = cell.cz - ARENA.z
+    return (dx * dx + dz * dz) <= lim * lim + 1e-9
   }
   // ── 발동 판정 — 유휴·거리·쿨·난이도 확인 후 후보 중 하나를 무작위로 시작 ──
   function tryStartMotion(server, f) {
@@ -1397,14 +1430,23 @@
       knightSetPos(boss, data.cx, data.y, data.cz)
       knightSetYaw(boss, yawOfDir(ax.x, ax.z))
     } else if (key === 'leap') {
-      data.ix = Math.floor(Number(tgt.x))
-      data.iz = Math.floor(Number(tgt.z))
-      data.cx = data.ix + 0.5
-      data.cz = data.iz + 0.5
+      // ── KN-2 단일 불변 앵커 잠금 (2027-01-01) ──
+      //   발동 시작 시점의 대상 플레이어 좌표를 셀 중심으로 스냅 + 아레나 경계 클램프 후 고정한다.
+      //   예고 장판(anchor S2C) · 보스 도약 목표 · 착탄 3×3 판정 모두 이 잠금 값만 참조한다.
+      var lc = leapAnchorCell(Number(tgt.x), Number(tgt.z))
+      data.ix = lc.ix
+      data.iz = lc.iz
+      data.anchorX = lc.cx
+      data.anchorY = Number(boss.y)
+      data.anchorZ = lc.cz
+      data.anchorLocked = true
+      data.cx = data.anchorX
+      data.cz = data.anchorZ
       data.x0 = Number(boss.x)
-      data.y0 = Number(boss.y)
+      data.y0 = data.anchorY
       data.z0 = Number(boss.z)
-      knightSetYaw(boss, yawOfDir(data.cx - data.x0, data.cz - data.z0))
+      data.yaw = yawOfDir(data.anchorX - data.x0, data.anchorZ - data.z0)
+      knightSetYaw(boss, data.yaw)
     } else if (key === 'cyclone') {
       data.cx = Number(boss.x)
       data.cz = Number(boss.z)
@@ -1415,6 +1457,7 @@
       data.yaw = yawOfDir(Number(tgt.x) - Number(boss.x), Number(tgt.z) - Number(boss.z))
       knightSetYaw(boss, data.yaw)
     }
+    if (key === 'leap' && data.anchorLocked) motionBridgeAnchor(boss, data.anchorX, data.anchorY, data.anchorZ)
     if (!motionBridgePlay(boss, def.id)) return false
     f.motion = m
     var cd = motionCooldownOf(f.diff, boss, key)
@@ -1506,33 +1549,40 @@
     }
     if (m.key === 'leap') {
       atk = knightAtk(boss)
-      if (t === 0) knightSound(server, 'shout2', 1.0, 1.0, d.x0, d.y0 + 3, d.z0)
-      if (t === 8) knightSound(server, 'creak', 0.9, 0.9, d.x0, d.y0 + 3, d.z0)
-      if (t === 18) knightSound(server, 'grunt1', 1.0, 1.0, d.x0, d.y0 + 3, d.z0)
-      if (t === 22) knightSound(server, 'whoosh', 1.0, 0.9, d.x0, d.y0 + 3, d.z0)
+      // ── KN-2 잠금 앵커 전용 참조 (2027-01-01) ──
+      //   시작 순간 고정한 lkX/lkY/lkZ · 셀(lkIx/lkIz) 만 쓴다. 이후 getTarget() 을 다시 읽지 않으므로
+      //   대상이 죽거나 로그아웃·이탈하거나 다른 플레이어가 어그로를 끌어도 장판·도약 목표·착탄 판정은 절대 튀지 않는다.
+      var lkX = Number(d.anchorX), lkY = Number(d.anchorY), lkZ = Number(d.anchorZ)
+      var lkIx = Number(d.ix), lkIz = Number(d.iz)
+      if (!isFinite(lkX) || !isFinite(lkZ)) { lkX = Number(d.cx); lkZ = Number(d.cz); lkIx = Math.floor(lkX); lkIz = Math.floor(lkZ) }
+      if (!isFinite(lkY)) lkY = Number(d.y0)
+      if (t === 0) knightSound(server, 'shout2', 1.0, 1.0, d.x0, lkY + 3, d.z0)
+      if (t === 8) knightSound(server, 'creak', 0.9, 0.9, d.x0, lkY + 3, d.z0)
+      if (t === 18) knightSound(server, 'grunt1', 1.0, 1.0, d.x0, lkY + 3, d.z0)
+      if (t === 22) knightSound(server, 'whoosh', 1.0, 0.9, d.x0, lkY + 3, d.z0)
       if (t >= 22 && t <= 37) {
         var u = (t - 22) / 15.0
-        var hx = d.x0 + (d.cx - d.x0) * u
-        var hz = d.z0 + (d.cz - d.z0) * u
-        var hy = d.y0 + 7.0 * Math.sin(Math.PI * u)
+        var hx = d.x0 + (lkX - d.x0) * u
+        var hz = d.z0 + (lkZ - d.z0) * u
+        var hy = lkY + 7.0 * Math.sin(Math.PI * u)
         knightSetPos(boss, hx, hy, hz)
       }
       if (t >= 38 && t <= 41) {
         var u2 = (t - 37) / 4.0
-        knightSetPos(boss, d.cx, d.y0 + 7.0 * (1.0 - u2) * 0.55, d.cz)
+        knightSetPos(boss, lkX, lkY + 7.0 * (1.0 - u2) * 0.55, lkZ)
       }
-      if (t === 40) knightSound(server, 'swing2', 1.0, 1.0, d.cx, d.y0 + 4, d.cz)
+      if (t === 40) knightSound(server, 'swing2', 1.0, 1.0, lkX, lkY + 4, lkZ)
       if (t === 42) {
-        knightSetPos(boss, d.cx, d.y0, d.cz)
-        knightSound(server, 'axe_land', 1.1, 0.95, d.cx, d.y0 + 1, d.cz)
-        knightSound(server, 'step', 1.0, 0.9, d.cx, d.y0 + 1, d.cz)
+        knightSetPos(boss, lkX, lkY, lkZ)
+        knightSound(server, 'axe_land', 1.1, 0.95, lkX, lkY + 1, lkZ)
+        knightSound(server, 'step', 1.0, 0.9, lkX, lkY + 1, lkZ)
         list = arenaPlayers(server, 2)
         for (i = 0; i < list.length; i++) {
           p = list[i]
           if (!p || !alive(p)) continue
           var pix = Math.floor(Number(p.x)), piz = Math.floor(Number(p.z))
-          if (pix < d.ix - 1 || pix > d.ix + 1 || piz < d.iz - 1 || piz > d.iz + 1) continue
-          kbx = Number(p.x) - d.cx; kbz = Number(p.z) - d.cz
+          if (pix < lkIx - 1 || pix > lkIx + 1 || piz < lkIz - 1 || piz > lkIz + 1) continue
+          kbx = Number(p.x) - lkX; kbz = Number(p.z) - lkZ
           var kl = Math.sqrt(kbx * kbx + kbz * kbz)
           if (kl < 0.05) { kbx = 0; kbz = 1; kl = 1 } else { kbx /= kl; kbz /= kl }
           if (knightHit(server, boss, p, atk * 1.5, kbx, kbz, 1.4)) m.hitSet[playerKey(p)] = true
@@ -1540,8 +1590,8 @@
         }
       }
       if (t === 45) motionBridgeVuln(boss, true)
-      if (t === 58) knightSound(server, 'pull1', 0.8, 1.0, d.cx, d.y0 + 3, d.cz)
-      if (t === 68) knightSound(server, 'release2', 0.8, 1.0, d.cx, d.y0 + 3, d.cz)
+      if (t === 58) knightSound(server, 'pull1', 0.8, 1.0, lkX, lkY + 3, lkZ)
+      if (t === 68) knightSound(server, 'release2', 0.8, 1.0, lkX, lkY + 3, lkZ)
       if (t >= m.duration - 1) { motionBridgeVuln(boss, false); motionBridgeStop(boss); f.motion = null }
       return
     }
@@ -2045,6 +2095,10 @@
     tickKnightMotion: tickKnightMotion,
     cleanupKnightMotion: cleanupKnightMotion,
     rushSpaceOk: rushSpaceOk,
+    leapAnchorCell: leapAnchorCell,
+    leapSpaceOk: leapSpaceOk,
+    KN_LEAP_HALF: KN_LEAP_HALF,
+    KN_LEAP_EDGE: KN_LEAP_EDGE,
     knightBridge: knightBridge
   }
   try {
