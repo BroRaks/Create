@@ -191,6 +191,37 @@ FTB Chunks 는 **팀 기준**으로 땅을 보호합니다. 파티를 만들면 
 * 파티장은 위임 없이 나갈 수 없고(FTB 규칙), 해산은 파티장만.
 * 다른 스크립트(생활·상점·랭킹)는 건드리지 않습니다. 생활 수첩의 파티 탭 연결만 바꿨습니다.
 
+## 🔔 알림음 — 디스코드풍 6종 (2027-01-01 · 19번 · main only · 릴리즈 없음)
+
+형락님: 개선 10종 중 **19번 「파티 초대/수락 음성(디스코드풍) 알림음 통일」**.
+파티·그룹 보이스의 초대·수락·거절·탈퇴·강퇴·보이스 입장/퇴장 알림을 **같은 6종 음원**(외부 CC0 · 합성음 0)으로 맞추고
+`RaksAudio` 의 **「알림 / 시스템」(`notify`)** 볼륨 배율을 따르게 했다. `startup`·`PATCH_NOTES.txt`·새 명령어 없음.
+
+| 이벤트 | 알림음 키 | 소리 id | Kenney 원본 (CC0) | 느낌 |
+|---|---|---|---|---|
+| 파티/그룹 초대 도착 · 가입 신청 도착 | `invite` | `kubejs:party.invite` | `question_003` | 상승 3음 차임(1981→2627→3725Hz · 0.33s) |
+| 초대 수락 · 가입 성공 · 일반 성공(`ok`) | `accept` | `kubejs:party.accept` | `confirmation_001` | 상승 4음 확인음(387→1184Hz · 0.29s) |
+| 초대/신청 거절 · 오류(`err`) | `decline` | `kubejs:party.decline` | `question_002` | 하강 3음(775→516Hz · 0.33s) |
+| 파티 탈퇴 · 강퇴 · 해산 | `leave` | `kubejs:party.leave` | `question_004` | 낮은 하강 3음(495→258Hz · 0.33s) |
+| 보이스 입장(파티 보이스 켜기 · 그룹 가입) | `voice_join` | `kubejs:party.voice_join` | `maximize_001` | 상승 스윕(0.26s · 끝 45ms 페이드아웃) |
+| 보이스 퇴장(파티 보이스 끄기 · 그룹 나가기/추방/해산) | `voice_leave` | `kubejs:party.voice_leave` | `minimize_001` | 하강 스윕(0.26s) |
+
+- **음원 출처/라이선스** — Kenney 「Interface Sounds」 1.0 (www.kenney.nl · CC0 1.0 · https://opengameart.org/content/interface-sounds).
+  원본 OGG 에 게인(6종 A-weighted RMS −15 dBFS 로 균등)·`maximize_001` 끝 페이드아웃만 하고 mono 44.1kHz Vorbis(q5)로 다시 인코딩.
+  파일 `assets/kubejs/sounds/party/*.ogg`(6) · `CREDITS.txt` · `assets/kubejs/sounds.json` 에 `party.*` 6종 등록.
+  생성기(저장소 밖) `party_sound_work/gen/build_party_sfx.py` — 파형 합성 코드 없음.
+- **재생 (클라)** — `Party_Client_v2.js` / `VoiceGroup_Client_v1.js` 의 `PARTY_SFX` 표 · `notifySfx(key)` 가
+  `global.RaksAudio.cli.playByName(id, pitch, 'notify', 0.5)` 로 재생(`전체 × 알림` 배율 · 0%·음소거면 무음). `RaksAudio.cli` 가 없으면 직접 재생 폴백.
+  바닐라 `NOTE_BLOCK_PLING`/`NOTE_BLOCK_BASS`(상태 ok/err 소리)는 이 파일들에서 모두 걷어냈다.
+- **어디서 우나 (서버)**
+  - 상태(`party:state`)의 `sfx` 칸 — 본인 동작의 결과: `ok`→`accept`, `err`→`decline` 이 기본이고 이벤트별 지정(`decline`/`leave`/`voice_join`/`voice_leave`).
+    `sfx='none'` 이면 무음(다른 경로로 같은 소리를 낼 때 이중 재생 방지).
+  - 패킷 `party:sfx { key }` — 남의 동작으로 생기는 알림: 초대 도착(`inviteNotice` · 초대 하나당 1회, sweep 중복 0) · 가입 신청(`notifyJoinRequest` → 온라인 파티원) · 강퇴된 사람(`leave` + 채팅 한 줄) · 파티 보이스 토글을 다른 온라인 파티원에게(`voice_join`/`voice_leave`).
+- **중복 방지** — 같은 키는 `cd`(invite/accept/decline/leave 1200ms · voice_join/voice_leave 700ms) 안에 한 번만.
+  서버도 같은 이벤트를 상태와 패킷으로 겹쳐 보내지 않는다(받는 사람 한 명당 한 경로).
+- **적용** — `startup` 무변경: 서버 `/reload` + 클라 `F3+T`(새 소리 파일·sounds.json) 또는 재접속.
+- **QA** — `party_sound_qa/run_qa.py` (187/187) · `audit_qa/run_all.py` 9/9 ALL PASS.
+
 ## 미리보기 · QA
 
 ```

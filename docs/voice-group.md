@@ -156,6 +156,20 @@ client/server 스크립트는 `global` 에 새 키를 만들지 않습니다(sta
   (2026-12-21 형락님 — 음성 설정을 열던 `C` 키(`key.plasmovoice.settings`)는 빼고, 음성 설정 화면은 **메뉴 › 마이크 설정** 카드가 엽니다. `VoiceSettingsKey_Client_v1.js` 가 그 키매핑을 `unknown` 으로 풀고, `Menu_Client_v1.js` 가 `VoiceGroupShared.cli.openVoiceSettings()` 로 엽니다. 2026-12-23 — 카드를 눌러도 아무 반응이 없던 것은 `mc.setScreen(new VoiceSettingsScreen(inst))` 가 타입 불일치로 예외를 내고 try/catch 에 삼켜졌기 때문입니다 → `VoiceScreens.INSTANCE.openSettings(inst)` 로 고치고, 모드 미설치·예외 때는 메뉴 화면 아래 줄에 안내 문구를 띄웁니다.)
 - 서버 응답이 없어도 `` ` `` 를 누른 뒤 3초가 지나면 빈 화면으로라도 열립니다.
 
+## 🔔 알림음 — 파티와 같은 디스코드풍 6종 (2027-01-01 · 19번)
+
+- 그룹 보이스도 파티와 **같은 6종 음원**(`assets/kubejs/sounds/party/*.ogg` · Kenney Interface Sounds CC0 · 합성음 0)을 쓴다 — `docs/party.md` 의 「🔔 알림음」 표 참고.
+- 재생: `VoiceGroup_Client_v1.js` 의 `PARTY_SFX` · `notifySfx(key)` → `global.RaksAudio.cli.playByName(id, pitch, 'notify', 0.5)` (**「알림 / 시스템」** 볼륨 배율). 바닐라 `NOTE_BLOCK_PLING`/`NOTE_BLOCK_BASS` 제거.
+- 패킷 `vg:sfx { key }` (서버 → 클라 · `VoiceGroup_Server_v1.js` 의 `sendSfx`/`sendGroupSfx`) · 상태 `vg:state.sfx` 칸.
+  - **초대 도착 · 가입 신청 도착** → 받는 사람에게 `invite` (초대 하나당 1회 — sweep 중복 0)
+  - **그룹 입장** (`joinGroupFor` · 초대 수락 · 공개 그룹 바로 가입 · 신청 수락) → 본인 상태 `voice_join` + 같은 그룹의 다른 온라인 그룹원에게 `vg:sfx voice_join`
+  - **초대 거절** → 본인 상태 `decline` · **신청 거절** → 신청자 `vg:sfx decline` + (화면 열려 있으면) 상태 `sfx='none'` · 처리한 사람 상태 `decline`
+  - **나가기 · 추방 · 해산** → 본인 상태 `voice_leave` + 남은 그룹원에게 `vg:sfx voice_leave` · 추방된 사람에게는 채팅 한 줄(`[그룹] 「X」 그룹 보이스에서 내보내졌습니다.`) + `vg:sfx voice_leave`
+  - 그 밖의 성공은 상태 `ok`→`accept`, 오류는 `err`→`decline`
+- 한 사람에게 같은 소리가 두 번 가지 않도록 수락·추방을 처리한 본인은 브로드캐스트에서 빼고(상태 sfx 로만), 상대가 화면을 열고 있으면 `pushIfOpen(..., 'none')` 으로 상태 소리를 끈다. 클라도 같은 키를 쿨다운(1200ms · voice_* 700ms)으로 한 번만 울린다.
+- QA: `party_sound_qa/run_qa.py` — 서버 47검사 · 클라 95검사 포함 187/187.
+- 참고: 그룹 보이스 채널 상수를 `VoiceGroup_Shared_v1.js`(startup) 밖에 리터럴 `'vg:sfx'` 로 둔 탓에 옛 `voicegroup_qa` 의 「채널은 S.PACKET_* 로만」 정적 검사 1건이 새로 걸린다(재시작 없는 반영을 위해 startup 무변경 선택 · 채널 일치는 `audit_qa` 가 검사).
+
 ## QA
 
 ```bash

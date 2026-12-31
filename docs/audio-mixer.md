@@ -24,7 +24,7 @@
 |---|---|---|---|
 | `master` | 전체 | 모든 카테고리에 함께 곱함 (자체 소리는 없음 · 미리듣기 없음) | ×1 |
 | `ui` | UI / 메뉴 | 클라 20개 스크립트의 UI 클릭·열기 소리 | `forUI(ev, pitch)` 원래 값 **0.25** |
-| `notify` | 알림 / 시스템 | `Profile_Server_v18.js` 칭호 해금음(0.6) · `ItemCleanup_Server_v1.js` 바닥 청소 카운트다운(1.0) | 원래 값 |
+| `notify` | 알림 / 시스템 | `Profile_Server_v18.js` 칭호 해금음(0.6) · `ItemCleanup_Server_v1.js` 바닥 청소 카운트다운(1.0) · **`Party_Client_v2.js`·`VoiceGroup_Client_v1.js` 파티/그룹 보이스 알림음 `kubejs:party.*` 6종(0.5 · 2027-01-01 19번)** | 원래 값 |
 | `fishing` | 낚시 | `Fishing_Server_v1.js` 입질·포획·전설/신화 알림(±) · `Fishing_Client_v1.js` 미니게임 시작(0.25)·릴 감기 녹음(0.24~0.30) | 원래 값 |
 | `boss` | 보스 / 전투 | `RpgBossSpore_Server_v1.js`·`RpgBossVoid_Server_v1.js` 보스 경고/공격 연출 · `RpgMageCast_Server_v1.js`·`RpgFastBow_Server_v1.js`·`RpgPotion_Server_v1.js` 전투 스킬 소리 | 원래 값 |
 | `life` | 생활 / 제작 | `Life_Server_v6.js` 생활 레벨업·농사 소리 · `Forge_Server_v9.js` 강화 연출(모루·레벨업·폭발…) | 원래 값 |
@@ -39,6 +39,7 @@
 - **`Chat_*` · `RRPG_*` · `RpgSkill*` · `RpgArmor*` 는 보호 파일이라 건드리지 않았다.**
   - 채팅 알림음: `Chat_Client_v1.js`·`Chat_Server_v1.js` 코드 스캔 결과 실제 소리 호출이 없다(그래서 「채팅/알림」 카테고리는 만들지 않고 실제 서버 알림음 2곳을 「알림 / 시스템」으로 묶었다).
   - 스킬 소리 중 `RpgSkill_Server_v1.js`·`RpgSkillFx_Server_v1.js`·`RpgSkillTierFx_Server_v1.js`(보호)가 내는 소리는 어느 슬라이더에도 곱해지지 않는다.
+  - 파티/그룹 보이스 알림음(19번 · 2027-01-01): `Party_Client_v2.js`·`VoiceGroup_Client_v1.js` 가 `RaksAudio.cli.playByName('kubejs:party.<키>', 1.0, 'notify', 0.5)` 로 재생한다 — **「알림 / 시스템」** 슬라이더(전체 × 알림)를 그대로 따르고, 0%·음소거면 재생하지 않는다. 음원은 Kenney Interface Sounds(CC0) 6종(`assets/kubejs/sounds/party/`). 자세한 표는 `docs/party.md` 「🔔 알림음」.
   - `RpgLevel_Server_v1.js`·`RpgJob_Server_v1.js` 의 레벨업 `playNotifySound(SE.X, 1.0, 1.0)` 은 인자 3개(1.21.1 시그니처는 4개)라 원래부터 조용한 호출이어서 손대지 않았다.
 
 ## 화면 — 「사운드 설정」

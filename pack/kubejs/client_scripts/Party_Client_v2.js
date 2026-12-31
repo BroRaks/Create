@@ -742,6 +742,66 @@
     } catch (e) {}
   }
 
+  // ══════════════════════════════════════════════════════════════
+  //  🔔 19번 — 파티 알림음(디스코드풍) 통일
+  //    · 음원 Kenney 「Interface Sounds」 (CC0 1.0 · www.kenney.nl) 원본 — 합성음 없음
+  //      assets/kubejs/sounds/party/{invite,accept,decline,leave,voice_join,voice_leave}.ogg (mono 44.1kHz · A-weighted −15 dBFS)
+  //    · 재생 global.RaksAudio.cli.playByName(id, pitch, 'notify', vol)
+  //      → 「알림 / 시스템」 볼륨(전체 × 알림) 배율이 곱해지고, 0% · 음소거면 재생하지 않는다
+  //    · 중복 방지 같은 키는 cd(ms) 안에 한 번만 — 서버도 같은 이벤트를 상태(msg)와 패킷으로 겹쳐 보내지 않는다
+  //      (패킷 키는 Party_Server_v2.js 의 sendSfx · 상태의 sfx 칸 — 두 파일의 키 이름이 같아야 한다)
+  // ══════════════════════════════════════════════════════════════
+  var PARTY_SFX = {
+    invite:      { id: 'kubejs:party.invite',      pitch: 1.0, vol: 0.50, cd: 1200 },
+    accept:      { id: 'kubejs:party.accept',      pitch: 1.0, vol: 0.50, cd: 1200 },
+    decline:     { id: 'kubejs:party.decline',     pitch: 1.0, vol: 0.50, cd: 1200 },
+    leave:       { id: 'kubejs:party.leave',       pitch: 1.0, vol: 0.50, cd: 1200 },
+    voice_join:  { id: 'kubejs:party.voice_join',  pitch: 1.0, vol: 0.50, cd: 700 },
+    voice_leave: { id: 'kubejs:party.voice_leave', pitch: 1.0, vol: 0.50, cd: 700 }
+  }
+  var sfxLastAt = {}
+  var McSfxEvent = null
+  var McSfxRL = null
+
+  function playSfxDirect(id, pitch, vol) {
+    try {
+      if (!McSfxEvent) McSfxEvent = Java.loadClass('net.minecraft.sounds.SoundEvent')
+      if (!McSfxRL) McSfxRL = Java.loadClass('net.minecraft.resources.ResourceLocation')
+      var ev = McSfxEvent.createVariableRangeEvent(McSfxRL.parse(String(id)))
+      if (!ev || !mc || typeof mc.getSoundManager !== 'function') return false
+      mc.getSoundManager().play(McSimpleSound.forUI(ev, pitch, vol))
+      return true
+    } catch (e) { return false }
+  }
+
+  // 알림음 하나 재생 — 키를 모르거나 쿨다운 중이면 아무것도 하지 않는다
+  function notifySfx(key) {
+    var k = String(key || '')
+    if (!k || k === 'none') return false
+    var def = PARTY_SFX[k]
+    if (!def) return false
+    var now = Date.now()
+    if (sfxLastAt[k] && (now - sfxLastAt[k]) < def.cd) return false
+    sfxLastAt[k] = now
+    try {
+      var ra = (typeof global !== 'undefined' && global) ? global.RaksAudio : null
+      if (ra && ra.cli && typeof ra.cli.playByName === 'function') {
+        if (ra.cli.playByName(def.id, def.pitch, 'notify', def.vol)) return true
+      }
+    } catch (eRa) {}
+    return playSfxDirect(def.id, def.pitch, def.vol)
+  }
+
+  // 상태(msg) 종류 → 알림음 키 — 서버가 보낸 sfx 가 있으면 그것, 없으면 ok→accept · err→decline
+  function stateSfxKey(msgKind, sfx) {
+    var k = String(sfx || '')
+    if (k === 'none') return ''
+    if (k) return k
+    if (msgKind === 'ok') return 'accept'
+    if (msgKind === 'err') return 'decline'
+    return ''
+  }
+
   function chat(text) {
     try {
       mc.player.displayClientMessage(Text.of(String(text)), false)
@@ -1288,8 +1348,9 @@
       st.msg = msgText
       st.msgKind = dStr(d, 'msgKind')
       st.msgAt = Date.now()
-      if (st.msgKind === 'ok') sound('NOTE_BLOCK_PLING', 1.4)
-      else if (st.msgKind === 'err') sound('NOTE_BLOCK_BASS', 0.8)
+      // 🔔 19번 — 바닐라 팅/베이스 대신 통일된 파티 알림음 (서버 sfx 칸 우선 · 없으면 ok→accept · err→decline)
+      var stSfx = stateSfxKey(st.msgKind, dStr(d, 'sfx'))
+      if (stSfx) notifySfx(stSfx)
     }
     if (!st.dirty) {
       st.settingColor = st.color
@@ -2505,7 +2566,7 @@
       st.msg = '파티 이름은 ' + S.NAME_MIN + '~' + S.NAME_MAX + '자로 지어 주세요.'
       st.msgKind = 'err'
       st.msgAt = Date.now()
-      sound('NOTE_BLOCK_BASS', 0.8)
+      notifySfx('decline')
       return
     }
     sound('UI_BUTTON_CLICK', 1.2)
@@ -2520,7 +2581,7 @@
       st.msg = '파티 이름은 ' + S.NAME_MIN + '~' + S.NAME_MAX + '자로 지어 주세요.'
       st.msgKind = 'err'
       st.msgAt = Date.now()
-      sound('NOTE_BLOCK_BASS', 0.8)
+      notifySfx('decline')
       return
     }
     sound('UI_BUTTON_CLICK', 1.2)
@@ -2963,6 +3024,13 @@
     } catch (e) {
       console.error(logTag + 'party:state 처리 실패: ' + e)
     }
+  })
+
+  // 🔔 19번 — 서버가 보낸 파티 알림음 키 (초대 도착 · 가입 신청 · 보이스 입장/퇴장 등)
+  NetworkEvents.dataReceived('party:sfx', event => {
+    try {
+      notifySfx(dStr(event.data, 'key'))
+    } catch (e) {}
   })
 
   var tickN = 0

@@ -123,6 +123,17 @@
     }
   }
 
+  // ── 🔔 19번 파티 알림음(디스코드풍) 통일 ──────────────────────────
+  //   클라(Party_Client_v2)로 알림음 키를 보낸다 — 채널 'party:sfx' { key }
+  //     invite · accept · decline · leave · voice_join · voice_leave
+  //   클라는 kubejs:party.<key> 를 「알림 / 시스템」(notify) 볼륨 배율로 재생하고 같은 키는 쿨다운으로 한 번만 울린다.
+  //   · 본인 동작의 결과는 상태(msg)의 sfx 칸으로 보낸다 → 같은 이벤트를 패킷으로 또 보내면 이중 재생이므로 금지
+  //   · 남의 동작으로 생기는 알림(초대 도착·가입 신청·강퇴된 사람 등)만 이 패킷을 쓴다
+  function sendSfx(p, key) {
+    if (!p || !key) return false
+    try { p.sendData('party:sfx', { key: String(key) }); return true } catch (e) { return false }
+  }
+
   function nbtStr(data, key) {
     if (!data) return ''
     try {
@@ -900,7 +911,7 @@
     })
   }
 
-  function buildState(p, msg, msgKind) {
+  function buildState(p, msg, msgKind, sfxKey) {
     var server = p.server
     serverRef = server
     var cache = readNameCache(server)
@@ -916,7 +927,7 @@
       voiceOn: 1, voiceReady: 0, voiceCount: 0,
       members: '', invites: '', sent: '', online: '', allies: '',
       partyList: '', requests: '',
-      msg: String(msg || ''), msgKind: String(msgKind || '')
+      msg: String(msg || ''), msgKind: String(msgKind || ''), sfx: String(sfxKey || '')
     }
     // 받은 초대 — 파티가 없을 때도 항상 계산한다 (미가입 화면의 초대 목록)
     var invitesOut = []
@@ -1135,10 +1146,10 @@
   var openScreens = {}
   var lastActAt = {}
 
-  function pushState(p, msg, msgKind, force) {
+  function pushState(p, msg, msgKind, force, sfxKey) {
     if (!p) return
     try {
-      var data = buildState(p, msg, msgKind)
+      var data = buildState(p, msg, msgKind, sfxKey)
       if (force) data.force = 1
       p.sendData(S.PACKET_STATE, data)
     } catch (e) { console.error(logTag + '상태 전송 실패: ' + e) }
@@ -1179,6 +1190,7 @@
     if (!notified[me]) notified[me] = {}
     if (notified[me][short]) return
     notified[me][short] = 1
+    sendSfx(p, 'invite')   // 🔔 19번 — 초대 도착 알림음 (초대 하나당 한 번 — notified 가 중복을 막는다)
     var tname = teamName(team)
     var owner = ''
     try { owner = nameOfUuid(String(team.getOwner())) } catch (eO) {}
@@ -1219,6 +1231,7 @@
       var op = onlinePlayer(server, u)
       if (!op) continue
       var can = isManager(team, u)
+      sendSfx(op, 'invite')   // 🔔 19번 — 가입 신청 도착 알림음
       try {
         if (McComponent && McStyle && McClickEvent) {
           var root = McComponent.literal('')
@@ -1321,8 +1334,9 @@
     return list
   }
 
-  function fail(p, text) { pushState(p, text, 'err') }
-  function ok(p, text) { pushState(p, text, 'ok') }
+  function fail(p, text) { pushState(p, text, 'err', false, 'decline') }
+  // ok(p, text, sfxKey) — sfxKey 를 안 주면 기본 'accept' 음 (상태 sfx 칸으로 클라에 전달)
+  function ok(p, text, sfxKey) { pushState(p, text, 'ok', false, sfxKey || 'accept') }
 
   function doCreate(p, msg) {
     if (partyOf(p)) return fail(p, '이미 파티에 속해 있습니다.')
@@ -1399,7 +1413,7 @@
     try { delete notified[uuidOf(p)][S.shortId(String(team.getId()))] } catch (eN) {}
     loadJoinReqs(p.server)
     clearReqsOfUser(p.server, uuidOf(p), '')
-    ok(p, '「' + teamName(team) + '」 파티에 가입했습니다.')
+    ok(p, '「' + teamName(team) + '」 파티에 가입했습니다.', 'accept')
   }
 
   function doDecline(p, msg) {
@@ -1408,7 +1422,7 @@
     try {
       team.declineInvitation(p.createCommandSourceStack())
       try { delete notified[uuidOf(p)][S.shortId(String(team.getId()))] } catch (eD) {}
-      ok(p, '초청을 거절했습니다.')
+      ok(p, '초청을 거절했습니다.', 'decline')
     } catch (e) {
       console.error(logTag + '거절: ' + e)
       fail(p, '거절하지 못했습니다 — ' + msgOf(e))
@@ -1439,7 +1453,15 @@
     list.add(pr)
     try {
       team.kick(p.createCommandSourceStack(), list)
-      ok(p, nameOfUuid(tu) + ' 님을 내보냈습니다.')
+      ok(p, nameOfUuid(tu) + ' 님을 내보냈습니다.', 'leave')
+      // 🔔 19번 — 내보내진 사람에게도 알림 (채팅 한 줄 + 'leave' 톤) — 지금까지는 본인만 알았고 대상은 아무 안내가 없었다
+      try {
+        var kicked = onlinePlayer(p.server, tu)
+        if (kicked) {
+          tell(kicked, '[파티] 「' + teamName(team) + '」 파티에서 내보내졌습니다.')
+          sendSfx(kicked, 'leave')
+        }
+      } catch (eKick) {}
     } catch (e) {
       console.error(logTag + '추방: ' + e)
       fail(p, '내보내지 못했습니다 — ' + msgOf(e))
@@ -1479,7 +1501,7 @@
     if (!team) return fail(p, '파티에 속해 있지 않습니다.')
     try {
       team.leave(uuidObj(uuidOf(p)))
-      ok(p, '파티에서 나왔습니다.')
+      ok(p, '파티에서 나왔습니다.', 'leave')
     } catch (e) {
       console.error(logTag + '탈퇴: ' + e)
       fail(p, '나가지 못했습니다 — ' + msgOf(e))
@@ -1493,7 +1515,7 @@
     try {
       var name = teamName(team)
       team.forceDisband(p.createCommandSourceStack())
-      ok(p, '「' + name + '」 파티를 해산했습니다.')
+      ok(p, '「' + name + '」 파티를 해산했습니다.', 'leave')
     } catch (e) {
       console.error(logTag + '해산: ' + e)
       fail(p, '해산하지 못했습니다 — ' + msgOf(e))
@@ -1605,7 +1627,7 @@
       }
       try { delete notified[me][S.shortId(String(team.getId()))] } catch (eJn) {}
       clearReqsOfUser(p.server, me, '')
-      return ok(p, '「' + tname + '」 파티에 가입했습니다.')
+      return ok(p, '「' + tname + '」 파티에 가입했습니다.', 'accept')
     }
     // 공개 파티 — 바로 가입 (FTB Teams team.join 은 초대 없이도 가입시킨다)
     if (freeJoinOf(team)) {
@@ -1614,7 +1636,7 @@
         return fail(p, '가입하지 못했습니다 — ' + msgOf(eJf))
       }
       clearReqsOfUser(p.server, me, '')
-      return ok(p, '「' + tname + '」 파티에 가입했습니다.')
+      return ok(p, '「' + tname + '」 파티에 가입했습니다.', 'accept')
     }
     var tid = teamKey(team)
     if (!JR.teams[tid]) JR.teams[tid] = {}
@@ -1672,9 +1694,9 @@
     clearReqsOfUser(p.server, tu, '')
     try { delete notified[tu][S.shortId(String(team.getId()))] } catch (eN) {}
     var tname = teamName(team)
-    ok(p, rname + ' 님의 가입을 수락했습니다.')
+    ok(p, rname + ' 님의 가입을 수락했습니다.', 'accept')
     try { tell(target, '[파티] 「' + tname + '」 파티 가입이 수락되었습니다.') } catch (eT) {}
-    try { pushState(target, '「' + tname + '」 파티 가입이 수락되었습니다.', 'ok') } catch (eP) {}
+    try { pushState(target, '「' + tname + '」 파티 가입이 수락되었습니다.', 'ok', false, 'accept') } catch (eP) {}
   }
 
   function doReqDecline(p, msg) {
@@ -1688,11 +1710,11 @@
     var rname = S.cleanText(tgt.name)
     removeReqOnTeam(p.server, team, tu)
     var tname = teamName(team)
-    ok(p, rname + ' 님의 가입 신청을 거절했습니다.')
+    ok(p, rname + ' 님의 가입 신청을 거절했습니다.', 'decline')
     var target = onlinePlayer(p.server, tu)
     if (target) {
       try { tell(target, '[파티] 「' + tname + '」 파티 가입 신청이 거절되었습니다.') } catch (eT) {}
-      try { pushState(target, '「' + tname + '」 파티 가입 신청이 거절되었습니다.', '') } catch (eP) {}
+      try { pushState(target, '「' + tname + '」 파티 가입 신청이 거절되었습니다.', '', false, 'decline') } catch (eP) {}
     }
   }
 
@@ -1729,8 +1751,17 @@
     else VOICE.off[me] = true
     if (!next) delete VOICE.speakAt[me]
     saveVoiceOff(p.server)
+    // 🔔 19번 — 파티 보이스 켜기/끄기 = 파티 보이스 입장/퇴장 → 본인은 상태 sfx, 다른 온라인 파티원은 패킷
+    var vKey = next ? 'voice_join' : 'voice_leave'
+    try {
+      var vMembers = memberUuids(team)
+      for (var vi = 0; vi < vMembers.length; vi++) {
+        if (String(vMembers[vi]) === me) continue
+        sendSfx(onlinePlayer(p.server, String(vMembers[vi])), vKey)
+      }
+    } catch (eV) {}
     return pushState(p, next ? '파티 보이스를 켰습니다 — 파티원에게 거리와 상관없이 들립니다.'
-      : '파티 보이스를 껏습니다 — 근거리 음성은 그대로입니다.', 'ok', true)
+      : '파티 보이스를 껏습니다 — 근거리 음성은 그대로입니다.', 'ok', true, vKey)
   }
 
   function handleAct(p, msg) {

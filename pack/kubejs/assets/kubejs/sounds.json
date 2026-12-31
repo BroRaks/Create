@@ -16,5 +16,59 @@
         "stream": false
       }
     ]
+  },
+  "party.invite": {
+    "category": "player",
+    "sounds": [
+      {
+        "name": "kubejs:party/invite",
+        "stream": false
+      }
+    ]
+  },
+  "party.accept": {
+    "category": "player",
+    "sounds": [
+      {
+        "name": "kubejs:party/accept",
+        "stream": false
+      }
+    ]
+  },
+  "party.decline": {
+    "category": "player",
+    "sounds": [
+      {
+        "name": "kubejs:party/decline",
+        "stream": false
+      }
+    ]
+  },
+  "party.leave": {
+    "category": "player",
+    "sounds": [
+      {
+        "name": "kubejs:party/leave",
+        "stream": false
+      }
+    ]
+  },
+  "party.voice_join": {
+    "category": "player",
+    "sounds": [
+      {
+        "name": "kubejs:party/voice_join",
+        "stream": false
+      }
+    ]
+  },
+  "party.voice_leave": {
+    "category": "player",
+    "sounds": [
+      {
+        "name": "kubejs:party/voice_leave",
+        "stream": false
+      }
+    ]
   }
 }

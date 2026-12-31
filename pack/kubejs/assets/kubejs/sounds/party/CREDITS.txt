@@ -1,0 +1,32 @@
+sounds/party/ — 파티 · 그룹 보이스 알림음 6종 (2027-01-01 · 형락님 19번 「파티 초대/수락 음성(디스코드풍) 알림음 통일」)
+
+원본 음원
+  Kenney — Interface Sounds (1.0 · 2020-02-11)
+  제작/배포: Kenney (www.kenney.nl)
+  받은 곳: https://opengameart.org/content/interface-sounds  (kenney_interfaceSounds.zip · 100 OGG)
+  라이선스: CC0 1.0 Universal (Creative Commons Zero) — https://creativecommons.org/publicdomain/zero/1.0/
+            (크레딧 표기는 의무가 아니지만 "Kenney.nl" 로 남겨 둡니다)
+
+  파일 이름             ← Kenney 원본          가공
+  party/invite.ogg      question_003.ogg       게인 보정 (A-weighted RMS -15 dBFS)
+  party/accept.ogg      confirmation_001.ogg   게인 보정
+  party/decline.ogg     question_002.ogg       게인 보정
+  party/leave.ogg       question_004.ogg       게인 보정
+  party/voice_join.ogg  maximize_001.ogg       게인 보정 · 끝 45ms 페이드아웃(원본 끝 절단 → 클릭 방지)
+  party/voice_leave.ogg minimize_001.ogg       게인 보정
+
+  · 합성음 없음 — 파이썬 sin()/파형 합성은 쓰지 않았다. 원본 OGG 를 게인 · 페이드 · OGG Vorbis mono 44.1kHz(q5) 로 다시 인코딩한 것이 전부다.
+  · 생성 스크립트(저장소 밖): /workspace/party_sound_work/gen/build_party_sfx.py · 원본 해시/manifest: /workspace/party_sound_work/src/manifest.json
+
+Kenney Interface Sounds License.txt 원문
+----------------------------------------
+	Interface Sounds (1.0)
+
+	Created/distributed by Kenney (www.kenney.nl)
+	Creation date: 11-02-2020
+
+	License: (Creative Commons Zero, CC0)
+	http://creativecommons.org/publicdomain/zero/1.0/
+
+	This content is free to use in personal, educational and commercial projects.
+	Support us by crediting Kenney or www.kenney.nl (this is not mandatory).

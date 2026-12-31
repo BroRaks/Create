@@ -102,6 +102,35 @@
     }
   }
 
+  // ── 🔔 19번 파티 알림음(디스코드풍) 통일 — 그룹 보이스 ─────────────
+  //   클라(VoiceGroup_Client_v1)로 알림음 키를 보낸다 — 채널 'vg:sfx' { key }
+  //     invite · accept · decline · leave · voice_join · voice_leave
+  //   클라는 kubejs:party.<key> (파티와 같은 6종 음원) 를 「알림 / 시스템」(notify) 볼륨 배율로 재생하고
+  //   같은 키는 쿨다운으로 한 번만 울린다.
+  function sendSfx(p, key) {
+    if (!p || !key) return false
+    try { p.sendData('vg:sfx', { key: String(key) }); return true } catch (e) { return false }
+  }
+
+  // 같은 그룹의 다른 접속자에게 알림음 (보이스 입장/퇴장 — 본인 제외)
+  //   exceptUuid2 — 한 사람을 더 빼고 싶을 때 (예: 수락·추방한 본인은 상태 sfx 로 따로 울리므로 패킷 제외 → 이중 재생 0)
+  function sendGroupSfx(server, group, exceptUuid, key, exceptUuid2) {
+    if (!group || !key) return 0
+    var sent = 0
+    try {
+      var list = listOf(group.getPlayers())
+      for (var i = 0; i < list.length; i++) {
+        var u = profileUuid(list[i])
+        if (!u || String(u) === String(exceptUuid)) continue
+        if (exceptUuid2 && String(u) === String(exceptUuid2)) continue
+        var op = onlinePlayer(server, u)
+        if (!op) continue
+        if (sendSfx(op, key)) sent++
+      }
+    } catch (e) {}
+    return sent
+  }
+
   function nbtStr(data, key) {
     if (!data) return ''
     try {
@@ -690,7 +719,7 @@
     return null
   }
 
-  function buildState(p, msg, msgKind) {
+  function buildState(p, msg, msgKind, sfxKey) {
     var server = p.server
     serverRef = server
     var cache = readNameCache(server)
@@ -714,7 +743,7 @@
       members: '', invites: '', sent: '', groupList: '', requests: '', online: '',
       voiceOn: voiceEnabled(me) ? 1 : 0, mic: mic, voiceConn: voiceConn,
       actInit: actInited(server, me) ? 1 : 0,
-      msg: String(msg || ''), msgKind: String(msgKind || '')
+      msg: String(msg || ''), msgKind: String(msgKind || ''), sfx: String(sfxKey || '')
     }
 
     // 받은 초대 — 그룹이 없을 때도 항상 계산한다
@@ -914,11 +943,11 @@
   var openScreens = {}
   var lastActAt = {}
 
-  function pushState(p, msg, msgKind, force) {
+  function pushState(p, msg, msgKind, force, sfxKey) {
     if (!p) return
     var data = null
     try {
-      data = buildState(p, msg, msgKind)
+      data = buildState(p, msg, msgKind, sfxKey)
       if (force) data.force = 1
     } catch (e) {
       console.error(logTag + '상태 만들기 실패: ' + e)
@@ -927,7 +956,7 @@
       var keepMsg = String(msg || '')
       var keepKind = String(msgKind || '')
       if (!keepMsg && force) { keepMsg = '화면 상태를 불러오지 못했습니다. 잠시 뒤 다시 시도해 주세요.'; keepKind = 'err' }
-      data = { act: 'state', tick: nowMs(), keepState: 1, msg: keepMsg, msgKind: keepKind }
+      data = { act: 'state', tick: nowMs(), keepState: 1, msg: keepMsg, msgKind: keepKind, sfx: String(sfxKey || '') }
     }
     try {
       p.sendData(S.PACKET_STATE, data)
@@ -937,7 +966,7 @@
         try {
           p.sendData(S.PACKET_STATE, {
             act: 'state', tick: nowMs(), keepState: 1,
-            msg: String(msg), msgKind: String(msgKind || 'err')
+            msg: String(msg), msgKind: String(msgKind || 'err'), sfx: String(sfxKey || '')
           })
         } catch (e3) { console.error(logTag + '오류 안내 전송 실패: ' + e3)
         }
@@ -946,12 +975,12 @@
   }
 
   // 화면을 열어 둔 사람에게만 알림 상태를 보낸다 (안 연 사람 화면을 갑자기 열지 않는다)
-  function pushIfOpen(server, uuidText, msg, msgKind) {
+  function pushIfOpen(server, uuidText, msg, msgKind, sfxKey) {
     var rec = openScreens[String(uuidText)]
     if (!rec) return
     var p = onlinePlayer(server, uuidText)
     if (!p) return
-    pushState(p, msg, msgKind)
+    pushState(p, msg, msgKind, false, sfxKey)
   }
 
   function pushOpenScreens(server) {
@@ -996,6 +1025,7 @@
     if (!notified[me]) notified[me] = {}
     if (notified[me][short]) return
     notified[me][short] = 1
+    sendSfx(p, 'invite')   // 🔔 19번 — 그룹 보이스 초대 도착 알림음 (초대 하나당 한 번)
     var tname = groupName(group)
     var who = S.cleanText(inviterName || groupOwnerName(group) || '그룹원')
     try {
@@ -1025,6 +1055,7 @@
       var u = profileUuid(list[i])
       var op = onlinePlayer(server, u)
       if (!op) continue
+      sendSfx(op, 'invite')   // 🔔 19번 — 그룹 가입 신청 도착 알림음
       try {
         if (McComponent && McStyle && McClickEvent) {
           var root = McComponent.literal('')
@@ -1117,8 +1148,9 @@
   }
 
   // ── 동작 ──────────────────────────────────────────────────────
-  function fail(p, text) { pushState(p, text, 'err') }
-  function ok(p, text) { pushState(p, text, 'ok') }
+  function fail(p, text) { pushState(p, text, 'err', false, 'decline') }
+  // ok(p, text, sfxKey) — sfxKey 를 안 주면 기본 'accept' 음 (상태 sfx 칸으로 클라에 전달)
+  function ok(p, text, sfxKey) { pushState(p, text, 'ok', false, sfxKey || 'accept') }
 
   var MSG_NO_ADDON = '그룹 보이스 애드온(pv-addon-groups)을 찾지 못했습니다. 모드가 설치돼 있는지 확인하세요.'
   var MSG_NO_VOICE = '보이스 서버가 아직 준비되지 않았습니다. 잠시 뒤 다시 시도해 주세요.'
@@ -1246,7 +1278,9 @@
       clearReqsOfUser(p.server, me, '')
       var inv = findInviteOfGroup(api, me, gshort(group))
       try { if (inv && notified[me]) delete notified[me][inviteShort(inv)] } catch (e2) {}
-      return ok(p, '「' + groupName(group) + '」 그룹에 가입했습니다.' + (via === 'invite' ? '' : ' ` 키 그룹 보이스 창에서 그룹 보이스를 관리할 수 있습니다.'))
+      // 🔔 19번 — 그룹 보이스 입장: 같은 그룹의 다른 접속자에게 'voice_join' (본인은 상태 sfx)
+      sendGroupSfx(p.server, group, me, 'voice_join')
+      return ok(p, '「' + groupName(group) + '」 그룹에 가입했습니다.' + (via === 'invite' ? '' : ' ` 키 그룹 보이스 창에서 그룹 보이스를 관리할 수 있습니다.'), 'voice_join')
     }
     if (k === 'AlreadyInGroup') return fail(p, '이미 그룹에 속해 있습니다.')
     if (k === 'Banned') return fail(p, '이 그룹에서 차단되어 가입할 수 없습니다.')
@@ -1288,7 +1322,7 @@
       return fail(p, '초대를 거절하지 못했습니다 — ' + String(e))
     }
     try { if (notified[me]) delete notified[me][sh] } catch (e2) {}
-    return ok(p, '초대를 거절했습니다.')
+    return ok(p, '초대를 거절했습니다.', 'decline')
   }
 
   function doJoin(p, msg) {
@@ -1370,8 +1404,12 @@
     clearReqsOfUser(p.server, tu, '')
     var tname = groupName(group)
     try { tell(target, '[그룹] 「' + tname + '」 그룹 가입이 수락되었습니다.') } catch (eT) {}
-    try { pushIfOpen(p.server, tu, '「' + tname + '」 그룹 가입이 수락되었습니다.', 'ok') } catch (eP) {}
-    return ok(p, rname + ' 님의 가입을 수락했습니다.')
+    // 상태 토스트의 소리는 'none' (아래 패킷 'voice_join' 과 이중 재생 방지 — 화면이 닫혀 있으면 pushIfOpen 은 아무것도 안 보낸다)
+    try { pushIfOpen(p.server, tu, '「' + tname + '」 그룹 가입이 수락되었습니다.', 'ok', 'none') } catch (eP) {}
+    // 🔔 19번 — 수락된 사람은 그룹 보이스에 입장 → 본인 + 다른 그룹원에게 'voice_join'
+    sendSfx(target, 'voice_join')
+    sendGroupSfx(p.server, group, tu, 'voice_join', uuidOf(p))
+    return ok(p, rname + ' 님의 가입을 수락했습니다.', 'accept')
   }
 
   function doReqDecline(p, msg) {
@@ -1387,9 +1425,10 @@
     var target = onlinePlayer(p.server, tu)
     if (target) {
       try { tell(target, '[그룹] 「' + tname + '」 그룹 가입 신청이 거절되었습니다.') } catch (eT) {}
-      try { pushIfOpen(p.server, tu, '「' + tname + '」 그룹 가입 신청이 거절되었습니다.', '') } catch (eP) {}
+      try { pushIfOpen(p.server, tu, '「' + tname + '」 그룹 가입 신청이 거절되었습니다.', '', 'none') } catch (eP) {}
+      sendSfx(target, 'decline')   // 🔔 19번 — 거절된 사람에게 'decline' (화면이 열려 있어도 상태 쪽은 'none' 이라 한 번만)
     }
-    return ok(p, rname + ' 님의 가입 신청을 거절했습니다.')
+    return ok(p, rname + ' 님의 가입 신청을 거절했습니다.', 'decline')
   }
 
   function doTransfer(p, msg) {
@@ -1451,7 +1490,16 @@
       return fail(p, '내보내지 못했습니다 — ' + String(e2))
     }
     var k = resKind(res)
-    if (k === 'Success') return ok(p, rname + ' 님을 내보냈습니다.')
+    if (k === 'Success') {
+      // 🔔 19번 — 내보내진 사람(그룹 보이스 퇴장) + 남은 그룹원에게 'voice_leave'
+      try {
+        var kicked = onlinePlayer(p.server, tu)
+        if (kicked) tell(kicked, '[그룹] 「' + groupName(group) + '」 그룹 보이스에서 내보내졌습니다.')
+        sendSfx(kicked, 'voice_leave')
+      } catch (eKT) {}
+      sendGroupSfx(p.server, group, tu, 'voice_leave', uuidOf(p))
+      return ok(p, rname + ' 님을 내보냈습니다.', 'voice_leave')
+    }
     if (k === 'NotInGroup') return fail(p, rname + ' 님은 이 그룹의 그룹원이 아닙니다.')
     return fail(p, '내보내지 못했습니다.' + (k ? ' (' + k + ')' : ''))
   }
@@ -1468,7 +1516,11 @@
       return fail(p, '나가지 못했습니다 — ' + String(e))
     }
     var k = resKind(res)
-    if (k === 'Success') return ok(p, '그룹에서 나왔습니다.')
+    if (k === 'Success') {
+      // 🔔 19번 — 그룹 보이스 퇴장: 남은 그룹원에게 'voice_leave' (본인은 상태 sfx)
+      sendGroupSfx(p.server, group, uuidOf(p), 'voice_leave')
+      return ok(p, '그룹에서 나왔습니다.', 'voice_leave')
+    }
     if (k === 'NotInGroup') return fail(p, '그룹에 속해 있지 않습니다.')
     return fail(p, '나가지 못했습니다.' + (k ? ' (' + k + ')' : ''))
   }
@@ -1481,6 +1533,14 @@
     if (!isOwner(group, uuidOf(p))) return fail(p, '그룹장만 그룹을 해산할 수 있습니다.')
     var gm = groupName(group)
     var gid = gnorm(group)
+    var disbandOthers = []
+    try {
+      var glist = listOf(group.getPlayers())
+      for (var gi2 = 0; gi2 < glist.length; gi2++) {
+        var gu = profileUuid(glist[gi2])
+        if (gu && String(gu) !== uuidOf(p)) disbandOthers.push(String(gu))
+      }
+    } catch (eGL) { disbandOthers = [] }
     try {
       var res = api.deleteGroup(group)
       var k = resKind(res)
@@ -1493,7 +1553,9 @@
     if (META.map[gid]) { delete META.map[gid]; saveMeta(p.server) }
     loadReqs(p.server)
     if (JR.teams[gid]) { delete JR.teams[gid]; saveReqs(p.server) }
-    return ok(p, '「' + gm + '」 그룹을 해산했습니다.')
+    // 🔔 19번 — 해산 = 남은 그룹원 모두 그룹 보이스 퇴장
+    for (var oi = 0; oi < disbandOthers.length; oi++) sendSfx(onlinePlayer(p.server, disbandOthers[oi]), 'voice_leave')
+    return ok(p, '「' + gm + '」 그룹을 해산했습니다.', 'voice_leave')
   }
 
   function doSettings(p, msg) {
