@@ -13,6 +13,8 @@
 //   · Space 조작(2026-12-26): 미니게임 중·종료 직후 Space 를 뗄 때까지 keyJump 클릭 대기열·눌림 상태를 비워 점프가 새지 않는다.
 //   · 미니게임 중에는 InteractionKeyMappingTriggered 를 취소해 낚싯대를 다시 던지거나 블록을 캐지 못하게 막는다.
 //   · 채팅/인벤토리 등 화면이 열리면 fishing:minigame_cancel 을 보내 세션을 안전 종료한다.
+//   · 장비 미니 배지(2027-01-01 · 18번): 게이지 바로 위에 현재 낚싯대(Lv·이름) · 미끼(종류·잔여) · 장착 파츠 · 이번 입질에 실제 적용된
+//     효과(포획·충전·감쇠 % · 줄 끊김 방지)를 컴팩트 칩 줄로 보여 준다. 실제 패킷 값만 사용하고 미니게임 중에만 그린다.
 //
 // ── 툴팁 ─────────────────────────────────────────────────────────
 //   · kubejs:fish_* → 등급·크기·무게·판정·판매가·기록 배지
@@ -153,6 +155,9 @@
   var mg = null      // 진행 중 미니게임
   var result = null  // 결과 배너
   var finishArc = null  // 성공 결과 패킷 수신 직후 100%(60/60) 아크 마감 연출 { until, gradeId }
+  // 2027-01-01 (18번) — 장비 미니 배지: 내 장착 파츠 중 fishing:player_parts 로 오는 찌·줄·바늘(릴은 rod_state.partsEquip 에만 있음)
+  var badgeSelfParts = null
+  var badgeRodReqAt = 0
   function requestResync(sid) {
     try { if (mc.player) mc.player.sendData(CH_RESYNC, { sid: String(sid || '') }); return true } catch (e1) { return false }
   }
@@ -218,6 +223,13 @@
     mouseHoldBtn[0] = false
     mouseHoldBtn[1] = false
     spaceHoldDown = false
+    // 2027-01-01 (18번) — 장비 배지가 파츠(찌·릴·줄·바늘)까지 실제 장착값으로 보이도록, 아직 rod_state 를 못 받았으면 기존 채널로 한 번 요청한다
+    try {
+      if (!(rodUi.partsEquip && rodUi.partsEquip.reel)) {
+        var nowRq = Date.now()
+        if (nowRq - badgeRodReqAt > 8000) { badgeRodReqAt = nowRq; sendRodRequest() }
+      }
+    } catch (eBadgeRq) {}
   }
 
   function onRoundPacket(event) {
@@ -256,7 +268,15 @@
       rodBoxMult: Math.max(0.5, dNum(d, 'rodBoxMult', dNum(d, 'boxMult', 1))),
       baitBoxMult: Math.max(0.5, dNum(d, 'baitBoxMult', 1)),
       chargeMult: Math.max(0.5, dNum(d, 'chargeMult', 1)),
-      decayMult: Math.max(0.5, dNum(d, 'decayMult', 1))
+      decayMult: Math.max(0.5, dNum(d, 'decayMult', 1)),
+      lineSave: Math.floor(dNum(d, 'lineSave', 0))
+    }
+    // 2027-01-01 (18번) — 장비 배지는 시뮬레이션용 클램프(0.5) 전의 서버 원본 배율만 표시한다
+    mg.rawMods = {
+      boxMult: dNum(d, 'boxMult', 1),
+      chargeMult: dNum(d, 'chargeMult', 1),
+      decayMult: dNum(d, 'decayMult', 1),
+      lineSave: Math.floor(dNum(d, 'lineSave', 0))
     }
     mg.introMs = Math.max(0, dNum(d, 'introMs', F.TENSION.introMs))
     var startP = F.clamp01(dNum(d, 'startProgress', F.TENSION.startProgress))
@@ -1031,6 +1051,10 @@
       roundStartAt: Date.now() - 3000,
       flashUntil: 0, flashKind: '', flashText: '',
       params: {},
+      // 2027-01-01 (18번) — 장비 배지 데모 값: Lv.6 성운의 낚싯대 · 황금 떡밥 12 · 파츠(형광 전자찌·티타늄 토너먼트 릴·티타늄 코팅줄·티타늄 마스터 훅) 실제 배율
+      rodLevel: 6, rodName: '성운의 낚싯대', baitName: '황금 떡밥', baitLeft: 12,
+      demoParts: { bobber: 'bobber_led', reel: 'reel_titanium', line: 'line_titanium', hook: 'hook_titanium' },
+      mods: { boxMult: 2.22784, rodBoxMult: 1.888, baitBoxMult: 1.18, chargeMult: 1.848, decayMult: 0.501294, lineSave: 3 },
       sim: { t: 3, x: 0.43, v: 0, zone: 0.52, progress: 0.62, inside: true, halfEff: 0.13 }
     }
   }
@@ -1077,6 +1101,224 @@
   //   메달리온 D=round(sh×0.105) · medCy=round(sh×0.571) · 라벨 y=sh×0.369 · 안내 y=sh×0.641
   //   그리기 순서: track → fill(왼쪽 끝~커서) → zone(capL/mid/capR) → needle → medallion(base→track→atlas→hook) → 라벨 → 안내
   //   유지=금빛 존·아크 + 흰 바늘 + 에메랄드 필 / 이탈=코랄 톤 / 준비(0.6초)=라벨 72%·안내 '곧 입질이 시작됩니다...'
+  // ── 장비 미니 배지 (2027-01-01 · 18번) — 게이지 바로 위, 바늘 위 끝과 겹치지 않는 자리 ─────────────
+  //   실제 패킷 값만 표시한다(가짜 효과·없는 수치 0):
+  //     · fishing:minigame_start → rodLevel · rodName · baitName · baitLeft
+  //     · fishing:minigame_round → mods.boxMult · chargeMult · decayMult · lineSave (이번 입질에 실제로 적용된 배율)
+  //     · fishing:rod_state.partsEquip · fishing:player_parts → 현재 장착 파츠(찌·릴·낚싯줄·바늘)
+  //   · drawMinigame 의 HudEdit pose 안에서 그리므로 숨김 토글·이동·배율을 게이지와 똑같이 따른다.
+  //   · 미니게임(mg) 중에만 호출된다 — 결과 배너·대회 현황·평상시 HUD 에는 그리지 않는다.
+  // ══════════════════════════════════════════════════════════
+  var BADGE_BG = (0xE81B1915 | 0)
+  var BADGE_BG2 = (0x552A2720 | 0)
+  var BADGE_EDGE = (0xFF4E5632 | 0)
+  var BADGE_SHADOW = (0x77000000 | 0)
+  var BADGE_ROLE_COL = { bobber: (0xFFFF9A8A | 0), reel: (0xFFF2C94C | 0), line: (0xFF9CE8F0 | 0), hook: (0xFFE6E0D0 | 0) }
+  function badgePct(v) {
+    var n = Math.round((Number(v) - 1) * 100)
+    if (!isFinite(n) || n === 0) return ''
+    return (n > 0 ? '+' : '') + String(n) + '%'
+  }
+  function badgeBaitColor(name) {
+    try {
+      var arr = (F && F.BAITS) ? F.BAITS : null
+      if (arr) {
+        for (var i = 0; i < arr.length; i++) {
+          if (String(arr[i].name) === String(name)) {
+            var t = Math.floor(Number(arr[i].tier) || 1)
+            if (t >= 5) return C.mythic
+            if (t === 4) return (0xFFE8A04C | 0)
+            if (t === 3) return C.waterHi
+            if (t === 2) return C.gold
+            return C.green
+          }
+        }
+      }
+    } catch (e0) {}
+    return C.water
+  }
+  // 장착 파츠 base — rod_state.partsEquip(4종 전부) 우선, 없으면 player_parts 로 받은 찌·줄·바늘
+  function badgePartBase(kind, m) {
+    if (m && m.demoParts) return String(m.demoParts[kind] || '')
+    var eq = (rodUi && rodUi.partsEquip) ? rodUi.partsEquip : null
+    if (eq && eq[kind]) return String(eq[kind])
+    if (badgeSelfParts && badgeSelfParts[kind]) return String(badgeSelfParts[kind])
+    return ''
+  }
+  function gearBadgeChips(m) {
+    var chips = []
+    var i
+    var rl = Math.floor(Number(m.rodLevel) || 0)
+    var rn = String(m.rodName === undefined || m.rodName === null ? '' : m.rodName)
+    if (rl >= 1 && rn) chips.push({ text: 'Lv.' + String(rl) + ' ' + rn, accent: C.gold, col: C.cream })
+    else if (rn) chips.push({ text: rn, accent: C.gold, col: C.cream })
+    var bn = String(m.baitName === undefined || m.baitName === null ? '' : m.baitName)
+    if (bn) {
+      var bl = Math.floor(Number(m.baitLeft) || 0)
+      var btxt = bl > 0 ? (bn + ' ×' + String(bl)) : (bn + ' · 마지막')
+      chips.push({ text: btxt, accent: badgeBaitColor(bn), col: C.cream })
+    } else {
+      chips.push({ text: '미끼 없음', accent: C.greyDk, col: C.grey })
+    }
+    var kinds = ['bobber', 'reel', 'line', 'hook']
+    for (i = 0; i < kinds.length; i++) {
+      var kd = kinds[i]
+      var base = badgePartBase(kd, m)
+      if (!base) continue
+      var def = null
+      try { def = F.partOf(base) } catch (eP) { def = null }
+      var pname = def ? String(def.name || '') : ''
+      if (!pname) continue
+      chips.push({ text: pname, accent: BADGE_ROLE_COL[kd] || C.cream, col: C.cream })
+    }
+    var mods = m.rawMods || m.mods || null
+    if (mods) {
+      var pb = badgePct(mods.boxMult)
+      if (pb) {
+        var gb = pb.charAt(0) === '+'
+        chips.push({ text: '포획 ' + pb, accent: gb ? C.greenHi : GUIDE_CORAL, col: gb ? C.greenHi : GUIDE_CORAL })
+      }
+      var pc = badgePct(mods.chargeMult)
+      if (pc) {
+        var gc = pc.charAt(0) === '+'
+        chips.push({ text: '충전 ' + pc, accent: gc ? C.greenHi : GUIDE_CORAL, col: gc ? C.greenHi : GUIDE_CORAL })
+      }
+      var pd = badgePct(mods.decayMult)
+      if (pd) {
+        var gd = pd.charAt(0) !== '+'
+        chips.push({ text: '감쇠 ' + pd, accent: gd ? C.greenHi : GUIDE_CORAL, col: gd ? C.greenHi : GUIDE_CORAL })
+      }
+      var ls = Math.floor(Number(mods.lineSave) || 0)
+      if (ls > 0) chips.push({ text: '줄 끊김 방지 ' + String(ls) + '회', accent: C.waterHi, col: C.greenHi })
+    }
+    return chips
+  }
+  function drawBadgeLabel(g, font, str, x, y, sc, col) {
+    if (!str) return
+    if (Math.abs(sc - 1) < 0.01) {
+      drawStr(g, font, str, Math.round(x), Math.round(y), col, true)
+      return
+    }
+    var pose = null
+    var pushed = false
+    try {
+      pose = g.pose()
+      pose.pushPose()
+      pushed = true
+      pose.translate(x, y, 0)
+      pose.scale(sc, sc, 1)
+      drawStr(g, font, str, 0, 0, col, true)
+    } catch (e1) {
+      if (pushed) { try { pose.popPose() } catch (e2) {}; pushed = false }
+      drawStr(g, font, str, Math.round(x), Math.round(y), col, true)
+    } finally {
+      if (pushed) { try { pose.popPose() } catch (e3) {} }
+    }
+  }
+  function drawGearBadges(g, font, sw, sh, m, demoM) {
+    if (!m) return false
+    var chips = gearBadgeChips(m)
+    if (!chips || chips.length < 1) return false
+    var bs = clampNum(sh * 0.00265, 0.62, 1.1)
+    var padX = Math.max(3, Math.round(4 * bs))
+    var gapX = Math.max(2, Math.round(4 * bs))
+    var gapY = Math.max(1, Math.round(2 * bs))
+    var lineH = Math.ceil(9 * bs)
+    var chipH = lineH + 4
+    var barW = clampNum(Math.round(sw * 0.478), 200, 480)
+    var maxW = Math.round(barW * 1.6)
+    if (maxW < 230) maxW = 230
+    if (maxW > sw - 8) maxW = sw - 8
+    if (maxW < 120) return false
+    var rows = []
+    var cur = []
+    var curW = 0
+    var i
+    for (i = 0; i < chips.length; i++) {
+      var ch = chips[i]
+      var twp = tw(font, ch.text)
+      if (!(twp > 0)) continue
+      var sc = bs
+      var cw = 5 + Math.ceil(twp * sc) + padX
+      if (cw > maxW) {
+        sc = (maxW - 5 - padX) / twp
+        if (sc < 0.4) sc = 0.4
+        cw = 5 + Math.ceil(twp * sc) + padX
+        if (cw > maxW) cw = maxW
+      }
+      ch.w = cw
+      ch.sc = sc
+      if (cur.length > 0 && curW + gapX + cw > maxW) {
+        rows.push({ items: cur, w: curW })
+        cur = []
+        curW = 0
+      }
+      if (cur.length > 0) curW += gapX
+      cur.push(ch)
+      curW += cw
+    }
+    if (cur.length > 0) rows.push({ items: cur, w: curW })
+    if (rows.length < 1) return false
+    // 두 줄로 넘어갈 때는 한쪽에 외톨이 칩이 쏠리지 않게 균형 잡힌 분할점을 고른다(예: 7+1 → 5+3)
+    if (rows.length === 2 && chips.length > 2) {
+      var best = null
+      var acc = 0
+      var k2, j2, wA, wB, bal
+      for (k2 = 0; k2 < chips.length - 1; k2++) {
+        if (k2 > 0) acc += gapX
+        acc += chips[k2].w
+        wA = acc
+        wB = 0
+        for (j2 = k2 + 1; j2 < chips.length; j2++) {
+          if (j2 > k2 + 1) wB += gapX
+          wB += chips[j2].w
+        }
+        if (wA > maxW || wB > maxW) continue
+        bal = Math.abs(wA - wB)
+        if (best === null || bal < best.bal) best = { k: k2, wA: wA, wB: wB, bal: bal }
+      }
+      if (best) {
+        rows = [{ items: chips.slice(0, best.k + 1), w: best.wA }, { items: chips.slice(best.k + 1), w: best.wB }]
+      }
+    }
+    // 바늘 위 끝 — minigameBounds 와 같은 식. 배지 줄은 이 위(topY 위)에만 그린다 → 게이지·바늘·메달리온·안내문과 겹침 0
+    var barH = Math.max(10, Math.round(sh * 0.027))
+    var barCy = Math.round(sh * 0.471)
+    var needleH = barH * (168 / 64)
+    var topY = Math.round(barCy - needleH / 2)
+    var gapTop = Math.max(3, Math.round(4 * bs))
+    var maxH = topY - gapTop - 2
+    while (rows.length > 1 && (rows.length * chipH + (rows.length - 1) * gapY) > maxH) rows.pop()
+    var totalH = rows.length * chipH + (rows.length - 1) * gapY
+    if (totalH > maxH) return false
+    var y0 = topY - gapTop - totalH
+    if (y0 < 2) return false
+    var r, c, cx, cy, items, item, rx
+    for (r = 0; r < rows.length; r++) {
+      items = rows[r].items
+      rx = Math.round(sw / 2 - rows[r].w / 2)
+      if (rx < 2) rx = 2
+      if (rx + rows[r].w > sw - 2) rx = sw - 2 - rows[r].w
+      cy = y0 + r * (chipH + gapY)
+      cx = rx
+      for (c = 0; c < items.length; c++) {
+        item = items[c]
+        // 그림자 1px + 반투명 다크 글래스 칩 + 올리브 테두리 + 왼쪽 색띠(역할·효과 색)
+        fillRect(g, cx + 1, cy + 1, item.w, chipH, BADGE_SHADOW)
+        fillRect(g, cx, cy, item.w, chipH, BADGE_BG)
+        fillRect(g, cx + 1, cy + 1, item.w - 2, 1, BADGE_BG2)
+        fillRect(g, cx, cy, item.w, 1, BADGE_EDGE)
+        fillRect(g, cx, cy + chipH - 1, item.w, 1, C.borderDk)
+        fillRect(g, cx, cy, 1, chipH, BADGE_EDGE)
+        fillRect(g, cx + item.w - 1, cy, 1, chipH, C.borderDk)
+        fillRect(g, cx + 1, cy + 1, 2, chipH - 2, item.accent)
+        drawBadgeLabel(g, font, item.text, cx + 5, cy + 2, item.sc, item.col)
+        cx += item.w + gapX
+      }
+    }
+    return true
+  }
+
   function drawMinigame(g, font, sw, sh, now, demoM) {
     var m = demoM || mg
     if (!m || !m.roundActive || !m.sim || !m.params) return
@@ -1087,6 +1329,8 @@
     if (hePose < 0) return
     try {
       drawMinigameBody(g, font, sw, sh, now, demoM)
+      // 2027-01-01 (18번) — 게이지 위 장비 미니 배지(실제 패킷 값만) · 텍스처 누락 폴백에서도 표시
+      try { drawGearBadges(g, font, sw, sh, m, demoM) } catch (eBadge) { logOnce('gear_badge', eBadge) }
     } finally {
       hePoseEnd(g, hePose)
     }
@@ -1959,14 +2203,16 @@
     var uuid = dStr(d, 'uuid', '')
     if (!uuid) return
     var JTip = fishingTipClass()
-    if (!JTip) return
     if (dNum(d, 'remove', 0) > 0) {
-      try { JTip.removePlayerParts(uuid) } catch (ePR) {}
+      if (JTip) { try { JTip.removePlayerParts(uuid) } catch (ePR) {} }
       return
     }
     var bobber = dStr(d, 'bobber', '')
     var line = dStr(d, 'line', '')
     var hook = dStr(d, 'hook', '')
+    // 2027-01-01 (18번) — 장비 미니 배지용 내 파츠(찌·줄·바늘) 보관 — 외형 클래스 유무와 무관하게 기록
+    if (uuid === selfUuid()) badgeSelfParts = { bobber: bobber, line: line, hook: hook }
+    if (!JTip) return
     try { JTip.setPlayerParts(uuid, bobber, line, hook) } catch (ePS) {}
     // 내 파츠도 서버 권위 값으로 맞춘다 — 접속 직후 낚시 UI 를 열지 않아도 내 찌·줄·바늘이 장착 외형으로 보인다
     if (uuid === selfUuid()) {
@@ -1974,6 +2220,7 @@
     }
   }
   function clearSyncedPlayerParts() {
+    badgeSelfParts = null
     try {
       var JTip = fishingTipClass()
       if (JTip) {
