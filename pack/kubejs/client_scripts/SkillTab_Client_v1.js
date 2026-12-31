@@ -2569,6 +2569,8 @@
   var ALT_EVADE_LABEL = 'L-Alt'
   var altCastAt = 0                  // 왼쪽 Alt 회피 발동 150ms 디바운스
   var altPrevDown = false            // tick 폴링 왼쪽 Alt 눌림 전이(엣지)
+  var altPending = false             // 누름 엣지 접수 → 같은/다음 틱에 1회 발동 (다른 키·마우스·포커스 이탈 조합이면 취소)
+  var altPendingAt = 0
 
   function clientDimId() {
     var out = ''
@@ -2663,10 +2665,41 @@
     }
     return 0
   }
+  function altWindowActive() {
+    try { if (mc && typeof mc.isWindowActive === 'function') return !!mc.isWindowActive() } catch (e0) {}
+    return true
+  }
   function canCastAltEvadeNow() {
     if (!canCastByKeyNow()) return false      // 화면 열림 · RRPG 밖 · 바닐라 핫바 모드 잠금
     if (!isAdventureDim()) return false       // kubejs:rrpg · kubejs:rrpg_boss 정확히만
+    if (!altWindowActive()) return false      // Alt+Tab 등으로 창 포커스를 잃으면 발동 안 함
     return altEvadePlayerOk()
+  }
+  function cancelAltPending() {
+    altPending = false
+    altPendingAt = 0
+  }
+  // 누른 순간 접수만 해 두고, 실제 전송은 같은/다음 틱의 flushAltEvade 가 한다.
+  //   Alt+Tab·Alt+다른 모드 키·Alt+마우스 조합이면 그 사이 다른 입력이 들어와 취소된다.
+  function requestEvadeByAlt() {
+    try {
+      if (!canCastAltEvadeNow()) return false
+      if (!investedEvadeIdNow()) return false  // 아직 구르기·스텝을 안 배웠으면 무해하게 스킵
+      var now = nowMs()
+      if (altCastAt > 0 && now - altCastAt < 150) return false
+      if (!altPending) altPendingAt = now
+      altPending = true
+      altPrevDown = true
+      return true
+    } catch (eReq) { logOnce('alt_req', eReq); return false }
+  }
+  function flushAltEvade() {
+    if (!altPending) return false
+    var now = nowMs()
+    if (altPendingAt > 0 && now - altPendingAt > 250) { cancelAltPending(); return false }
+    altPending = false
+    altPendingAt = 0
+    return tryCastEvadeByAlt()
   }
   function tryCastEvadeByAlt() {
     try {
@@ -2751,7 +2784,7 @@
     var altDown = glfwKeyDown(ALT_EVADE_KEY)
     var altWas = altPrevDown
     altPrevDown = altDown
-    if (altDown && !altWas && rrpg && !blocked) tryCastEvadeByAlt()
+    if (altDown && !altWas && rrpg && !blocked) requestEvadeByAlt()
   }
 
   // rpg:state 변화 감시 — 직업 · 전직 · 레벨 · 티켓이 바뀌면 스킬 상태를 다시 받고 슬롯을 정리한다
@@ -2783,11 +2816,14 @@
         try { key = Number(event.getKey()) } catch (e1) { key = Number(event.key) || 0 }
         try { action = Number(event.getAction()) } catch (e2) { action = Number(event.action) || 0 }
         if (action !== 1) return   // GLFW_PRESS 만 (GLFW_REPEAT=2 는 무시 → 꾹 눌러도 연타 없음)
+        // 왼쪽 Alt 누름 접수 뒤 같은 틱 안에 다른 키(Alt+Tab · 다른 모드 키)가 눌리면 조합으로 보고 취소한다.
+        //   WASD(87·65·83·68)는 회피 방향 입력이라 취소하지 않는다.
+        if (altPending && key !== ALT_EVADE_KEY && key !== 87 && key !== 65 && key !== 83 && key !== 68) cancelAltPending()
         if (key === ALT_EVADE_KEY) {
           // 왼쪽 Alt — 단독 누름만 (Shift/Ctrl/Super 조합 = 다른 모드 단축키는 건너뛴다. ALT 비트 자체는 보지 않는다)
           try { mods = Number(event.getModifiers()) || 0 } catch (eMod) { mods = 0 }
           if ((mods & 1) === 0 && (mods & 2) === 0 && (mods & 8) === 0) {
-            if (tryCastEvadeByAlt()) cancelInputEvent(event)
+            if (requestEvadeByAlt()) cancelInputEvent(event)
           }
           return
         }
@@ -2808,6 +2844,7 @@
         try { btn = Number(event.getButton()) } catch (e1) { btn = Number(event.button) || 0 }
         try { act2 = Number(event.getAction()) } catch (e2) { act2 = Number(event.action) || 0 }
         if (act2 !== 1) return   // GLFW_PRESS 만
+        if (altPending) cancelAltPending()   // Alt+마우스 버튼 조합(다른 모드 단축키) 취소
         var firedM = tryCastFromKey('mouse', btn)
         if (firedM) cancelInputEvent(event)
       } catch (e) { logOnce('mouse_event', e) }
@@ -2820,6 +2857,7 @@
         try {
           if (!cfgLoaded) initCfg()
           pollTick()
+          flushAltEvade()
           watchState()
         } catch (e) { logOnce('tick', e) }
       })
@@ -2833,6 +2871,7 @@
         pollPrev = {}
         altCastAt = 0
         altPrevDown = false
+        cancelAltPending()
         lastWatch = ''
         try { initCfg() } catch (e1) {}
         requestState()
@@ -3038,6 +3077,7 @@
       keyLabel: function (kt, code) { return ST.keyLabel(kt, code, '') },
       pressKey: function (kind, code) { return tryCastFromKey(kind, code) },
       pressAlt: function () { return tryCastEvadeByAlt() },
+      altPending: function () { return altPending },
       altCastAt: function () { return altCastAt },
       canCast: function () { return canCastByKeyNow() },
       lastCast: function () { return lastCast },
@@ -3065,6 +3105,7 @@
         pollPrev = {}
         altCastAt = 0
         altPrevDown = false
+        cancelAltPending()
         lastCast = { slot: 0, skill: '', key: '', at: 0 }
       }
     }

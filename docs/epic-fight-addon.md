@@ -93,8 +93,8 @@
 - **`client_scripts/SkillTab_Client_v1.js`** — 왼쪽 Alt(`GLFW_KEY_LEFT_ALT` = 342)를 자체 **구르기(`evade_roll`) / 스텝(`evade_step`)** 발동 키로 연결.
   - **조건**: 모험 월드(`kubejs:rrpg` · `kubejs:rrpg_boss`) 정확히, GUI/채팅 닫힘(`mc.screen == null`), 생존·비관전(`isAlive` · `isDeadOrDying` · `isSpectator` 가드), 기존 스킬 키와 같은 바닐라 핫바 모드(백틱 키 토글) 게이트.
   - **발동**: 지금 투자(Lv.1 이상)한 회피 스킬을 기존 `skilltab:cast { skill, slot, key:'L-Alt', dir }` 로 보낸다. `dir` 은 누른 순간 눌린 WASD(`forward` · `backward` · `left` · `right`, 없으면 `''` = 바라보는 방향). 슬롯에 장착돼 있으면 그 슬롯 번호, 아니면 0.
-  - **엣지/안전**: `InputEvent$Key` 는 `GLFW_PRESS`(action=1)만 · 꾹 눌러도 `GLFW_REPEAT`/tick 폴링 유지 중에는 재발동 없음 · InputEvent 와 tick 폴백이 겹쳐도 150ms 디바운스로 1회 · Shift/Ctrl/Super 조합 키는 건너뜀 · 마우스 버튼은 무시 · GUI 열림 무시.
+  - **엣지/안전**: `InputEvent$Key` 는 `GLFW_PRESS`(action=1)만 · 꾹 눌러도 `GLFW_REPEAT`/tick 폴링 유지 중에는 재발동 없음 · 누름 엣지는 접수(`requestEvadeByAlt`)만 하고 같은/다음 틱(≤50ms)에 1회 flush(그 사이 Alt+Tab·다른 키·마우스·창 포커스 상실이면 조합으로 취소, WASD 는 유지) · InputEvent 와 tick 폴백이 겹쳐도 150ms 디바운스로 1회 · Shift/Ctrl/Super 조합 키는 건너뜀 · 마우스 버튼은 무시 · GUI 열림 무시.
   - **미발동**: 생활 월드(overworld 등) 완전 no-op · Lv.0(미습득) 무해 스킵 · 사망/관전자/GUI 열림 미발동.
   - **기존 경로**: 지정 슬롯 키 발동은 그대로. 왼쪽 Alt(342)는 회피 전용으로 슬롯 키 발동에서 제외.
   - 자세한 내용은 `docs/skill-tab.md` §11 · QA `alt_evade_qa/run_qa.py`.
-- **검증** — `KJ_PACK=/workspace/repo/pack/kubejs python3 /workspace/audit_qa/run_all.py` → **9/9 ALL PASS** · QuickJS 하네스 `alt_evade_qa/run_qa.py` (dodge 해제 unknown · 모험 월드 Left Alt → `skilltab:cast` + `dir` · 생활 월드/GUI/Lv.0/연타 미발동). 실기 게임 확인은 재시작 후 필요.
+- **검증** — `KJ_PACK=/workspace/repo/pack/kubejs python3 /workspace/audit_qa/run_all.py` → **9/9 ALL PASS** · QuickJS 하네스 `alt_evade_qa/run_qa.py` ALL PASS (CombatAddonKeys 12+3 · SkillTab_Client Left Alt 64 검사 — dodge 해제 unknown · 모험 월드 Left Alt → `skilltab:cast` + `dir` · 생활 월드/GUI/Lv.0/연타/Alt+Tab 조합 미발동 · 기존 슬롯 키 회귀). 실기 게임 확인은 재시작 후 필요.
