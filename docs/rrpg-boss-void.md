@@ -109,6 +109,31 @@ RRPG 보스 차원(`kubejs:rrpg_boss`)의 **Lv.20 초반 보스**로 연결한�
 - **VB-1 공허의 개화**: 이미 66×66 통짜 격자(`SHAPE_VB_WIPE`) + 6×6 성소 1장(`SHAPE_VB_SAFE`) — 1×1 분할 없음 그대로. **BL-B** `vbLine`/`vbTrail` = 이미 라인 1장씩. **SP-B** `vbSpore` = 이미 15×15 1장.
 - **검증**: `boss_merged_aoe_qa/verify.py`(MergedProbe 36/36 · jar 보존 · JS 정적) · `raks_boss_motion_qa` 49/49 · `audit_qa/run_all.py` 9/9. Before/After 프리뷰 = `/workspace/downloads/boss_merged_aoe_preview.png`.
 
+## ⏱️ 난이도별 패턴 발동 시간 단축 (2026-12-31)
+
+형락님 지시: *"보통이랑 어려움은 패턴 발동시간 조금씩 더빠르게해"* — `RpgBossVoid_Shared_v1.js` 의 `PATTERN_TIME_SCALE` · `scalePatternTicks` 를 `RpgBossVoid_Server_v1.js` 가 적용해 **VB-2·VB-3의 쿨타임 · 전투 시작 유예 · 유휴 틱당 발동 확률**만 난이도별로 단축한다.
+
+- **쉬움 = ×1.00 (100% 현행 유지)** · **보통 = ×0.85 (−15%)** · **어려움 = ×0.72 (−28%)** · 최소 하한 `PATTERN_MIN_TICKS = 60틱`(3.0초)
+- **무변경(1:1 싱크 보존)**: GeckoLib 모션 클립 길이(VB-1 180 · VB-2 64 · VB-3 80틱)와 예고→착탄 틱(VB-2 29틱 = 1,450ms · VB-3 발사 20/32/44/56 · 착탄 40/52/64/76틱) — `void_blossom_extra.animation.json` 키프레임(1.45s 강타 · 1.0/1.6/2.2/2.8s 반동 · 6.0s 폭발)과 1:1 이라서 손대지 않는다. `DIFFS.normal/hard.motions` 의 쿨 값(240/180 · 280/220 · 180/140 · 220/180틱)은 **기준값**으로 남기고 서버가 배율로 환산한다.
+- **VB-1 공허의 개화(2페 전멸기) = 120틱(6.0초) 그대로** — 1회성 페이즈 전환의 쿨타임은 없고, 6×6 성소까지 이동할 시간 + `raks_bloom_coil` 폭발 키프레임 6.0s·무적 120틱 판정(VB_WIPE_DUR_TICKS) 유지.
+- **원작 BOMD AI 자체 공격 틱은 무변경**(모드 소스·jar 미수정) — 단축 대상은 우리 커스텀 패턴의 발동 간격·전투 템포뿐이다.
+
+| 항목 | 쉬움 (현행 유지) | 보통 Before → After | 어려움 Before → After |
+|---|---|---|---|
+| VB-2 꽃잎 앞강타 쿨 (일반 / 분노) | 미발동 (0%) | 240→**204틱** (10.2초) / 180→**153틱** (7.65초) | 180→**130틱** (6.5초) / 140→**101틱** (5.05초) |
+| VB-3 포자 난사 쿨 (일반 / 분노) | 미발동 (0%) | 280→**238틱** (11.9초) / 220→**187틱** (9.35초) | 220→**158틱** (7.9초) / 180→**130틱** (6.5초) |
+| 전투 시작 유예 (VB-2·VB-3) | 100틱 (5.0초 · 발동 0%) | 100 → **85틱** (4.25초) | 100 → **72틱** (3.6초) |
+| 유휴 틱당 전용 모션 확률 | – (쉬움 0%) | 0.20 → **0.24** (평균 대기 5.0 → 4.2틱) | 0.20 → **0.28** (5.0 → 3.6틱) |
+| VB-1 공허의 개화 충전→폭발 | 120틱 (6.0초) | 무변경 6.0초 | 무변경 6.0초 |
+| VB-2 예고→착탄 | – | 1,450ms (29틱) 무변경 | 1,450ms (29틱) 무변경 |
+| VB-3 발사 / 착탄 틱 | – | 20/32/44/56 · 40/52/64/76틱 무변경 | 20/32/44/56 · 40/52/64/76틱 무변경 |
+| 모션 클립 길이 (GeckoLib) | 180/64/80틱 | 무변경 | 무변경 |
+| 원작 BOMD AI 공격 틱 | 무변경 | 무변경 | 무변경 |
+
+- 구현: Shared `PATTERN_TIME_SCALE = { easy: 1.0, normal: 0.85, hard: 0.72 }` · PATTERN_MIN_TICKS 60 · `scalePatternTicks(diff, ticks)`(반올림 후 하한 60틱 클램프). Server 적용 지점 = `vbMotionCooldownOf` · `tryStartVoidMotion` 유예(`S.scalePatternTicks(f.diff, VB_MOTION_GRACE)`) · `vbMotionChanceOf`(`VB_MOTION_CHANCE_BY_DIFF` easy 0.20 / normal 0.24 / hard 0.28)
+- 검증: `boss_tempo_qa/verify.py` → **22/22 ALL PASS** (QuickJS 실행 — 위 Before→After 전 수치 + 쉬움 100% 보존 단정)
+- ※ startup 파일(`RpgBossVoid_Shared_v1.js`)이 바뀌어 서버 재시작(+ 클라 재접속 시 startup 동기화) 필요.
+
 ## 회복 패턴 차단(유지) · 커스텀 연속 포격 삭제 (2026-12-29)
 
 - 차단 ① `LivingHealEvent` 취소: `void_blossom`(태그 또는 클래스)에 대한 모든 회복을 `amount=0` + `canceled` → BOMD `CappedHeal`(전투 외 0.5/tick) 과 꽃봉오리 블록 회복(64틱마다 10) 모두 무효. **현 상태 유지(원복 안 함).**

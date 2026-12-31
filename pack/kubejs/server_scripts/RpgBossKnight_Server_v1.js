@@ -13,6 +13,7 @@
 //        · alwaysActive:1b + active:1b 로 항상 활성 — 원작의 '비활성 시 체력 회복(0.3/tick)'은 활성 유지로 발생하지 않는다(LivingHealEvent 불필요).
 //        · 원작 hurt() 무적/등 뒤 판정은 건드리지 않고, 체력·공격력·방어 속성만 우리 Lv.20 난이도(쉬움/보통/어려움)로 덮어쓴다.
 //   ③ 난이도 3단계 — 쉬움(기본) 7,000 HP · ATK 12 · 방어 4 / 보통 12,000 HP · ATK 18 · 방어 6 / 어려움 19,000 HP · ATK 26 · 방어 8
+//        · 2026-12-31 난이도별 패턴 발동 시간 단축 — 쉬움 ×1.00(현행 유지) · 보통 ×0.85(−15%) · 어려움 ×0.72(−28%) (SPIN·KN-1~4 쿨타임·유예·발동 확률 · 모션 duration/키프레임은 무변경)
 //   ④ 인원수 스케일링 — 기존 공용 RpgBossPartyScale_Server_v1.js 가 rrpg_boss 태그 + kubejs:rrpg_boss 차원을 자동 감지(어댑터 없음 = 속성 모드)
 //        → 2인 ×1.65 HP / ×1.12 ATK / +1.5 방어 … 8인 ×5.55 / ×1.84 / +10.5 (보스바 max·value 는 이 스크립트가 실제 최대 체력 기준으로 매 10틱 동기화)
 //   ⑤ 승리 — 처치 알림 · 난이도별 보상(강화석·마력 결정·성공률 보석·파괴 방지석·골드) · 첫 처치 확정 보상 · rrpg_boss_cleared(전직 해금) 플래그 ·
@@ -1101,14 +1102,46 @@
   //     24틱 착탄에 맞춰 섬광이 들어온다. (계획서의 30틱은 원작 모션 실측 판정 틱 24 에 맞춰 24틱으로 확정)
   //   · 발동 조건: 전투 중 · 전투 시작 4초 유예 후 · 보스 유휴(getAnimation == NO_ANIMATION) · 대상 8블록 이내.
   //   · 쿨타임: 기본 12초(240틱) · 보스 체력 50% 이하 8초(160틱).
+  //   · 2026-12-31 난이도별 발동 시간 단축 — 쉬움 ×1.00(현행) · 보통 ×0.85 · 어려움 ×0.72 (PATTERN_TIME_SCALE · 최소 60틱 하한)
   //   · 합성음 0 — 원작 AnimationFWNAttackAI 가 ATTACK_THRICE(1·20·24틱)에서 재생하는 whoosh/grunt 사운드만 난다.
   var SPIN = {
     chargeTicks: 24,          // 판정 직전 예비 = ATTACK_THRICE 24틱 (1.2초)
     range: 8.0,               // 대상과의 거리(블록) — 이 안일 때만 발동
-    cooldownTicks: 240,       // 12초
-    rageCooldownTicks: 160,   // 체력 50% 이하 8초
+    cooldownTicks: 240,       // 12초 (쉬움 기준 — 보통 ×0.85 · 어려움 ×0.72 는 scalePatternTicks)
+    rageCooldownTicks: 160,   // 체력 50% 이하 8초 (쉬움 기준)
     rageHpRatio: 0.5,
-    graceTicks: 80            // 전투 시작 4초 유예
+    graceTicks: 80            // 전투 시작 4초 유예 (쉬움 기준)
+  }
+  // ── 난이도별 패턴 발동 시간 단축 (2026-12-31) ──────────────────────────────
+  //   형락님 "보통이랑 어려움은 패턴 발동시간 조금씩 더빠르게해"
+  //   · 쉬움 = ×1.00 (100% 현행 유지 — 원작 AI · SPIN · 기존 4패턴 그대로)
+  //   · 보통 = ×0.85 (−15%) · 어려움 = ×0.72 (−28%)
+  //   · 적용 대상: SPIN 쿨타임(240/160틱) · KN-1~4 쿨타임(MOTIONS 표) · 전투 시작 유예(80틱) ·
+  //     첫 SPIN 대기(80틱 → 보통 68 · 어려움 60(하한)) · 유휴 틱당 전용 모션 확률(0.22 → 보통 0.26 · 어려움 0.30)
+  //   · 무변경: KN-1~4 모션 duration(72/84/96/58틱) · 판정 틱 · 키프레임/리본/장판 — 클라
+  //     WroughtnautPatterns · WroughtnautTrail · WroughtnautKeyframes 와 1:1 싱크라서 손대지 않는다.
+  //   · 원작 Mowzie AI 자체 공격 틱도 무변경(모드 소스 미수정).
+  //   · 최소 하한 PATTERN_MIN_TICKS(60틱 = 3초) — 너무 몰려 불합리해지지 않게.
+  var PATTERN_TIME_SCALE = { easy: 1.0, normal: 0.85, hard: 0.72 }
+  var PATTERN_MIN_TICKS = 60
+  var KN_MOTION_CHANCE_BY_DIFF = { easy: 0.22, normal: 0.26, hard: 0.30 }
+  function patternTimeScale(diff) {
+    var s = Number(PATTERN_TIME_SCALE[diff])
+    return (s > 0 && s <= 1) ? s : 1.0
+  }
+  // 틱 수를 난이도 배율로 환산 (쉬움 이하 · 미지 값은 원본 그대로 · 최소 하한 60틱)
+  function scalePatternTicks(diff, ticks) {
+    var n = Number(ticks) || 0
+    if (n <= 0) return 0
+    var s = patternTimeScale(diff)
+    if (s >= 1) return n
+    var v = Math.round(n * s)
+    if (v < PATTERN_MIN_TICKS) v = Math.min(n, PATTERN_MIN_TICKS)
+    return v
+  }
+  function motionChanceOf(diff) {
+    var c = Number(KN_MOTION_CHANCE_BY_DIFF[diff])
+    return (c > 0) ? c : KN_MOTION_CHANCE
   }
   var WROUGHTNAUT_CLS = null
   var ANIM_HANDLER_CLS = null
@@ -1134,11 +1167,14 @@
       return !(dur > 0)
     } catch (e0) { return false }
   }
-  function spinCooldownFor(boss) {
+  function spinCooldownFor(boss, diff) {
     var ratio = 1
     try { ratio = Number(boss.getHealth()) / Number(boss.getMaxHealth()) } catch (e0) { ratio = 1 }
     if (!isFinite(ratio)) ratio = 1
-    return (ratio <= SPIN.rageHpRatio) ? SPIN.rageCooldownTicks : SPIN.cooldownTicks
+    var base = (ratio <= SPIN.rageHpRatio) ? SPIN.rageCooldownTicks : SPIN.cooldownTicks
+    var dk = diff || (FIGHT ? FIGHT.diff : 'easy')
+    // 쉬움 240/160 그대로 · 보통 204/136 · 어려움 173/115 (틱)
+    return scalePatternTicks(dk, base)
   }
   // 차징 후 360° 회전 베기 발동 — 원본 ATTACK_THRICE 애니메이션을 AnimationHandler 로 보낸다.
   function fireChargedSpin(server) {
@@ -1146,7 +1182,7 @@
     var f = FIGHT
     var boss = f.boss
     if (!boss) return false
-    if (TICK - f.startTick < SPIN.graceTicks) return false
+    if (TICK - f.startTick < scalePatternTicks(f.diff, SPIN.graceTicks)) return false
     if (TICK < f.spinReady) return false
     if (!isKnightIdle(boss)) return false
     var tgt = null
@@ -1162,7 +1198,7 @@
     try {
       AH.sendAnimationMessage(boss, anim)
     } catch (e1) { warnOnce('spin_anim', e1); return false }
-    f.spinReady = TICK + spinCooldownFor(boss)
+    f.spinReady = TICK + spinCooldownFor(boss, f.diff)
     f.spinCount = (f.spinCount || 0) + 1
     return true
   }
@@ -1177,6 +1213,8 @@
   //   · 사운드 = Mowzie 원본 사운드 이벤트만(mowziesmobs:wroughtnaut.* · 합성음 0).
   //   · 약점 창 = 원작 vulnerable 필드(WroughtnautBridge.setVulnerable) → 원작 hurt() 의 '정면 220° 무효 · 등 뒤 140° 피해' 재사용.
   // ══════════════════════════════════════════════════════════════
+  //   · 쿨타임 표는 '기준(원래) 틱' — 실제 발동 쿨은 motionCooldownOf 가 난이도 배율(2026-12-31)로 환산한다.
+  //     보통 ×0.85 → KN-1 170/136 · KN-4 136/136 · 어려움 ×0.72 → KN-1 115/86 · KN-2 202/158 · KN-3 230/173 · KN-4 115/115 (틱)
   var MOTIONS = {
     rush: { id: 0, name: 'KN-1 강철 돌진', duration: 72, minRange: 6.0, maxRange: 14.0,
       cooldownTicks: { easy: 0, normal: 200, hard: 160 }, rageCooldownTicks: { easy: 0, normal: 160, hard: 120 } },
@@ -1233,7 +1271,9 @@
     if (!isFinite(ratio)) ratio = 1
     var tbl = (ratio <= 0.5) ? def.rageCooldownTicks : def.cooldownTicks
     var v = Number(tbl[diff] || 0)
-    return v > 0 ? v : 0
+    if (!(v > 0)) return 0
+    // 난이도별 발동 시간 배율 (2026-12-31): 쉬움 ×1.0 · 보통 ×0.85 · 어려움 ×0.72 · 최소 하한 60틱
+    return scalePatternTicks(diff, v)
   }
   // 강철 기사 원본 사운드 이벤트(합성음 0)
   function knightSound(server, id, vol, pitch, x, y, z) {
@@ -1311,7 +1351,7 @@
   function tryStartMotion(server, f) {
     if (!f || f.motion) return false
     if (!f.diff || f.diff === 'easy') return false
-    if (TICK - f.startTick < KN_GRACE_TICKS) return false
+    if (TICK - f.startTick < scalePatternTicks(f.diff, KN_GRACE_TICKS)) return false
     var boss = f.boss
     if (!boss) return false
     if (!isKnightIdle(boss)) return false
@@ -1334,7 +1374,7 @@
       cand.push(k)
     }
     if (cand.length === 0) return false
-    if (Math.random() > KN_MOTION_CHANCE) return false
+    if (Math.random() > motionChanceOf(f.diff)) return false
     var pick = cand[Math.floor(Math.random() * cand.length)]
     return startKnightMotion(server, f, pick, tgt)
   }
@@ -1619,7 +1659,7 @@
       participants: {},
       lastBarMax: 0,
       lastBarVal: -1,
-      spinReady: TICK + 80,
+      spinReady: TICK + scalePatternTicks(dd.id, SPIN.graceTicks),
       spinCount: 0,
       motion: null,
       motionCooldowns: { rush: 0, leap: 0, cyclone: 0, twin: 0 },
@@ -1984,6 +2024,14 @@
     blockIdAt: blockIdAt,
     isKnight: isKnight,
     SPIN: SPIN,
+    PATTERN_TIME_SCALE: PATTERN_TIME_SCALE,
+    PATTERN_MIN_TICKS: PATTERN_MIN_TICKS,
+    KN_MOTION_CHANCE: KN_MOTION_CHANCE,
+    KN_MOTION_CHANCE_BY_DIFF: KN_MOTION_CHANCE_BY_DIFF,
+    KN_GRACE_TICKS: KN_GRACE_TICKS,
+    patternTimeScale: patternTimeScale,
+    scalePatternTicks: scalePatternTicks,
+    motionChanceOf: motionChanceOf,
     isKnightIdle: isKnightIdle,
     spinCooldownFor: spinCooldownFor,
     fireChargedSpin: fireChargedSpin,

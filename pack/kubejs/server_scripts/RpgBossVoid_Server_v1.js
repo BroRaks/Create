@@ -2623,11 +2623,19 @@
   //   · 예고·착탄 타일 = 같은 패턴 통짜 1장(2026-12-31) — VB-2 3×5 · VB-3 3×3 ×4곳 을 fxVbRect / fxVbRectImpact 1장씩으로 띄운다(판정 셀은 그대로 1블록=1셀).
   //   · 사운드 = bosses_of_mass_destruction:* 원본 사운드 이벤트만(합성음 0).
   //   · 종료 틱에 반드시 원작 stopAttackByte(6) 를 브로드캐스트해 idle 로 복귀시킨다.
+  //   · 2026-12-31 난이도별 발동 시간 단축 — 쉬움 ×1.00(현행 유지) · 보통 ×0.85(−15%) · 어려움 ×0.72(−28%) :
+  //     VB-2·VB-3 쿨타임 · 전투 시작 유예(100틱) · 유휴 틱당 발동 확률(0.20 → 보통 0.24 · 어려움 0.28)만 단축.
+  //     모션 클립 길이·예고→착탄 틱(VB-2 29틱 = 1,450ms · VB-3 40/52/64/76틱 · VB-1 120틱)은 클라 키프레임 1:1 싱크라 무변경.
   // ══════════════════════════════════════════════════════════════
   var VM = S.MOTION
   var VB_MOTION_KEYS = ['petal', 'spore']
   var VB_MOTION_CHANCE = 0.20
+  var VB_MOTION_CHANCE_BY_DIFF = { easy: 0.20, normal: 0.24, hard: 0.28 }
   var VB_MOTION_GRACE = 100
+  function vbMotionChanceOf(diff) {
+    var c = Number(VB_MOTION_CHANCE_BY_DIFF[diff])
+    return (c > 0) ? c : VB_MOTION_CHANCE
+  }
   var VB_BRIDGE_TRIED = false
   var VB_BRIDGE = null
   function voidMotionBridge() {
@@ -2663,7 +2671,10 @@
     try { ratio = Number(f.boss.getHealth()) / Number(f.hpMax) } catch (e) { ratio = 1 }
     if (!isFinite(ratio)) ratio = 1
     var v = Number((ratio <= 0.5) ? cfg[key].rageCooldownTicks : cfg[key].cooldownTicks)
-    return v > 0 ? v : 0
+    if (!(v > 0)) return 0
+    // 난이도별 발동 시간 배율 (2026-12-31) — 쉬움 그대로 · 보통 ×0.85 · 어려움 ×0.72 · 최소 하한 60틱
+    //   VB-2 240/180 → 보통 204/153 · 어려움 130/101 · VB-3 280/220 → 보통 238/187 · 어려움 158/130 (틱)
+    return S.scalePatternTicks(f.diff, v)
   }
   function vbMotionHit(server, f, p, mult, kbx, kbz, kbStr) {
     if (!p || !alive(p) || isCreative(p)) return false
@@ -2744,7 +2755,7 @@
     if (!cfg || !cfg.petal || !cfg.spore) return false
     if (!cfg.petal.enabled && !cfg.spore.enabled) return false
     if (f.wipe && !f.wipe.hit) return false
-    if (TICK - f.startTick < VB_MOTION_GRACE) return false
+    if (TICK - f.startTick < S.scalePatternTicks(f.diff, VB_MOTION_GRACE)) return false
     var boss = f.boss
     if (!boss) return false
     if (readHitbox(boss) !== 0) return false
@@ -2758,7 +2769,7 @@
     if (cfg.petal.enabled && TICK >= Number(cds.petal || 0) && d <= VM.petalRange) cand.push('petal')
     if (cfg.spore.enabled && TICK >= Number(cds.spore || 0)) cand.push('spore')
     if (cand.length === 0) return false
-    if (Math.random() > VB_MOTION_CHANCE) return false
+    if (Math.random() > vbMotionChanceOf(f.diff)) return false
     var pick = cand[Math.floor(Math.random() * cand.length)]
     return startVoidMotion(server, f, pick, tgt)
   }
@@ -3385,7 +3396,12 @@
     cleanupVoidMotion: cleanupVoidMotion,
     vbPetalCells: vbPetalCells,
     vbSquareCells: vbSquareCells,
-    vbMotionCfg: vbMotionCfg
+    vbMotionCfg: vbMotionCfg,
+    vbMotionCooldownOf: vbMotionCooldownOf,
+    vbMotionChanceOf: vbMotionChanceOf,
+    VB_MOTION_GRACE: VB_MOTION_GRACE,
+    VB_MOTION_CHANCE: VB_MOTION_CHANCE,
+    VB_MOTION_CHANCE_BY_DIFF: VB_MOTION_CHANCE_BY_DIFF
   }
   // P.padTicks 은 제거 — enterTicks 는 S.PAD.enterTicks 를 직접 읽는다.
   try { S.srv = API } catch (eApi) { warnOnce('api', eApi) }

@@ -13,6 +13,7 @@
 //     (2026-12-29 커스텀 연속 포격 패턴은 전면 삭제 — 보스는 BOMD 기본 패턴 + 2페이즈 진입 연출만 쓴다)
 //   · 포탈: 보스 입장/퇴장 포탈 = P2「아케인 볼텍스」 · 마을↔1섬 관문 포탈 = T2「사이언 하이퍼드라이브」
 //   · 난이도: 쉬움(easy) · 보통(normal) · 어려움(hard) · 기본값 「쉬움」 (기존 보스 던전 흐름과 동일)
+//     · 2026-12-31 난이도별 패턴 발동 시간 단축 — 쉬움 ×1.00(현행 유지) · 보통 ×0.85 · 어려움 ×0.72 (PATTERN_TIME_SCALE · 최소 60틱 하한)
 //   · 채널: rpg:boss_void (서버 → 클라: 페이즈·배너·텔레그래프·흔들림)
 //
 //   ※ startup 파일이라 바꾸면 게임을 "재시작"해야 적용됩니다.
@@ -150,6 +151,31 @@ global.RpgBossVoid = (function () {
     easyBlooms: false
   }
 
+  // ── 난이도별 패턴 발동 시간 단축 (2026-12-31) ──────────────────────────
+  //   형락님 "보통이랑 어려움은 패턴 발동시간 조금씩 더빠르게해"
+  //   · 쉬움 ×1.00 (현행 100% 유지) · 보통 ×0.85 (−15%) · 어려움 ×0.72 (−28%)
+  //   · 적용 대상 = VB-2·VB-3 재사용 대기시간(쿨타임 · DIFFS.motions) · 전투 시작 유예(VB_MOTION_GRACE) · 유휴 틱당 발동 확률
+  //   · 무변경 = 모션 클립 길이(180/64/80틱) · 예고→착탄 틱(29틱 = 1,450ms · 발사 20/32/44/56 · 착탄 40/52/64/76틱) —
+  //     GeckoLib 키프레임(raks_bloom_coil / raks_petal_slam / raks_spore_recoil)과 1:1 싱크라서 손대지 않는다.
+  //   · VB-1 공허의 개화(120틱 = 6.0초)도 무변경 — 성소(6×6)까지 이동할 시간 + 클립 폭발 키프레임 6.0s.
+  //   · 원작 BOMD AI 자체 공격 틱은 무변경(모드 소스 미수정). 최소 하한 60틱(3초).
+  var PATTERN_TIME_SCALE = { easy: 1.0, normal: 0.85, hard: 0.72 }
+  var PATTERN_MIN_TICKS = 60
+  function patternTimeScale(diff) {
+    var s = Number(PATTERN_TIME_SCALE[normDiff(diff)])
+    return (s > 0 && s <= 1) ? s : 1.0
+  }
+  // 틱 수를 난이도 배율로 환산 (쉬움 · 미지 값은 원본 그대로 · 최소 하한 60틱)
+  function scalePatternTicks(diff, ticks) {
+    var n = Number(ticks) || 0
+    if (n <= 0) return 0
+    var s = patternTimeScale(diff)
+    if (s >= 1) return n
+    var v = Math.round(n * s)
+    if (v < PATTERN_MIN_TICKS) v = Math.min(n, PATTERN_MIN_TICKS)
+    return v
+  }
+
   // ── 위험 색 ─────────────────────────────────────────────────────
   var COLORS = {
     gold: 0xFFE9A0,
@@ -273,6 +299,8 @@ global.RpgBossVoid = (function () {
     ORIG: ORIG,
     COLORS: COLORS,
     MOTION: MOTION,
+    PATTERN_TIME_SCALE: PATTERN_TIME_SCALE,
+    PATTERN_MIN_TICKS: PATTERN_MIN_TICKS,
     DIFFS: DIFFS,
     DIFF_ORDER: DIFF_ORDER,
     FIRST_KILL: FIRST_KILL,
@@ -287,6 +315,8 @@ global.RpgBossVoid = (function () {
     diffKeys: diffKeys,
     partyHpMult: partyHpMult,
     partyAtkMult: partyAtkMult,
-    fmtTime: fmtTime
+    fmtTime: fmtTime,
+    patternTimeScale: patternTimeScale,
+    scalePatternTicks: scalePatternTicks
   }
 })()
