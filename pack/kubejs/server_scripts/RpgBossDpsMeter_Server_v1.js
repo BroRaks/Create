@@ -424,6 +424,30 @@
       rows: info.rows
     }
     sendSnapshot(playersOf(server), rec, payload, 'end')
+
+    // 🏆 5번 보스 처치 기록판(2027-01-01) — 딜 미터기의 처치 요약(누적 피해·경과·참가자·보스 엔티티)을 그대로
+    //   RpgBossRecord_Server_v1.js 에 넘겨 최단 시간 · 최고 DPS · 최근 5건 기록을 자동 갱신한다.
+    //   (기록 서버가 없거나 오류가 나도 딜 미터기 동작에는 영향 없음 — safe() 가 삼킨다)
+    safe('record', function () {
+      var host = (typeof global !== 'undefined' && global) ? global.RpgBossSpore : null
+      var RR = (host && host.recordSrv) ? host.recordSrv : null
+      var list = []
+      var u = ''
+      var rr = null
+      if (!RR || typeof RR.onBossCleared !== 'function') return
+      for (u in rec.by) {
+        if (!Object.prototype.hasOwnProperty.call(rec.by, u)) continue
+        rr = rec.by[u]
+        if (!rr || !(rr.dmg > 0)) continue
+        list.push({ uid: u, name: rr.name, dmg: rr.dmg })
+      }
+      RR.onBossCleared({
+        server: server, ent: ent, typeId: typeIdOf(ent), name: rec.name,
+        x: rec.x, y: rec.y, z: rec.z,
+        sec: info.sec, total: rec.total, n: info.n,
+        participants: list, players: playersOf(server), now: now
+      })
+    })
   }
 
   // ── 이벤트 등록 ──────────────────────────────────────────────────

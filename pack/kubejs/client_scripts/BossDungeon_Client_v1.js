@@ -52,6 +52,7 @@
   var B_CLOSE = { x: 14, y: 204, w: 52, h: 24 }
   var B_PARTY = { x: 70, y: 204, w: 66, h: 24 }
   var B_ENTER = { x: 330, y: 200, w: 96, h: 32 }
+  var B_REC = { x: 206, y: 174, w: 56, h: 14 }   // 🏆 보스 처치 기록판(5번 · 2027-01-01) — 히어로 아래 띠 오른쪽 [기록] 버튼
   var FOOT = { y: 228 }
 
   // ══════════════════════════════════════════════════════════════
@@ -436,6 +437,15 @@
 
   function handleClick(kind, arg) {
     if (kind === 'close') { closeAll(); return }
+    if (kind === 'record') {
+      // 🏆 보스 처치 기록판(5번) — 보던 난이도 탭을 그대로 이어서 연다 (보스는 균사체 포자 군주 = 'spore')
+      sound('UI_BUTTON_CLICK', 1.1)
+      try {
+        var recApi = (S && S.record && typeof S.record.open === 'function') ? S.record : null
+        if (recApi) { recApi.open('spore', st.diff); return }
+      } catch (eRec) {}
+      return
+    }
     if (kind === 'party') {
       closeAll()
       try {
@@ -556,6 +566,12 @@
     // 내 전투력 (히어로 일러스트 아래 띠 · 어두운 배경 위 밝은 글자)
     drawStrScaled(g, font, '내 전투력', MYPOW.x, MYPOW.y, 0.9, C.creamDim, true)
     drawStrScaled(g, font, wonFmt(st.myPower), MYPOW.x + 52, MYPOW.y - 1, 1.05, myPowerColor(), true)
+    // 🏆 보스 처치 기록판(추가 10종 중 5번 · 2027-01-01) — 히어로 아래 띠 오른쪽 [기록] 버튼 → RpgBossRecord_Client_v1.js 화면
+    //   (기존 히어로 띠의 남는 오른쪽 자리 · 보스 던전 배치·다른 버튼 무변경)
+    var recHov = hit(mx, my, B_REC.x, B_REC.y, B_REC.w, B_REC.h)
+    roundRect(g, B_REC.x, B_REC.y, B_REC.w, B_REC.h, 3, recHov ? (0xF0332A12 | 0) : (0xCC140F0A | 0), recHov ? C.gold : C.goldDk)
+    drawCenter(g, font, '기록', B_REC.x + B_REC.w / 2, B_REC.y + 4, 0.8, recHov ? C.cream : C.gold, false)
+    clickPool.push({ x: B_REC.x, y: B_REC.y, w: B_REC.w, h: B_REC.h, kind: 'record' })
   }
   function drawRewards(g, font, mx, my) {
     var rx = REW.x, ry = REW.y, rw = REW.w, rh = REW.h
@@ -787,7 +803,7 @@
       handleClick: handleClick,
       isOpen: function () { return !!(currentScreen && mc.screen === currentScreen) },
       clicks: function () { return clickPool.slice() },
-      boxes: { close: B_CLOSE, party: B_PARTY, enter: B_ENTER, tab: TAB, hero: HERO, rew: REW, lock: LOCK },
+      boxes: { close: B_CLOSE, party: B_PARTY, enter: B_ENTER, tab: TAB, hero: HERO, rew: REW, lock: LOCK, record: B_REC },
       design: { W: W, H: H }
     }
   }

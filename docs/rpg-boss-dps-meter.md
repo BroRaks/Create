@@ -86,3 +86,10 @@ NeoForge 1.21.1 / KubeJS 2101.7.2 기준. 형락님 선택 **추가 10종 중 `7
 
 그리기 전 `RenderSystem.enableBlend()` · `defaultBlendFunc()` · `setShaderColor(1,1,1,1)`,
 끝나면 이전 셰이더 색 복원 + `enableBlend()` + `defaultBlendFunc()` (RpgHud · RRPG_ZoneBadge 와 같은 방식).
+
+## 처치 기록판 연동 (추가 5 · 2027-01-01)
+
+처치(`onDeath`) 요약을 만든 직후 `safe('record', …)` 로 `global.RpgBossSpore.recordSrv.onBossCleared(...)` 를 부른다
+(`RpgBossRecord_Server_v1.js` — 보스별 최단 처치 시간 · 최고 단위 DPS · 최근 5건 저장 · 신기록 [신기록!] 알림).
+넘기는 값은 위 처치 요약과 같은 `sec` · `total` · 참가자(`rec.by`) · 보스 엔티티 그대로이며, 기록 서버가 없거나 오류가 나도
+딜 미터기 동작에는 영향이 없다. 자세한 내용은 `docs/rpg-boss-record.md`.
