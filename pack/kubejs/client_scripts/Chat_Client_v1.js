@@ -270,24 +270,26 @@
   }
 
   // 9조각 — 모서리 c 1:1, 가운데만 늘림 (텍스처 전체를 9조각으로 쓰는 panel.png 용)
-  function nineBlit(g, key, x, y, w, h, c) {
+  //   alphaMul(선택): 0~1 — 호버 미리보기 카드의 페이드 인에 쓴다 (기본 1)
+  function nineBlit(g, key, x, y, w, h, c, alphaMul) {
     if (!TX.tried) txInit()
     var def = TEXDEF[key]
     if (!def || !TX.map[key]) return false
     var twx = def.size[0], thx = def.size[1]
+    var am = alphaMul === undefined ? 1 : alphaMul
     x = Math.round(x); y = Math.round(y); w = Math.round(w); h = Math.round(h)
     if (w <= 0 || h <= 0) return true
     var d = Math.min(c, Math.floor(w / 2) - 1, Math.floor(h / 2) - 1)
-    if (d < 2) return txBlitPx(g, key, x, y, w, h, 0, 0, twx, thx)
-    if (!txBlitPx(g, key, x, y, d, d, 0, 0, c, c)) return false
-    if (!txBlitPx(g, key, x + w - d, y, d, d, twx - c, 0, c, c)) return false
-    if (!txBlitPx(g, key, x, y + h - d, d, d, 0, thx - c, c, c)) return false
-    if (!txBlitPx(g, key, x + w - d, y + h - d, d, d, twx - c, thx - c, c, c)) return false
-    if (!txBlitPx(g, key, x + d, y, w - 2 * d, d, c, 0, twx - 2 * c, c)) return false
-    if (!txBlitPx(g, key, x + d, y + h - d, w - 2 * d, d, c, thx - c, twx - 2 * c, c)) return false
-    if (!txBlitPx(g, key, x, y + d, d, h - 2 * d, 0, c, c, thx - 2 * c)) return false
-    if (!txBlitPx(g, key, x + w - d, y + d, d, h - 2 * d, twx - c, c, c, thx - 2 * c)) return false
-    return txBlitPx(g, key, x + d, y + d, w - 2 * d, h - 2 * d, c, c, twx - 2 * c, thx - 2 * c)
+    if (d < 2) return txBlitPx(g, key, x, y, w, h, 0, 0, twx, thx, am)
+    if (!txBlitPx(g, key, x, y, d, d, 0, 0, c, c, am)) return false
+    if (!txBlitPx(g, key, x + w - d, y, d, d, twx - c, 0, c, c, am)) return false
+    if (!txBlitPx(g, key, x, y + h - d, d, d, 0, thx - c, c, c, am)) return false
+    if (!txBlitPx(g, key, x + w - d, y + h - d, d, d, twx - c, thx - c, c, c, am)) return false
+    if (!txBlitPx(g, key, x + d, y, w - 2 * d, d, c, 0, twx - 2 * c, c, am)) return false
+    if (!txBlitPx(g, key, x + d, y + h - d, w - 2 * d, d, c, thx - c, twx - 2 * c, c, am)) return false
+    if (!txBlitPx(g, key, x, y + d, d, h - 2 * d, 0, c, c, thx - 2 * c, am)) return false
+    if (!txBlitPx(g, key, x + w - d, y + d, d, h - 2 * d, twx - c, c, c, thx - 2 * c, am)) return false
+    return txBlitPx(g, key, x + d, y + d, w - 2 * d, h - 2 * d, c, c, twx - 2 * c, thx - 2 * c, am)
   }
 
   // 아틀라스(frame.png) 9조각 — reg = [x, y, 모서리 c, 변 e] (설계 px)
@@ -334,7 +336,8 @@
   }
 
   // chat_chb/icons.png 48x48 셀 아이콘 — 흰 글리프를 argb 색으로 곱해 그린다
-  function chbIcon(g, name, x, y, s, argb) {
+  //   alphaMul(선택): 0~1 — 호버 미리보기 카드 페이드 인 (기본 1)
+  function chbIcon(g, name, x, y, s, argb, alphaMul) {
     if (!TX.tried) txInit()
     var rl = TX.map.chbIcons
     if (!rl) return false
@@ -344,12 +347,13 @@
     var r = ((col >> 16) & 255) / 255
     var gg = ((col >> 8) & 255) / 255
     var b = (col & 255) / 255
-    var a = ((col >>> 24) & 255) / 255 * curFade
+    var a = ((col >>> 24) & 255) / 255 * curFade * (alphaMul === undefined ? 1 : alphaMul)
     return rawBlit(g, rl, x, y, s, s, idx * 48, 0, 48, 48, 912, 48, r, gg, b, a)
   }
 
   // 콘 이미지 — 48x48 또는 48x48xN 세로 스프라이트시트
-  function conBlit(g, pack, idx, x, y, size, frame) {
+  //   alphaMul(선택): 0~1 — 호버 미리보기 카드 페이드 인 (기본 1)
+  function conBlit(g, pack, idx, x, y, size, frame, alphaMul) {
     var ic = CS.packIcon(pack, idx)
     if (!ic) return false
     var rl = conRl(pack, idx)
@@ -357,7 +361,8 @@
     var frames = Math.max(1, Math.floor(Number(ic.frames) || 1))
     var f = Math.floor(Number(frame) || 0) % frames
     if (f < 0) f = 0
-    return rawBlit(g, rl, x, y, size, size, 0, f * 48, 48, 48, 48, 48 * frames, 1, 1, 1, curFade)
+    var am = alphaMul === undefined ? 1 : alphaMul
+    return rawBlit(g, rl, x, y, size, size, 0, f * 48, 48, 48, 48, 48 * frames, 1, 1, 1, curFade * am)
   }
   function conFrameOf(ic, t) {
     var frames = Math.max(1, Math.floor(Number(ic.frames) || 1))
@@ -2047,6 +2052,146 @@
   var conPop = { open: false, pack: '', page: 0, sel: -1, pending: '', pendingAt: 0, notice: '', noticeUntil: 0 }
   var CON_OPEN_LAST = null
 
+  // ── 콘 타일 호버 — 큰 움직이는 미리보기 카드 ──────────────────────────
+  //   타일(보유 · 미구매 잠금 포함) 위에 마우스를 올리면 팝업 바깥(오른쪽 → 왼쪽 → 아래 → 위)에
+  //   96px 실프레임 애니메이션 루프 + 번호·이름(#1 · 01_arms) + 미구매 잠금 배지 카드가 떠오른다.
+  //   · 진입: 140ms 페이드 인 + 0.94 → 1.0 살짝 커지기 (ease-out) · 벗어남/닫힘: 다음 렌더에 바로 사라짐
+  //   · 화면 안쪽 클램프 · 팝업과 좌우/상하 겹침 0 · 좁은 화면(GUI 스케일 4)은 가장 넓은 빈 쪽에 맞춰 비율 축소(k)
+  var CON_HOV_W = 120          // 카드 폭 (논리 px · 좌우 여백 12 + 미리보기 96)
+  var CON_HOV_H = 138          // 카드 높이 (8 + 96 + 6 + 번호줄 + 2 + 팩 이름 + 8)
+  var CON_HOV_PREV = 96        // 미리보기 한 변 (48px 원본을 2배로 그린다)
+  var CON_HOV_GAP = 8          // 팝업과 카드 사이 간격
+  var CON_HOV_MARGIN = 2       // 화면 가장자리 여백
+  var CON_HOV_FADE_MS = 140    // 등장 페이드 시간
+  var conHover = { idx: -1, at: 0 }
+
+  function conHoverReset() { conHover.idx = -1; conHover.at = 0 }
+
+  // 호버 카드 자리 — 팝업 바깥 빈 공간 중 가장 넓은 쪽 · 화면 안쪽 클램프 · 팝업과 겹침 0
+  function conHoverGeom(sw, sh, G, idx) {
+    sw = num(sw, 320); sh = num(sh, 240)
+    if (sw <= 0 || sh <= 0) { sw = 320; sh = 240 }
+    if (!G) return { x: 0, y: 0, w: 0, h: 0, k: 0, side: '', prev: 0, idx: idx }
+    var W = CON_HOV_W, H = CON_HOV_H
+    var M = CON_HOV_MARGIN, gap = CON_HOV_GAP
+    var rW = sw - M - (G.x + G.w + gap), rH = sh - M * 2
+    var lW = (G.x - gap) - M, lH = rH
+    var bW = sw - M * 2, bH = sh - M - (G.y + G.h + gap)
+    var tW = bW, tH = (G.y - gap) - M
+    var sides = [
+      { s: 'right', aw: rW, ah: rH },
+      { s: 'left', aw: lW, ah: lH },
+      { s: 'below', aw: bW, ah: bH },
+      { s: 'above', aw: tW, ah: tH }
+    ]
+    var best = null
+    var bestK = -1
+    for (var i = 0; i < sides.length; i++) {
+      var aw = sides[i].aw, ah = sides[i].ah
+      if (!(aw > 0) || !(ah > 0)) continue
+      var fk = Math.min(1, aw / W, ah / H)
+      if (fk > bestK + 0.0001) { bestK = fk; best = sides[i] }
+    }
+    if (!best) { best = sides[0]; bestK = 0.05 }
+    var k = clamp(bestK, 0.05, 1)
+    var w = W * k, h = H * k
+    var x = 0, y = 0
+    if (best.s === 'right') {
+      x = G.x + G.w + gap
+      y = G.y + (G.h - h) / 2
+    } else if (best.s === 'left') {
+      x = G.x - gap - w
+      y = G.y + (G.h - h) / 2
+    } else if (best.s === 'below') {
+      x = G.x + (G.w - w) / 2
+      y = G.y + G.h + gap
+    } else {
+      x = G.x + (G.w - w) / 2
+      y = G.y - gap - h
+    }
+    // 화면 안쪽 클램프 (좌우 · 상하)
+    var maxX = Math.max(M, sw - M - w)
+    var maxY = Math.max(M, sh - M - h)
+    if (x < M) x = M
+    if (x > maxX) x = maxX
+    if (y < M) y = M
+    if (y > maxY) y = maxY
+    return { x: x, y: y, w: w, h: h, k: k, side: best.s, prev: CON_HOV_PREV * k, idx: idx }
+  }
+
+  // ARGB 색의 알파만 a 배율로 (페이드 인)
+  function conHovCol(col, a) {
+    var c = col | 0
+    var al = Math.floor(((c >>> 24) & 255) * clamp(a, 0, 1))
+    return ((al << 24) | (c & 0xFFFFFF)) | 0
+  }
+
+  function drawConHover(g, font, G, idx, tnow) {
+    if (idx < 0 || conHover.idx !== idx) return
+    var ic = CS.packIcon(G.pack.id, idx)
+    if (!ic) return
+    var L = conHoverGeom(G.sw, G.sh, G, idx)
+    var dt = tnow - conHover.at
+    if (!(dt >= 0)) dt = 0
+    var p = clamp(dt / CON_HOV_FADE_MS, 0, 1)
+    var ease = 1 - (1 - p) * (1 - p) * (1 - p)      // ease-out cubic
+    var a = 0.15 + 0.85 * ease                      // 0.15 → 1
+    var sc = L.k * (0.94 + 0.06 * ease)             // 살짝 커지며 등장
+    var ox = L.x + (L.w - CON_HOV_W * sc) / 2
+    var oy = L.y + (L.h - CON_HOV_H * sc) / 2
+    var pose = null
+    var pushed = false
+    try {
+      pose = g.pose()
+      pose.pushPose()
+      pushed = true
+      pose.translate(ox, oy, 0)
+      pose.scale(sc, sc, 1)
+    } catch (eP) {
+      logOnce('콘 호버 pose', eP)
+      if (!pushed) pose = null
+    }
+    try {
+      var W = CON_HOV_W, H = CON_HOV_H
+      // 카드 판 (다크 글래스 9-slice) — 텍스처가 없으면 단색 폴백
+      if (!nineBlit(g, 'chbPanel', 0, 0, W, H, 12, a)) {
+        fillRect(g, 0, 0, W, H, conHovCol(0xF20A0E16, a))
+        ringRect(g, 0, 0, W, H, conHovCol(0x66FFFFFF, a), 1)
+      }
+      var P = CON_HOV_PREV
+      var px0 = Math.floor((W - P) / 2)      // 12
+      var py0 = 8
+      // 미리보기 자리 — 살짝 어두운 판 + 시안 테두리
+      fillRect(g, px0, py0, P, P, conHovCol(0xCC070B12, a))
+      ringRect(g, px0, py0, P, P, conHovCol(0x668FE2FF, a), 1)
+      // 실프레임 애니메이션 루프 — 팝업 타일과 같은 박자 (conFrameOf)
+      conBlit(g, G.pack.id, idx, px0, py0, P, conFrameOf(ic, tnow), a)
+      // 미구매 — 미리보기 오른쪽 위 작은 잠금 배지 (보유 타일에는 붙이지 않는다)
+      if (!packOwned(G.pack.id)) {
+        var btxt = '미구매'
+        var lw = 9
+        var bw = 3 + lw + 3 + tw(font, btxt, false) + 4
+        var bh = 13
+        var bx = px0 + P - bw - 3
+        var by = py0 + 3
+        fillRect(g, bx, by, bw, bh, conHovCol(0xE60A0E16, a))
+        ringRect(g, bx, by, bw, bh, conHovCol(0xAAE9C46A, a), 1)
+        chbIcon(g, 'lock', bx + 3, by + 2, lw, C_GOLD, a)
+        drawTxt(g, font, btxt, bx + 3 + lw + 3, by + 3, conHovCol(C_GOLD, a), false, false)
+      }
+      // 번호 · 이름 (파일 이름에서 .png 만 뗀다 — 예: #1 · 01_arms) + 팩 이름
+      var base = String(ic.file || '')
+      if (base.length > 4 && base.substring(base.length - 4).toLowerCase() === '.png') base = base.substring(0, base.length - 4)
+      var title = '#' + String(idx + 1) + ' · ' + base
+      drawTxtC(g, font, fitText(font, title, W - 10, false), W / 2, 110, conHovCol(C_TEXT, a), false, false)
+      drawTxtC(g, font, fitText(font, G.pack.name, W - 10, false), W / 2, 122, conHovCol(C_DIM, a), false, false)
+    } catch (eD) {
+      logOnce('콘 호버 미리보기', eD)
+    } finally {
+      if (pushed && pose) { try { pose.popPose() } catch (ePop) {} }
+    }
+  }
+
   function packOwned(packId) {
     var pk = CS.packById(packId)
     if (pk && pk.free) return true    // 무료 팩은 con_owned 없이 항상 보유
@@ -2079,6 +2224,7 @@
         conPop.pack = p.id
         conPop.page = f - n
         conPop.sel = -1
+        conHoverReset()
         prefs.pack = p.id
         return true
       }
@@ -2109,10 +2255,11 @@
     conPop.page = 0
     conPop.sel = -1
     conPop.notice = ''
+    conHoverReset()
     closePop()
     try { if (mc.player) mc.player.sendData(CS.CH.CON_SYNC, {}) } catch (e) {}
   }
-  function closeConPop() { conPop.open = false; conPop.sel = -1; CON_OPEN_LAST = null }
+  function closeConPop() { conPop.open = false; conPop.sel = -1; CON_OPEN_LAST = null; conHoverReset() }
 
   function conGeom(s, font) {
     var sw = num(s && s.width, 320)
@@ -2214,6 +2361,7 @@
     var per = (CS.POPUP_COLS || 5) * (CS.POPUP_ROWS || 3)
     var start = G.page * per
     var tnow = nowMs()
+    var hovIdx = -1
     for (var i = 0; i < per; i++) {
       var idx = start + i
       var ic = CS.packIcon(G.pack.id, idx)
@@ -2222,7 +2370,12 @@
       conBlit(g, G.pack.id, idx, r.x, r.y, r.w, conFrameOf(ic, tnow))
       var owned = packOwned(G.pack.id)
       if (conPop.sel === idx) ringRect(g, r.x - 1, r.y - 1, r.w + 2, r.h + 2, C_EMER, 2)
-      else if (hit(mx, my, r)) ringRect(g, r.x - 1, r.y - 1, r.w + 2, r.h + 2, (0x66FFFFFF | 0), 1)
+      else if (hit(mx, my, r)) {
+        ringRect(g, r.x - 1, r.y - 1, r.w + 2, r.h + 2, (0x66FFFFFF | 0), 1)
+        hovIdx = idx
+      }
+      // 호버 판정은 선택 링과 무관하게 타일 위에 있으면 항상 (선택된 타일 위에서도 미리보기 표시)
+      if (conPop.sel === idx && hit(mx, my, r)) hovIdx = idx
       // 모서리 배지 — 보유 ✓ / 잠금
       var bs = 11
       var bx = r.x + r.w - bs - 1
@@ -2299,6 +2452,11 @@
         drawTxtC(g, font, fitText(font, '선택 후 [전송] · 미보유는 [구매]', G.w - 16, false), G.x + G.w / 2, G.hintY, C_DIM2, false, false)
       }
     }
+    // 호버 추적 — 타일 위에 들어오면 진입 시각 기록 · 벗어나면 즉시 숨김 (다음 렌더에 안 그린다)
+    if (hovIdx < 0) conHoverReset()
+    else if (conHover.idx !== hovIdx) { conHover.idx = hovIdx; conHover.at = tnow }
+    // 팝업 바깥 호버 미리보기 카드
+    drawConHover(g, font, G, hovIdx, tnow)
   }
   function formatWon(amount) {
     try {
@@ -3257,6 +3415,8 @@
     CLI.conPop = function () { return conPop }
     CLI.conGeom = conGeom
     CLI.conTileRect = conTileRect
+    CLI.conHover = function () { return conHover }
+    CLI.conHoverGeom = conHoverGeom
     CLI.conChannel = conChannel
     CLI.conTotalPages = conTotalPages
     CLI.conFlatIndex = conFlatIndex
@@ -3278,7 +3438,7 @@
       scrollOffset = 0
       return e
     }
-    CLI.clear = function () { arch.length = 0; recent.length = 0; scrollOffset = 0; openHits = []; pop = null; conPop.open = false }
+    CLI.clear = function () { arch.length = 0; recent.length = 0; scrollOffset = 0; openHits = []; pop = null; conPop.open = false; conHoverReset() }
     CLI.overlayRenderable = function () { return recent.length > 0 }
   } catch (eCli) {}
 

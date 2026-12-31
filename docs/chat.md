@@ -62,6 +62,15 @@
 - **움직이는 콘 재생**: `conBlit(g, pack, idx, x, y, size, frame)` 이 `v = frame*48` · `uw/vh = 48` · 텍스처 높이 `48*frames` 로 세로 셀을 잘라 그린다(`rawBlit` 블렌드 가드 경유). `conFrameOf(ic, t) = floor(t/1000 * fps) % frames` — 열림 본문·닫힘 오버레이·콘 팝업 타일 모두 `nowMs()` 기준으로 같은 박자에 루프 재생. 정적(`frames:1`)은 항상 frame 0.
 - 웃는 얼굴 버튼 → `panel.png` 9-slice 팝업: 헤더 `‹ 팩 이름 [태그] … 1 / 2 ›` — 페이지가 2장 이상이면 좌우 화살표를 그리고(비활성 쪽은 흐리게), 1장뿐이면 숨기고 `1 / 1` 만 표시. 4×1 그리드 44px 타일(선택 링 · 보유 ✓ · 미보유 잠금), `팩 구매 300,000원`·`보유 0 / 6` + `[전송]`/`[구매 300,000원]`. 미리보기 타일은 미보유여도 그대로 움직이고, 타일·[전송]을 누르면 전송 대신 `구매 후 전송할 수 있어요 · 300,000원` 안내. 구매 성공(`chat:con_owned_res` 에 `usagi_con` 포함) 뒤에는 `보유 6 / 6` · `[✓ 보유]` · 클릭 즉시 전송. 6종은 1페이지 4칸(`01`~`04`) + 2페이지 2칸(`05`~`06`).
 - `[구매 300,000원]` → `chat:con_buy {pack}` → 서버 `global['RaksWallet'].deduct(server, uuid, price)` 성공 시에만 `player.persistentData.con_owned` 추가 후 `chat:con_owned_res`(지금 `PACKS` 에 있는 팩만 내려보냄 — 옛 팩 id 는 걸러짐). `free:true` 팩은 항상 보유 목록에 포함, `free:false`(우사기콘 300,000원)는 구매 기록이 있어야만 포함. 잔액 부족은 차감 없이 `[채팅] 돈이 부족합니다. 필요 300,000원 · 보유 N원` 안내 + `chat:con_owned_res` 재전송(클라 `구매하지 못했습니다` 표시), 이미 보유 시 `이미 보유한 콘 팩입니다` 안내·차감 없음, 0.9초 스로틀. 없는 팩 구매 요청은 무시.
+
+### 콘 타일 호버 미리보기 (2027-01-01)
+- 콘 선택 팝업에서 어떤 콘 타일(보유 · 미구매 잠금 포함 · 선택된 타일 포함) 위에 마우스를 올리면 **팝업 바깥에 큰 움직이는 미리보기 카드**가 부드럽게 떠오른다.
+  - 카드: `120×138` 다크 글래스(`chat_chb/panel.png` 9조각, 텍스처 없으면 단색 폴백) · 위쪽 `96×96` 실프레임 미리보기(48px 원본을 2배로, `conFrameOf` 로 팝업 타일·본문과 같은 박자 루프) · 아래 `#번호 · 파일이름`(예: `#1 · 01_arms` — `.png` 만 뗌) + 팩 이름(`우사기콘`).
+  - **미구매 팩**이면 미리보기 오른쪽 위에 금색 잠금 아이콘 + `미구매` 작은 배지(`13px` 높이). 보유 중이면 이 배지는 없다(미리보기 재생은 동일).
+  - 등장: `140ms` 페이드 인(알파 `0.15 → 1`) + `0.94 → 1.0` 살짝 커지기(ease-out cubic, 카드 중심 기준). 타일에서 벗어나거나 팝업을 닫으면(ESC · 바깥 클릭 · 전송 · 채팅창 닫기) **다음 렌더에 즉시 사라진다**. 페이지를 넘기거나 다시 열 때도 호버 상태 리셋.
+  - 자리(`conHoverGeom`): 팝업 바깥 빈 쪽 우선순위 **오른쪽 → 왼쪽 → 아래 → 위**(팝업과 간격 8px), 가장 넓은 빈 쪽에 맞춰 카드 전체를 비율 축소(`k = min(1, 빈폭/120, 빈높이/138)`)하고 화면 가장자리 2px 안쪽으로 클램프 — 팝업과 좌우/상하 겹침 0. 1280×720 · 1920×1080 GUI 스케일 1~4(논리 1920×1080 ~ 320×180) 모두 화면 안에 들어간다(640×360 이상은 `k=1` 오른쪽 배치 · 427×240 은 `k≈0.81` 왼쪽 · 320×180 은 `k≈0.36` 오른쪽).
+  - 그리기: 카드 전체를 `pose().pushPose()` → `translate(ox, oy)` → `scale(k·ease, …)` 로 그리고 `finally` 에서 `popPose()`. 모든 blit 은 `rawBlit` 경유(카드용으로 `nineBlit` · `chbIcon` · `conBlit` 에 선택 `alphaMul` 인자 추가 — 기존 호출부는 기본 1 그대로).
+  - QA 손잡이: `CLI.conHover()` (`{idx, at}`) · `CLI.conHoverGeom(sw, sh, G, idx)` → `{x, y, w, h, k, side, prev, idx}`.
 - `[전송]` → `chat:con { pack, idx, tab, target? }` — **지금 보고 있는 탭이 전송 채널**(팝업 아래 안내줄에 `파티에게 전송` · `귓속말 → 닉` 표시):
   - `tab: 'all'` (전체·일반·시스템 탭) → 서버가 보유 검증(0.35초 스로틀) 후 `[칭호] 닉 : <토큰>` 줄을 전체 발행.
   - `tab: 'party'` (파티 탭) → 파티원에게만 `[파티] [칭호] 닉 : <토큰>` 줄(`chat:party` 표식). 파티 미가입·FTB 없음은 기존 `[파티]` 안내.
@@ -93,6 +102,8 @@
 ### QA
 - `python3 audit_qa/run_all.py` (9/9 ALL PASS · `KJ_PACK` 대상)
 - `python3 usagi_add_work/qa/run.py` — QuickJS 시뮬레이션: 우사기콘 6종 유료 판매(300,000원) — 미구매 유저 `con_owned_res` 빈 목록 · `chat:con` 차단 안내 · 팝업 `300,000원`·`[구매 300,000원]`·잠금 배지 · 2페이지 넘김(`1 / 2` → `2 / 2`, 05·06 타일) · 잔액 부족 거절 · 정확히 300,000원 차감 · 중복 구매 차단 · 구매 후 `보유 6 / 6`·전체/일반/파티/귓속말 전송 · UV 루프 재생(열림/닫힘) · 옛 콘 ID 안전 폴백(`[콘]`) · 블렌드 가드 위반 0 · PNG 검사(chat_con 6장 + chat_chb 3장: 8-bit RGBA · 48×48×N · 완전 검정 0픽셀)
+- `USAGI_REPO=chat_con_hover_work/repo python3 chat_con_hover_work/qa/run.py` — 위 `main`·`server`·`png` + **신규 `hover`(252검사)**: 호버 진입 페이드(0.15→1 · 0.94→1.0) · 6종 대표 프레임 + 02_wiggle 50프레임 전 프레임 UV 루프 · 카드 제목 `#번호 · 이름`·팩 이름 · 미구매 잠금 배지(보유 시 없음) · 타일 벗어남/ESC/바깥 클릭/페이지 넘김 즉시 숨김 · 선택 타일 위 표시 · 7개 화면 크기(1920×1080 ~ 320×180 · GUI 스케일 1~4) 경계 클램프 · 팝업 겹침 0 · 블렌드 가드 위반 0
+- `python3 chat_con_hover_work/build_preview.py` → `/workspace/downloads/chat_con_hover_preview.png` (실제 draw op 재합성 — 미구매/보유 호버 카드 + 좁은 화면 클램프)
 - `python3 usagi_con_pack_work/build_previews.py` → `/workspace/downloads/usagi_clean_sheet_preview.png` · `/workspace/downloads/usagi_clean_preview.gif` (01~04 원본 ↔ 배경제거 대조 · 움직이는 미리보기)
 - `python3 usagi_add_work/build_previews.py` → `/workspace/downloads/usagi_added_sheet_preview.png` · `/workspace/downloads/usagi_added_preview.gif` (추가 05·06 투명 배경 시트 확인 · 실시간 재생 미리보기)
 - `KJ_PACK=... python3 title_two_color_work/qa/client_run.py` — /프로필 관리 색1/색2 UI 53/53 PASS (단색 추가·2색 추가·색2 제거→단색·예전 grade 문자열 폴백·유저 색 선택 미부활)
