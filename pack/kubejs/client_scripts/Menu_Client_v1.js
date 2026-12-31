@@ -2996,6 +2996,1394 @@
   }
 
   // ══════════════════════════════════════════════════════════════
+  // 9-1B. 「내 정보」 능력치 3탭 — PF-A 모노 다크 글래스 리디자인 (2026-12-31)
+  //   · 논리 1600×900 (프로필 PF-C · ESC-A · 출석부 AT-B v2 와 같은 캔버스)
+  //   · 텍스처 assets/kubejs/textures/gui/profile_pfc/ (프로필 PF-C 와 공용 · 8-bit RGBA)
+  //   · 데이터·동작은 기존 그대로: abilityInfo · radarPcts · rpgDetail · alloc pending · 초기화권 모달
+  //   · 모든 blit 은 pfsRaw 하나를 거친다 — enableBlend/defaultBlendFunc/setShaderColor(1,1,1,1) 강제
+  // ══════════════════════════════════════════════════════════════
+  function pfsCol(r, g, b) { return (0xFF000000 | ((r & 0xFF) << 16) | ((g & 0xFF) << 8) | (b & 0xFF)) | 0 }
+  function pfsAlpha(col, a) {
+    var c = col | 0
+    var aa = Math.max(0, Math.min(255, Math.round(a * 255)))
+    return (((aa << 24) | (c & 0xFFFFFF)) | 0)
+  }
+  function pfsRgb(col) {
+    var c = col | 0
+    return { r: (c >> 16) & 0xFF, g: (c >> 8) & 0xFF, b: c & 0xFF, a: (c >>> 24) & 0xFF }
+  }
+
+  var PFS_WHITE = pfsCol(245, 247, 250)
+  var PFS_MUTED = pfsCol(178, 186, 202)
+  var PFS_DIM = pfsCol(134, 142, 160)
+  var PFS_GOLD = pfsCol(242, 200, 121)
+  var PFS_GOLD_HI = pfsCol(255, 226, 156)
+  var PFS_MINT = pfsCol(110, 231, 183)
+  var PFS_MINT_HI = pfsCol(206, 255, 234)
+  var PFS_VIOLET = pfsCol(183, 148, 255)
+  var PFS_SOFT_RED = pfsCol(255, 156, 156)
+  var PFS_INK = pfsCol(12, 32, 24)
+  var PFS_SHADOW = pfsCol(14, 18, 23)
+  var PFS_LABEL = pfsCol(176, 188, 204)
+  var PFS_VAL = pfsCol(240, 244, 250)
+  var PFS_SEP = 0x0DFFFFFF
+  var PFS_SEP2 = 0x14FFFFFF
+
+  var PFS_DIR = 'textures/gui/profile_pfc/'
+  var PFS_TEXX = {
+    backdrop: { path: PFS_DIR + 'backdrop.png', size: [800, 450] },
+    glow: { path: PFS_DIR + 'glow.png', size: [128, 128] },
+    icons: { path: PFS_DIR + 'icons.png', size: [3904, 64] },
+    disc: { path: PFS_DIR + 'disc.png', size: [64, 64] },
+    ringc: { path: PFS_DIR + 'ringc.png', size: [64, 64] }
+  }
+  var PFS_ICON_ORDER = [
+    'crown-simple-fill', 'seal-check-fill', 'pencil-simple-fill', 'chat-circle-dots-fill',
+    'user-circle-fill', 'plant-fill', 'storefront-fill', 'fish-fill',
+    'users-three-fill', 'book-open-fill', 'squares-four-fill', 'star-fill',
+    'magnifying-glass-fill', 'coins-fill', 'clock-fill', 'x-fill',
+    'compass-fill', 'sword-fill', 'diamond-fill', 'crown-fill',
+    'hammer-fill', 'sparkle-fill', 'buildings-fill', 'question-fill',
+    'map-trifold-fill', 'flask-fill', 'prohibit-fill', 'lock-simple-fill',
+    'medal-fill', 'check-fill', 'plus-fill', 'minus-fill',
+    'paw-print-fill', 'cooking-pot-fill', 'target-fill',
+    'chart-bar-fill', 'lightning-fill', 'shield-check-fill', 'crosshair-fill',
+    'fire-fill', 'heart-fill', 'arrows-out-cardinal-fill', 'drop-fill',
+    'arrows-clockwise-fill', 'footprints-fill', 'wind-fill', 'list-checks-fill',
+    'gauge-fill', 'barbell-fill', 'clover-fill', 'arrow-u-up-left-fill',
+    'shield-fill', 't-shirt-fill', 'pants-fill', 'boot-fill',
+    'eye-fill', 'eye-slash-fill', 'caret-right-fill', 'caret-down-fill',
+    'arrow-right-fill', 'gift-fill'
+  ]
+  var PFS_ICON_IDX = {}
+  for (var pfsI0 = 0; pfsI0 < PFS_ICON_ORDER.length; pfsI0++) PFS_ICON_IDX[PFS_ICON_ORDER[pfsI0]] = pfsI0
+  var PFS_CELL = 64
+
+  var pfsRS = null
+  try { pfsRS = Java.loadClass('com.mojang.blaze3d.systems.RenderSystem') } catch (ePfsRs) { pfsRS = null }
+
+  var pfsTx = { tried: false, map: {} }
+  var pfsLogged = {}
+  function pfsLogOnce(what, err) {
+    var k = what + ':' + String(err)
+    if (pfsLogged[k]) return
+    pfsLogged[k] = true
+    try { console.error(logTag + what + ': ' + err) } catch (e0) { }
+  }
+  function pfsRl(path) {
+    try {
+      var RL = Java.loadClass('net.minecraft.resources.ResourceLocation')
+      try { if (typeof RL.fromNamespaceAndPath === 'function') return RL.fromNamespaceAndPath('kubejs', path) } catch (e1) { }
+      try { return RL.parse('kubejs:' + path) } catch (e2) { }
+      return null
+    } catch (e3) { return null }
+  }
+  function pfsTxInit() {
+    if (pfsTx.tried) return
+    pfsTx.tried = true
+    try {
+      var rm = mc ? mc.getResourceManager() : null
+      if (!rm) { pfsTx.tried = false; return }
+      for (var k in PFS_TEXX) {
+        if (!Object.prototype.hasOwnProperty.call(PFS_TEXX, k)) continue
+        try {
+          var rl = pfsRl(PFS_TEXX[k].path)
+          if (!rl) continue
+          var res = rm.getResource(rl)
+          var present = !!(res && (typeof res.isPresent === 'function' ? res.isPresent() : true))
+          if (present) pfsTx.map[k] = rl
+        } catch (e1) { }
+      }
+    } catch (e2) { }
+  }
+
+  var pfsBlendPrev = null
+  function pfsBlendBegin() {
+    pfsBlendPrev = null
+    if (!pfsRS) return
+    try {
+      var c = pfsRS.getShaderColor()
+      if (c && c.length >= 4) pfsBlendPrev = [Number(c[0]), Number(c[1]), Number(c[2]), Number(c[3])]
+    } catch (eC) { pfsBlendPrev = null }
+    try { pfsRS.enableBlend() } catch (eB) { pfsLogOnce('blend', eB) }
+    try { pfsRS.defaultBlendFunc() } catch (eF) { }
+    try { pfsRS.setShaderColor(1, 1, 1, 1) } catch (eS) { }
+  }
+  function pfsBlendEnd() {
+    if (!pfsRS) return
+    try {
+      if (pfsBlendPrev && pfsBlendPrev.length >= 4) pfsRS.setShaderColor(pfsBlendPrev[0], pfsBlendPrev[1], pfsBlendPrev[2], pfsBlendPrev[3])
+      else pfsRS.setShaderColor(1, 1, 1, 1)
+    } catch (e0) { }
+    try { pfsRS.enableBlend() } catch (e1) { }
+    try { pfsRS.defaultBlendFunc() } catch (e2) { }
+  }
+  function pfsRaw(g, rl, dx, dy, dw, dh, u, v, uw, vh, twx, thx, tr, tg, tb, ta) {
+    if (!rl) return false
+    dx = Math.round(dx); dy = Math.round(dy); dw = Math.round(dw); dh = Math.round(dh)
+    if (dw <= 0 || dh <= 0 || !(uw > 0) || !(vh > 0)) return true
+    pfsBlendBegin()
+    try {
+      if (pfsRS && (tr !== 1 || tg !== 1 || tb !== 1 || ta !== 1)) pfsRS.setShaderColor(tr, tg, tb, ta)
+      g.blit(rl, dx, dy, dw, dh, u, v, uw, vh, twx, thx)
+      return true
+    } catch (e) {
+      pfsLogOnce('blit', e)
+      return false
+    } finally {
+      pfsBlendEnd()
+    }
+  }
+  function pfsFull(g, key, x, y, w, h, tr, tg, tb, ta) {
+    if (!pfsTx.tried) pfsTxInit()
+    var rl = pfsTx.map[key]
+    var def = PFS_TEXX[key]
+    if (!rl || !def) return false
+    return pfsRaw(g, rl, x, y, w, h, 0, 0, def.size[0], def.size[1], def.size[0], def.size[1],
+      tr === undefined ? 1 : tr, tg === undefined ? 1 : tg, tb === undefined ? 1 : tb, ta === undefined ? 1 : ta)
+  }
+  function pfsGlow(g, cx, cy, rw, rh, col, am) {
+    var c = pfsRgb(col | 0xFF000000)
+    var a = Math.max(0, Math.min(1, am === undefined ? 1 : am))
+    if (a <= 0.01 || rw <= 0 || rh <= 0) return
+    pfsFull(g, 'glow', cx - rw, cy - rh, rw * 2, rh * 2, c.r / 255, c.g / 255, c.b / 255, a)
+  }
+  function pfsDisc(g, cx, cy, d, col, am) {
+    var c = pfsRgb(col | 0xFF000000)
+    var baseA = ((col | 0) >>> 24) & 0xFF
+    var a = (baseA / 255) * (am === undefined ? 1 : am)
+    if (a <= 0.01 || d <= 0) return
+    pfsFull(g, 'disc', cx - d / 2, cy - d / 2, d, d, c.r / 255, c.g / 255, c.b / 255, a)
+  }
+  function pfsIcon(g, name, cx, cy, size, col, am) {
+    var idx = PFS_ICON_IDX[name]
+    if (idx === undefined) return false
+    if (!pfsTx.tried) pfsTxInit()
+    var rl = pfsTx.map.icons
+    if (!rl) return false
+    var c = pfsRgb(col | 0xFF000000)
+    var baseA = ((col | 0) >>> 24) & 0xFF
+    var a = (baseA / 255) * (am === undefined ? 1 : am)
+    return pfsRaw(g, rl, cx - size / 2, cy - size / 2, size, size, idx * PFS_CELL, 0,
+      PFS_CELL, PFS_CELL, PFS_CELL * PFS_ICON_ORDER.length, PFS_CELL, c.r / 255, c.g / 255, c.b / 255, a)
+  }
+
+  function pfsFR(g, x, y, w, h, col) {
+    if (!(w > 0) || !(h > 0)) return
+    try { g.fill(Math.round(x), Math.round(y), Math.round(x + w), Math.round(y + h), (col | 0)) } catch (e) { pfsLogOnce('fill', e) }
+  }
+  function pfsRowInset(i, h, r) {
+    if (r <= 0) return 0
+    var rr = Math.min(r, h / 2)
+    var dy = 0
+    if (i < rr) dy = rr - (i + 0.5)
+    else if (i >= h - rr) dy = (i + 0.5) - (h - rr)
+    else return 0
+    var t = rr * rr - dy * dy
+    if (t <= 0) return rr
+    return rr - Math.sqrt(t)
+  }
+  function pfsRound(g, x, y, w, h, r, col) {
+    x = Math.round(x); y = Math.round(y); w = Math.round(w); h = Math.round(h)
+    if (w <= 0 || h <= 0) return
+    var rad = Math.max(0, Math.min(Number(r) || 0, w / 2, h / 2))
+    if (rad < 0.75) { pfsFR(g, x, y, w, h, col); return }
+    for (var i = 0; i < h; i++) {
+      var ins = Math.round(pfsRowInset(i, h, rad))
+      if (w - ins * 2 <= 0) continue
+      pfsFR(g, x + ins, y + i, w - ins * 2, 1, col)
+    }
+  }
+  function pfsRing(g, x, y, w, h, r, t, col) {
+    x = Math.round(x); y = Math.round(y); w = Math.round(w); h = Math.round(h)
+    if (w <= 0 || h <= 0) return
+    var th = Math.max(1, Math.round(Number(t) || 1))
+    var rad = Math.max(0, Math.min(Number(r) || 0, w / 2, h / 2))
+    if (rad < 0.75) {
+      pfsFR(g, x, y, w, th, col); pfsFR(g, x, y + h - th, w, th, col)
+      pfsFR(g, x, y, th, h, col); pfsFR(g, x + w - th, y, th, h, col)
+      return
+    }
+    var ih = h - th * 2
+    var iw = w - th * 2
+    var irad = Math.max(0, rad - th)
+    for (var i = 0; i < h; i++) {
+      var o = Math.round(pfsRowInset(i, h, rad))
+      var j = i - th
+      var hasIn = (j >= 0 && j < ih && iw > 0)
+      var a0 = x + o
+      var a1 = x + w - o
+      if (!hasIn) { pfsFR(g, a0, y + i, a1 - a0, 1, col); continue }
+      var oi = Math.round(pfsRowInset(j, ih, irad))
+      var b0 = x + th + oi
+      var b1 = x + w - th - oi
+      if (b0 > a0) pfsFR(g, a0, y + i, b0 - a0, 1, col)
+      if (a1 > b1) pfsFR(g, b1, y + i, a1 - b1, 1, col)
+    }
+  }
+  function pfsBar(g, x, y, w, h, pct, col, glow) {
+    if (w <= 0 || h <= 0) return
+    var p0 = Math.max(0, Math.min(100, Number(pct) || 0)) / 100
+    pfsRound(g, x, y, w, h, h / 2, pfsAlpha(PFS_WHITE, 0.10))
+    var fw = w * p0
+    if (fw <= 0.5) return
+    if (fw < h) fw = Math.min(w, h)
+    if (glow) pfsGlow(g, x + fw / 2, y + h / 2, fw / 2 + h, h * 1.6, col, 0.28)
+    pfsRound(g, x, y, fw, h, h / 2, col)
+    if (fw > h * 1.4) pfsRound(g, x + h * 0.45, y + Math.max(0.5, h * 0.14), fw - h * 0.9, Math.max(1, h * 0.3), h * 0.15, pfsAlpha(PFS_WHITE, 0.30))
+  }
+  function pfsDonut(g, cx, cy, d, col, am) {
+    var c = pfsRgb(col | 0xFF000000)
+    var baseA = ((col | 0) >>> 24) & 0xFF
+    var a = (baseA / 255) * (am === undefined ? 1 : am)
+    if (a <= 0.01 || d <= 0) return
+    pfsFull(g, 'ringc', cx - d / 2, cy - d / 2, d, d, c.r / 255, c.g / 255, c.b / 255, a)
+  }
+
+  function pfsTS(em) { return Number(em) * 0.112 }
+  function pfsW(font, text, em) { return strW(font, String(text === undefined || text === null ? '' : text)) * pfsTS(em) }
+  function pfsScaleStr(g, font, s, x, y, sc, col, shadow) {
+    if (!s) return
+    if (Math.abs(sc - 1) < 0.01) { drawStr(g, font, s, x, y, col, shadow); return }
+    try {
+      g.pose().pushPose()
+      g.pose().translate(x, y, 0)
+      g.pose().scale(sc, sc, 1)
+      drawStr(g, font, s, 0, 0, col, shadow)
+      g.pose().popPose()
+    } catch (e) {
+      try { g.pose().popPose() } catch (e2) { }
+      drawStr(g, font, s, x, y, col, shadow)
+    }
+  }
+  function pfsL(g, font, text, x, cy, em, col, shadow) {
+    var s = String(text === undefined || text === null ? '' : text)
+    if (!s) return 0
+    var sc = pfsTS(em)
+    pfsScaleStr(g, font, s, x, cy - 4 * sc, sc, col, shadow)
+    return strW(font, s) * sc
+  }
+  function pfsR(g, font, text, right, cy, em, col, shadow) {
+    var s = String(text === undefined || text === null ? '' : text)
+    if (!s) return 0
+    var sc = pfsTS(em)
+    var w = strW(font, s) * sc
+    pfsScaleStr(g, font, s, right - w, cy - 4 * sc, sc, col, shadow)
+    return w
+  }
+  function pfsC(g, font, text, cx, cy, em, col, shadow) {
+    var s = String(text === undefined || text === null ? '' : text)
+    if (!s) return 0
+    var sc = pfsTS(em)
+    var w = strW(font, s) * sc
+    pfsScaleStr(g, font, s, cx - w / 2, cy - 4 * sc, sc, col, shadow)
+    return w
+  }
+  function pfsFitEm(font, text, maxW, em) {
+    var w = pfsW(font, text, em)
+    if (w <= maxW || w <= 0) return em
+    return Math.max(7.5, em * (maxW / w))
+  }
+  function pfsFit(font, text, maxW, em) {
+    var s = String(text === undefined || text === null ? '' : text)
+    var sc = pfsTS(em)
+    var maxRaw = sc > 0 ? maxW / sc : maxW
+    if (strW(font, s) <= maxRaw) return s
+    return fit(font, s, maxRaw)
+  }
+  function pfsLerpCol(a, b, t) {
+    a = a | 0; b = b | 0
+    var tt = Math.max(0, Math.min(1, t))
+    var r = Math.round(((a >> 16) & 0xFF) * (1 - tt) + ((b >> 16) & 0xFF) * tt)
+    var gg = Math.round(((a >> 8) & 0xFF) * (1 - tt) + ((b >> 8) & 0xFF) * tt)
+    var bb = Math.round((a & 0xFF) * (1 - tt) + (b & 0xFF) * tt)
+    return (0xFF000000 | (r << 16) | (gg << 8) | bb) | 0
+  }
+  // 2색 칭호 그라데이션 + 반짝 밴드 — c2id 가 없으면 단색
+  function pfsGrad(g, font, text, x, cy, em, c1id, c2id, align, shadow, shimmerOn) {
+    var s = String(text === undefined || text === null ? '' : text)
+    if (!s) return 0
+    var sc = pfsTS(em)
+    var tot = strW(font, s)
+    var tw = tot * sc
+    var sx = x
+    if (align === 'c') sx = x - tw / 2
+    else if (align === 'r') sx = x - tw
+    var c1 = colorInt(c1id)
+    var c2 = c2id ? colorInt(c2id) : 0
+    var phase = (Date.now() % 1800) / 1800
+    var dx = 0
+    for (var i = 0; i < s.length; i++) {
+      var ch = s.charAt(i)
+      var cw = strW(font, ch)
+      var frac = tot > 0 ? (dx + cw / 2) / tot : 0
+      var col = c2 ? pfsLerpCol(c1, c2, frac) : c1
+      if (shimmerOn && c2) {
+        var dph = Math.abs(frac - phase)
+        if (dph > 0.5) dph = 1 - dph
+        var band = Math.exp(-(dph * dph) / (2 * 0.075 * 0.075))
+        if (band > 0.02) col = pfsLerpCol(col, 0xFFFFFF, band * 0.62)
+      }
+      pfsScaleStr(g, font, ch, sx + dx * sc, cy - 4 * sc, sc, col, shadow)
+      dx += cw
+    }
+    return tw
+  }
+  function pfsGlass(g, x, y, w, h, r, tintCol, alpha, borderCol, borderA, borderW, sheen) {
+    if (w <= 0 || h <= 0) return
+    pfsRound(g, x, y, w, h, r, pfsAlpha(pfsCol((tintCol >> 16) & 0xFF, (tintCol >> 8) & 0xFF, tintCol & 0xFF), alpha))
+    if (sheen) {
+      var ins = Math.max(4, Math.min(r, w / 2 - 1))
+      pfsRound(g, x + ins, y + 1.5, w - ins * 2, 1.4, 0.7, pfsAlpha(PFS_WHITE, 0.16))
+    }
+    if (borderA > 0) pfsRing(g, x, y, w, h, r, borderW || 1, pfsAlpha(borderCol, borderA))
+  }
+
+  var PFSG = {
+    W: 1600, H: 900,
+    WX0: 88, WY0: 104, WX1: 1512, WY1: 836,
+    RAIL_X: 112, RAIL_Y: 202, RAIL_W: 96, RAIL_TH: 46, RAIL_STEP: 52, RAIL_BOTTOM: 816,
+    SUB_Y: 148, FOOT_Y: 868
+  }
+  var PFS_TAB_GLYPH = {
+    character: 'user-circle-fill', stats: 'chart-bar-fill', skill: 'sparkle-fill', life: 'plant-fill',
+    shop: 'storefront-fill', fishing: 'fish-fill', party: 'users-three-fill', codex: 'book-open-fill',
+    menu: 'squares-four-fill', trade: 'coins-fill', mail: 'chat-circle-dots-fill', attendance: 'seal-check-fill',
+    ranking: 'star-fill', map: 'map-trifold-fill'
+  }
+  var PFS_LAY = { k: 1, ox: 0, oy: 0, vw: 1600, vh: 900 }
+  function pfsLayout(sw, sh) {
+    var k = Math.min(Number(sw) / PFSG.W, Number(sh) / PFSG.H)
+    if (!(k > 0.05)) k = 0.05
+    PFS_LAY.k = k
+    PFS_LAY.ox = Math.round((Number(sw) - PFSG.W * k) / 2)
+    PFS_LAY.oy = Math.round((Number(sh) - PFSG.H * k) / 2)
+    PFS_LAY.vw = Number(sw) / k
+    PFS_LAY.vh = Number(sh) / k
+    return PFS_LAY
+  }
+
+  var pfsTip = null
+  function pfsSetTip(lines) { pfsTip = lines }
+  function pfsTooltip(g, font, mx, my, lines) {
+    if (!lines || lines.length < 1) return
+    var em = 12.5
+    var maxW = 0
+    for (var i = 0; i < lines.length; i++) {
+      var w0 = pfsW(font, lines[i].text, em)
+      if (w0 > maxW) maxW = w0
+    }
+    var tw = Math.min(430, maxW + 28)
+    var th = lines.length * 19 + 14
+    var tx = mx + 16
+    var ty = my + 12
+    if (tx + tw > 1592) tx = mx - tw - 12
+    if (ty + th > 892) ty = my - th - 10
+    if (tx < 8) tx = 8
+    if (ty < 8) ty = 8
+    try { g.pose().pushPose(); g.pose().translate(0, 0, 300) } catch (eZ) { }
+    pfsGlow(g, tx + tw / 2, ty + th / 2, tw * 0.6, th * 0.8, 0x000000, 0.55)
+    pfsGlass(g, tx, ty, tw, th, 12, pfsCol(10, 12, 18), 0.94, PFS_WHITE, 0.20, 1, true)
+    for (var j = 0; j < lines.length; j++) {
+      pfsL(g, font, pfsFit(font, lines[j].text, tw - 24, em), tx + 12, ty + 14 + j * 19, em, lines[j].color | 0, false)
+    }
+    try { g.pose().popPose() } catch (eZ2) { }
+  }
+
+  // ── 공통 껍데기 ─────────────────────────────────────────────────
+  function pfsBackdrop(g) {
+    var vx = -PFS_LAY.ox / PFS_LAY.k
+    var vy = -PFS_LAY.oy / PFS_LAY.k
+    if (!pfsFull(g, 'backdrop', vx, vy, PFS_LAY.vw, PFS_LAY.vh, 1, 1, 1, 1)) {
+      pfsFR(g, vx, vy, PFS_LAY.vw, PFS_LAY.vh, pfsAlpha(pfsCol(10, 10, 20), 0.80))
+    }
+  }
+  function pfsBrand(g, font, sub) {
+    var x = 56, y = 40, w = 248, h = 48
+    pfsGlass(g, x, y, w, h, h / 2, pfsCol(18, 21, 26), 0.52, PFS_WHITE, 0.16, 1, false)
+    var cy = y + h / 2
+    pfsRound(g, x + 20, cy - 4.5, 9, 9, 4.5, pfsAlpha(PFS_WHITE, 0.92))
+    var w1 = pfsL(g, font, 'RAKS CREATE', x + 40, cy - 0.6, 15.5, pfsCol(238, 242, 248), false)
+    var x2 = x + 40 + w1 + 14
+    pfsRound(g, x2, cy - 8, 1.2, 16, 0.6, pfsAlpha(PFS_WHITE, 0.22))
+    pfsL(g, font, sub || '내 정보', x2 + 12, cy - 0.4, 14, PFS_MUTED, false)
+  }
+  function pfsHeader(g, font, info, subtitle, pushClick) {
+    var X0 = PFSG.WX0, X1 = PFSG.WX1
+    pfsIcon(g, 'chart-bar-fill', 136, 148, 28, PFS_WHITE, 0.96)
+    var wt = pfsL(g, font, '내 정보', 160, 146.5, 29, PFS_WHITE, true)
+    var dvx = 160 + wt + 18
+    pfsRound(g, dvx, 132, 1.2, 30, 0.6, pfsAlpha(PFS_WHITE, 0.20))
+    var nx = dvx + 18
+    var nm = info ? info.nick : playerName()
+    var nw = pfsL(g, font, pfsFit(font, nm, 150, 18), nx, 146.5, 18, pfsCol(224, 231, 241), false)
+    // 칭호 칩
+    var tname = info ? String(info.title || '없음') : '없음'
+    var label = (tname && tname !== '없음') ? ('[' + tname + ']') : '[칭호 없음]'
+    var lw = pfsW(font, label, 13) + 26
+    var px0 = nx + nw + 12
+    pfsRound(g, px0, 134, lw, 24, 12, pfsAlpha(PFS_GOLD, 0.10))
+    pfsRing(g, px0, 134, lw, 24, 12, 1, pfsAlpha(PFS_GOLD, 0.40))
+    if (tname && tname !== '없음') pfsC(g, font, label, px0 + lw / 2, 145.5, 13, PFS_GOLD, false)
+    else pfsC(g, font, label, px0 + lw / 2, 145.5, 13, PFS_DIM, false)
+    pfsL(g, font, subtitle, 160, 176, 12.5, pfsCol(140, 152, 168), false)
+
+    // 하위 탭 3개 — 분절 컨트롤 (능력치 · 상세 정보 · 스탯 분배)
+    var fw = [74, 90, 90]
+    var fh = 36
+    var gap = 5
+    var total = fw[0] + fw[1] + fw[2] + gap * 2 + 8
+    var sx = X1 - 24 - total
+    var sy = PFSG.SUB_Y - fh / 2
+    pfsRound(g, sx, sy, total, fh, fh / 2, pfsAlpha(PFS_WHITE, 0.045))
+    pfsRing(g, sx, sy, total, fh, fh / 2, 1, pfsAlpha(PFS_WHITE, 0.13))
+    var fx = sx + 4
+    for (var i = 0; i < STATS_SUBTABS.length; i++) {
+      var tb = STATS_SUBTABS[i]
+      var on = (tb.id === statsSub)
+      var hov = !on && hit(pfsMx, pfsMy, fx, sy + 4, fw[i], fh - 8)
+      if (on) {
+        pfsRound(g, fx, sy + 4, fw[i], fh - 8, (fh - 8) / 2, pfsAlpha(PFS_WHITE, 0.94))
+        pfsC(g, font, tb.label, fx + fw[i] / 2, PFSG.SUB_Y - 0.5, 12.5, pfsCol(16, 20, 25), false)
+      } else {
+        if (hov) pfsRound(g, fx, sy + 4, fw[i], fh - 8, (fh - 8) / 2, pfsAlpha(PFS_WHITE, 0.08))
+        pfsC(g, font, tb.label, fx + fw[i] / 2, PFSG.SUB_Y - 0.5, 12.5, pfsCol(200, 210, 224), false)
+      }
+      if (pushClick) pushClick(fx, sy + 4, fw[i], fh - 8, 'stsub:' + tb.id)
+      fx += fw[i] + gap
+    }
+  }
+  var pfsMx = 0
+  var pfsMy = 0
+
+  function pfsClose(g, mx, my, pushClick) {
+    var cx = 1520, cy = 64, r = 23
+    var hov = hit(mx, my, cx - r, cy - r, r * 2, r * 2)
+    if (hov) pfsGlow(g, cx, cy, r * 1.5, r * 1.5, PFS_WHITE, 0.18)
+    pfsGlass(g, cx - r, cy - r, r * 2, r * 2, r, pfsCol(20, 23, 28), hov ? 0.72 : 0.52, PFS_WHITE, hov ? 0.36 : 0.20, 1.1, false)
+    pfsIcon(g, 'x-fill', cx, cy, 20, PFS_WHITE, 0.95)
+    if (pushClick) pushClick(cx - r, cy - r, r * 2, r * 2, 'close')
+  }
+
+  function pfsWindow(g) {
+    var x0 = PFSG.WX0, y0 = PFSG.WY0, x1 = PFSG.WX1, y1 = PFSG.WY1
+    pfsGlow(g, 800, 470, 800, 420, pfsCol(180, 200, 220), 0.10)
+    pfsGlow(g, 800, 480, 740, 390, 0x000000, 0.40)
+    pfsGlass(g, x0, y0, x1 - x0, y1 - y0, 30, pfsCol(12, 15, 20), 0.58, PFS_WHITE, 0.16, 1.1, true)
+  }
+
+  function pfsDock(g, font, mx, my, pushClick) {
+    var tabs = sideTabsNow()
+    var n = tabs.length
+    var x0 = PFSG.RAIL_X, w = PFSG.RAIL_W, th = PFSG.RAIL_TH
+    var ys = []
+    for (var i = 0; i < n; i++) ys.push((i === n - 1) ? (PFSG.RAIL_BOTTOM - th) : (PFSG.RAIL_Y + i * PFSG.RAIL_STEP))
+    var hovIdx = -1
+    for (var k = 0; k < n; k++) {
+      var y = ys[k]
+      var sel = (tabs[k].id === 'stats')
+      var hov = !sel && hit(mx, my, x0, y, w, th)
+      if (hov) hovIdx = k
+      if (sel) {
+        pfsGlow(g, x0 + w / 2, y + th / 2, w * 0.85, th * 0.95, pfsCol(210, 222, 238), 0.22)
+        pfsGlass(g, x0, y, w, th, 14, pfsCol(40, 46, 55), 0.80, PFS_WHITE, 0.36, 1.1, true)
+        pfsRound(g, x0 + 3.5, y + 12, 2.3, th - 24, 1.15, pfsAlpha(PFS_WHITE, 0.95))
+      } else {
+        pfsGlass(g, x0, y, w, th, 14, pfsCol(20, 24, 30), hov ? 0.60 : 0.42, PFS_WHITE, hov ? 0.22 : 0.09, 1, false)
+      }
+      var ic = PFS_TAB_GLYPH[tabs[k].id] || 'star-fill'
+      pfsIcon(g, ic, x0 + 26, y + th / 2, 20, sel ? PFS_WHITE : pfsCol(195, 204, 216), sel ? 1 : (hov ? 0.95 : 0.72))
+      pfsL(g, font, pfsFit(font, tabs[k].label, w - 45 - 4, 12.5), x0 + 45, y + th / 2 - 0.4, 12.5, sel ? PFS_WHITE : PFS_MUTED, false)
+    }
+    if (!pushClick) return
+    for (var j = 0; j < n; j++) {
+      if (tabs[j].id === 'stats') continue
+      pushClick(x0, ys[j], w, th, 'tab:' + tabs[j].id)
+    }
+  }
+
+  function pfsFooter(g, font, hint, tag) {
+    var key = 'ESC'
+    var kw = pfsW(font, key, 13) + 24
+    var ky = PFSG.FOOT_Y - 14
+    pfsRound(g, 56, ky, kw, 28, 14, pfsAlpha(pfsCol(30, 34, 40), 0.60))
+    pfsRing(g, 56, ky, kw, 28, 14, 1, pfsAlpha(PFS_WHITE, 0.20))
+    pfsC(g, font, key, 56 + kw / 2, PFSG.FOOT_Y - 0.5, 13, pfsCol(235, 240, 246), false)
+    pfsL(g, font, hint, 56 + kw + 14, PFSG.FOOT_Y - 0.6, 14.5, PFS_MUTED, false)
+    pfsR(g, font, tag || 'RAKS CREATE · 내 정보', 1544, PFSG.FOOT_Y, 12.5, pfsCol(150, 156, 178), false)
+  }
+
+  // ── 공용 조각 ───────────────────────────────────────────────────
+  function pfsCard(g, x, y, w, h, r, glowCol, glowA) {
+    if (glowA && glowA > 0) pfsGlow(g, x + w / 2, y + h / 2, w * 0.5, h * 0.55, glowCol || pfsCol(190, 205, 225), glowA)
+    pfsGlow(g, x + w / 2, y + h / 2 + 3, w * 0.5, h * 0.54, 0x000000, 0.30)
+    pfsGlass(g, x, y, w, h, r, pfsCol(13, 16, 21), 0.55, PFS_WHITE, 0.13, 1, true)
+  }
+  // 능력치 한 줄 — 아이콘 · 라벨 · 값(오른쪽). col1 은 라벨 오른쪽 끝(x)
+  function pfsStatRow(g, font, cx0, cx1, cy, icon, label, value) {
+    pfsIcon(g, icon, cx0 + 9, cy, 14, pfsCol(150, 162, 178), 0.78)
+    pfsL(g, font, pfsFit(font, label, cx1 - cx0 - 30, 13.5), cx0 + 24, cy - 0.5, 13.5, PFS_LABEL, false)
+    var isDim = (value === '—' || value === '0%')
+    pfsR(g, font, value, cx1, cy - 0.5, 15, isDim ? pfsCol(140, 150, 166) : PFS_VAL, false)
+  }
+  function pfsSectionHead(g, font, x0, x1, cy, title) {
+    pfsRound(g, x0, cy - 4, 8, 8, 2, pfsAlpha(PFS_MINT, 0.95))
+    var w = pfsL(g, font, title, x0 + 14, cy - 0.5, 13, PFS_MINT_HI, false)
+    var lx = x0 + 24 + w
+    if (lx < x1) pfsRound(g, lx, cy - 0.5, x1 - lx, 1, 0.5, pfsAlpha(PFS_WHITE, 0.08))
+  }
+  function pfsRankPill(g, font, text, x0, y0, h, col, bgA, ringA) {
+    var w = pfsW(font, text, 11) + 30
+    pfsRound(g, x0, y0, w, h, h / 2, pfsAlpha(col, bgA))
+    pfsRing(g, x0, y0, w, h, h / 2, 1, pfsAlpha(col, ringA))
+    pfsC(g, font, text, x0 + w / 2, y0 + h / 2 - 0.4, 11, col, false)
+    return w
+  }
+
+  // ── ① 능력치 탭 ────────────────────────────────────────────────
+  function pfsCombatCard(g, font, x, y, w, h, label, value, pct, icon, accent, mx, my, pushClick, action, realClick) {
+    var hov = hit(mx, my, x, y, w, h)
+    pfsGlow(g, x + 20, y + 16, 84, 84, accent, 0.34)
+    pfsGlow(g, x + w / 2, y + h / 2 + 3, w * 0.5, h * 0.54, 0x000000, 0.28)
+    pfsGlass(g, x, y, w, h, 22, pfsCol(14, 18, 23), 0.62, PFS_WHITE, hov ? 0.28 : 0.14, 1, true)
+    // 아이콘 배지
+    pfsRound(g, x + 26, y + 24, 60, 60, 30, pfsAlpha(accent, 0.16))
+    pfsRing(g, x + 26, y + 24, 60, 60, 30, 1, pfsAlpha(accent, 0.62))
+    pfsIcon(g, icon, x + 56, y + 54, 28, pfsLerpCol(accent, 0xFFFFFF, 0.18), 1)
+    pfsL(g, font, label, x + 100, y + 36, 15, pfsCol(200, 210, 224), false)
+    var emV = pfsFitEm(font, value, w - 130, 46)
+    pfsL(g, font, value, x + 98, y + 86, emV, pfsCol(252, 250, 244), true)
+    // pct 배지
+    var tone = (pct < 0) ? PFS_DIM : ((pct >= 100) ? PFS_MINT : ((pct >= 70) ? PFS_WHITE : PFS_SOFT_RED))
+    var ptext = (pct >= 0) ? ('기준의 ' + pct + '%') : '기준 —'
+    var pw = pfsW(font, ptext, 12.5) + 26
+    var px1 = x + w - 22
+    pfsRound(g, px1 - pw, y + 20, pw, 26, 13, pfsAlpha(tone, 0.13))
+    pfsRing(g, px1 - pw, y + 20, pw, 26, 13, 1, pfsAlpha(tone, 0.42))
+    pfsC(g, font, ptext, px1 - pw / 2, y + 32.6, 12.5, tone, false)
+    pfsR(g, font, '같은 레벨 권장 기준 대비', px1, y + 56, 10, pfsCol(130, 142, 158), false)
+    // 비교 바 (0..150% · 100% 표식)
+    var bx0 = x + 24, bx1 = x + w - 24
+    var by = y + h - 28
+    var bw = bx1 - bx0
+    var fillPct = (pct >= 0) ? (Math.min(pct, 150) / 150 * 100) : 0
+    pfsBar(g, bx0, by, bw, 6, fillPct, accent, true)
+    var mxp = bx0 + bw * (100 / 150)
+    pfsRound(g, mxp - 0.8, by - 4, 1.6, 14, 0.8, pfsAlpha(PFS_WHITE, 0.55))
+    pfsC(g, font, '100%', mxp, by + 14, 9, pfsCol(150, 162, 178), false)
+    // 윗면 광택
+    pfsRound(g, x + 26, y + 2, w - 52, 1.2, 0.6, pfsAlpha(PFS_WHITE, hov ? 0.34 : 0.22))
+    if (realClick) realClick(x, y, w, h, action)
+  }
+
+  function pfsAbilityBody(g, font, mx, my, pushClick, st) {
+    var info = abilityInfo(st)
+    var on = info.inRpg
+    // ── 왼쪽 캐릭터 카드 ──
+    var LX0 = 230, LY0 = 196, LX1 = 600, LY1 = 816
+    pfsCard(g, LX0, LY0, LX1 - LX0, LY1 - LY0, 24, null, 0)
+    var nm = info.nick || playerName()
+    pfsL(g, font, pfsFit(font, nm, 200, 22), LX0 + 20, LY0 + 30, 22, PFS_WHITE, true)
+    var curJob = rpgJobById(info.jobId)
+    var advDef = info.advId ? rpgAdvById(info.advId) : null
+    var jobTxt = curJob ? (curJob.label + (advDef && advDef.job === curJob.id ? ' · ' + advDef.label : '')) : '무직'
+    var jw = pfsW(font, jobTxt, 11) + 24
+    var jx = LX1 - 20 - jw
+    pfsRound(g, jx, LY0 + 18, jw, 24, 12, pfsAlpha(PFS_WHITE, 0.07))
+    pfsRing(g, jx, LY0 + 18, jw, 24, 12, 1, pfsAlpha(PFS_WHITE, 0.20))
+    pfsC(g, font, pfsFit(font, jobTxt, jw - 10, 11), jx + jw / 2, LY0 + 29.6, 11, pfsCol(226, 234, 244), false)
+    // 칭호 줄
+    var hasTitle = !!(info.title && info.title !== '없음')
+    var tlabel = hasTitle ? ('[' + info.title + ']') : '칭호 없음'
+    var tcol = pfsCol(150, 162, 178)
+    var tw0 = 0
+    if (hasTitle) {
+      tw0 = pfsL(g, font, tlabel, LX0 + 20, LY0 + 58, 13.5, PFS_GOLD, false)
+      pfsL(g, font, '장착 중', LX0 + 20 + tw0 + 8, LY0 + 58, 10.5, PFS_GOLD_HI, false)
+    } else {
+      pfsL(g, font, tlabel, LX0 + 20, LY0 + 58, 13.5, tcol, false)
+    }
+    // 무대
+    var SX0 = LX0 + 20, SY0 = LY0 + 78, SX1 = LX1 - 20, SY1 = LY0 + 384
+    pfsGlass(g, SX0, SY0, SX1 - SX0, SY1 - SY0, 18, pfsCol(17, 21, 27), 0.55, PFS_WHITE, 0.10, 1, false)
+    var ccx = (SX0 + SX1) / 2
+    pfsGlow(g, ccx, SY0 + 170, 100, 110, pfsCol(232, 196, 120), 0.20)
+    pfsRound(g, ccx - 76, SY1 - 24, 152, 16, 8, 0x99000000)
+    pfsRound(g, ccx - 86, SY1 - 16, 172, 6, 3, pfsAlpha(PFS_GOLD, 0.16))
+    if (!on) pfsC(g, font, 'RRPG 차원에서만 표시돼요', ccx, SY0 + 54, 12, PFS_DIM, false)
+    try { g.pose().pushPose(); g.pose().translate(0, 0, 100) } catch (ePz) { }
+    drawPlayerPreview(g, SX0 + 8, SY0 + 2, SX1 - SX0 - 16, SY1 - SY0 - 6, mx, my)
+    try { g.pose().popPose() } catch (ePz2) { }
+
+    // 장착 6칸
+    var eqDefs = [
+      { slot: 'HEAD', icon: 't-shirt-fill' }, { slot: 'CHEST', icon: 'shield-fill' }, { slot: 'LEGS', icon: 'pants-fill' },
+      { slot: 'FEET', icon: 'boot-fill' }, { slot: 'MAINHAND', icon: 'sword-fill' }, { slot: 'OFFHAND', icon: 'shield-check-fill' }
+    ]
+    var sl = 42, sgap = 8
+    var total = eqDefs.length * sl + (eqDefs.length - 1) * sgap
+    var sx = LX0 + (LX1 - LX0 - total) / 2
+    var sy = SY1 + 22
+    pfsL(g, font, '장착', LX0 + 20, sy - 11, 10.5, pfsCol(140, 152, 168), false)
+    pfsR(g, font, '투구 · 갑옷 · 바지 · 신발 · 주무기 · 보조손', LX1 - 20, sy - 11, 10, pfsCol(116, 128, 144), false)
+    for (var ei = 0; ei < eqDefs.length; ei++) {
+      var ed = eqDefs[ei]
+      var ex = sx + ei * (sl + sgap)
+      pfsGlass(g, ex, sy, sl, sl, 12, pfsCol(16, 20, 26), 0.70, PFS_WHITE, 0.12, 1, false)
+      var stk = equipStackOf(ed.slot)
+      var empty = stackEmptyOf(stk)
+      if (!empty) {
+        try {
+          g.pose().pushPose()
+          g.pose().translate(ex + 5, sy + 5, 0)
+          g.pose().scale(2, 2, 1)
+          g.renderItem(stk, 0, 0)
+          g.pose().popPose()
+        } catch (eRi) { try { g.pose().popPose() } catch (eRi2) { } empty = true }
+      }
+      if (empty) pfsIcon(g, ed.icon, ex + sl / 2, sy + sl / 2, 19, PFS_WHITE, 0.30)
+    }
+
+    // Lv · 경험치
+    var maxLvA = 100
+    try { var RCapA = global.RpgLevel; if (RCapA && RCapA.MAX_LEVEL) maxLvA = Number(RCapA.MAX_LEVEL) || 100 } catch (eCapA) { }
+    var maxedA = info.level >= maxLvA
+    var ly = sy + sl + 30
+    var lvTxt = 'Lv.' + info.level + (maxedA ? ' MAX' : '')
+    pfsL(g, font, lvTxt, LX0 + 20, ly, 22, PFS_WHITE, true)
+    var expPct = 0
+    if (maxedA) expPct = 100
+    else if (info.need > 0) expPct = Math.max(0, Math.min(100, Math.floor(info.exp / info.need * 100)))
+    var pctTxt = maxedA ? 'MAX' : (expPct + '%')
+    var pw2 = pfsR(g, font, pctTxt, LX1 - 20, ly - 2, 15, PFS_GOLD_HI, false)
+    var expTxt = maxedA ? ('최대 레벨 · Lv.' + maxLvA) : (info.exp + ' / ' + info.need + ' EXP')
+    pfsR(g, font, pfsFit(font, expTxt, 210, 11.5), LX1 - 20 - pw2 - 8, ly - 1, 11.5, pfsCol(146, 158, 174), false)
+    pfsBar(g, LX0 + 20, ly + 20, LX1 - LX0 - 40, 8, expPct, PFS_MINT, true)
+
+    // 각주 + 상세 정보 버튼
+    var fy = LY1 - 66
+    pfsL(g, font, on ? '기준 = 같은 레벨 권장 장비 · 스탯' : 'RRPG 차원에서만 적용돼요', LX0 + 20, fy + 2, 11.5, pfsCol(132, 144, 160), false)
+    var bw = 108, bh = 32
+    var bx = LX1 - 20 - bw
+    var by = LY1 - 48
+    var bHov = hit(mx, my, bx, by, bw, bh)
+    pfsGlass(g, bx, by, bw, bh, bh / 2, pfsCol(30, 34, 40), bHov ? 0.80 : 0.62, PFS_WHITE, bHov ? 0.40 : 0.24, 1.1, false)
+    pfsL(g, font, '상세 정보 ›', bx + 18, by + bh / 2 - 0.5, 12, pfsCol(232, 238, 246), false)
+    if (pushClick) pushClick(bx, by, bw, bh, 'stsub:detail')
+
+    // ── 오른쪽 위 — 전투력 · 생존력 카드 ──
+    var CX0 = 616, CY0 = 196
+    var cw = (1488 - CX0 - 16) / 2
+    var ch = 140
+    pfsCombatCard(g, font, CX0, CY0, cw, ch, '전투력', on ? fmtComma(info.power) : '—', (on && info.powerPct >= 0) ? info.powerPct : -1, 'lightning-fill', PFS_GOLD, mx, my, pushClick, 'stsub:detail', pushClick)
+    pfsCombatCard(g, font, CX0 + cw + 16, CY0, cw, ch, '생존력', on ? fmtComma(info.surv) : '—', (on && info.survPct >= 0) ? info.survPct : -1, 'shield-check-fill', PFS_MINT, mx, my, pushClick, 'stsub:detail', pushClick)
+
+    // ── 오른쪽 아래 — 능력치 표 ──
+    var TX0 = 616, TY0 = 352, TX1 = 1488, TY1 = 816
+    pfsCard(g, TX0, TY0, TX1 - TX0, TY1 - TY0, 22, null, 0)
+    pfsIcon(g, 'chart-bar-fill', TX0 + 28, TY0 + 27, 16, PFS_WHITE, 0.85)
+    pfsL(g, font, '능력치', TX0 + 42, TY0 + 26.5, 17, PFS_WHITE, false)
+    var note = on ? 'RRPG 차원 적용 중' : '생활 월드 · 효과 없음'
+    var nCol = on ? PFS_MINT : PFS_DIM
+    var nw = pfsW(font, note, 11) + 36
+    var nx0 = TX1 - 22 - nw
+    pfsRound(g, nx0, TY0 + 13, nw, 24, 12, pfsAlpha(nCol, on ? 0.13 : 0.07))
+    pfsRing(g, nx0, TY0 + 13, nw, 24, 12, 1, pfsAlpha(nCol, on ? 0.40 : 0.20))
+    pfsRound(g, nx0 + 11, TY0 + 22, 6, 6, 3, pfsAlpha(nCol, 0.95))
+    pfsL(g, font, note, nx0 + 23, TY0 + 24.6, 11, on ? PFS_MINT_HI : PFS_MUTED, false)
+    pfsRound(g, TX0 + 24, TY0 + 50, TX1 - TX0 - 48, 1, 0.5, pfsAlpha(PFS_WHITE, 0.08))
+
+    var c1a = TX0 + 26, c1b = TX0 + 430
+    var c2a = TX0 + 466, c2b = TX1 - 26
+    var y = TY0 + 72
+    var dash = '—'
+    pfsSectionHead(g, font, c1a, c2b, y, '공격')
+    y += 28
+    var rowsAttack = [
+      ['sword-fill', '공격력', on ? fmtDec(info.atk, 1) : dash, 'crosshair-fill', '원거리 공격력', (on && info.ranged > 0) ? fmtDec(info.ranged, 1) : dash],
+      ['target-fill', '치명타 확률', on ? fmtPlainPct(info.critC, 1) : dash, 'fire-fill', '치명타 피해', on ? fmtPlainPct(info.critD, 0) : dash],
+      ['clock-fill', '쿨타임 감소', on ? fmtPlainPct(info.cdr, 1) : dash, 'lightning-fill', '공격 속도', (on && info.aspd > 0) ? fmtSignedPct(info.aspd, 1) : dash]
+    ]
+    var ri = 0
+    for (ri = 0; ri < rowsAttack.length; ri++) {
+      var r1 = rowsAttack[ri]
+      pfsStatRow(g, font, c1a, c1b, y, r1[0], r1[1], r1[2])
+      pfsStatRow(g, font, c2a, c2b, y, r1[3], r1[4], r1[5])
+      pfsRound(g, c1a, y + 15, c2b - c1a, 0.7, 0.35, pfsAlpha(PFS_WHITE, 0.05))
+      y += 31
+    }
+    y += 14
+    pfsSectionHead(g, font, c1a, c2b, y, '생존')
+    y += 28
+    var rowsSurv = [
+      ['heart-fill', '생명력', on ? fmtDec(info.hp, 1) : dash, 'shield-check-fill', '방어력', on ? fmtDec(info.def, 1) : dash],
+      ['shield-fill', '받는 피해 감소', (on && info.dr > 0) ? fmtPlainPct(info.dr, 0) : dash, 'arrows-out-cardinal-fill', '넉백 저항', (on && info.kb > 0) ? fmtPlainPct(info.kb, 1) : dash]
+    ]
+    for (ri = 0; ri < rowsSurv.length; ri++) {
+      var r2 = rowsSurv[ri]
+      pfsStatRow(g, font, c1a, c1b, y, r2[0], r2[1], r2[2])
+      pfsStatRow(g, font, c2a, c2b, y, r2[3], r2[4], r2[5])
+      pfsRound(g, c1a, y + 15, c2b - c1a, 0.7, 0.35, pfsAlpha(PFS_WHITE, 0.05))
+      y += 31
+    }
+    y += 14
+    pfsSectionHead(g, font, c1a, c2b, y, '기타')
+    y += 28
+    var rowsEtc = [
+      ['drop-fill', '마나', (on && info.manaMax > 0) ? (fmtComma(info.mana) + ' / ' + fmtComma(info.manaMax)) : dash, 'arrows-clockwise-fill', '마나 회복', (on && info.mreg > 0) ? (fmtDec(info.mreg, 2) + '/초') : dash],
+      ['footprints-fill', '이동 속도', (on && info.move > 0) ? fmtSignedPct(info.move, 1) : dash, 'wind-fill', '구르기 재충전', (on && info.dodge > 0) ? fmtSignedPct(info.dodge, 0) : dash]
+    ]
+    for (ri = 0; ri < rowsEtc.length; ri++) {
+      var r3 = rowsEtc[ri]
+      pfsStatRow(g, font, c1a, c1b, y, r3[0], r3[1], r3[2])
+      pfsStatRow(g, font, c2a, c2b, y, r3[3], r3[4], r3[5])
+      pfsRound(g, c1a, y + 15, c2b - c1a, 0.7, 0.35, pfsAlpha(PFS_WHITE, 0.05))
+      y += 31
+    }
+    pfsL(g, font, '전투력·생존력 카드를 누르면 상세 정보로 이동   ·   RRPG 차원 전용', c1a, TY1 - 34, 11.5, pfsCol(128, 140, 156), false)
+  }
+
+  // ── ② 상세 정보 탭 ─────────────────────────────────────────────
+  var PFS_ROW_ICON = {
+    atk: 'sword-fill', crit: 'target-fill', critd: 'fire-fill', cdr: 'clock-fill', aspd: 'lightning-fill',
+    hp: 'heart-fill', def: 'shield-check-fill', mana: 'drop-fill', mreg: 'arrows-clockwise-fill',
+    move: 'footprints-fill', dodge: 'wind-fill'
+  }
+  function pfsDetailBody(g, font, mx, my) {
+    var D = rpgDetail()
+    var info = abilityInfo(rpgState())
+    var RD = rpgDetailShared()
+    var on = !!(D && D.inRrpg)
+
+    // ── 왼쪽 — 출처별 분해표 ──
+    var TX0 = 230, TY0 = 196, TX1 = 900, TY1 = 816
+    pfsCard(g, TX0, TY0, TX1 - TX0, TY1 - TY0, 24, null, 0)
+    pfsIcon(g, 'list-checks-fill', TX0 + 28, TY0 + 27, 16, PFS_WHITE, 0.85)
+    pfsL(g, font, '출처별 분해표', TX0 + 42, TY0 + 26.5, 17, PFS_WHITE, false)
+    pfsR(g, font, '능력치  |  장비  |  패시브/세트  |  합계', TX1 - 22, TY0 + 27, 10.5, pfsCol(128, 140, 156), false)
+    var lbx = TX0 + 22
+    var cA = TX0 + 318
+    var cB = TX0 + 462
+    var cC = TX1 - 22
+    var hy = TY0 + 62
+    pfsL(g, font, '능력치', lbx + 14, hy, 11.5, pfsCol(150, 162, 178), false)
+    pfsR(g, font, '장비', cA, hy, 11.5, pfsCol(150, 162, 178), false)
+    pfsR(g, font, '패시브/세트', cB, hy, 11.5, pfsCol(150, 162, 178), false)
+    pfsR(g, font, '합계', cC, hy, 11.5, PFS_GOLD_HI, false)
+    pfsRound(g, TX0 + 22, TY0 + 76, TX1 - TX0 - 44, 1, 0.5, pfsAlpha(PFS_WHITE, 0.10))
+
+    var rowsAll = (RD && RD.ROWS) ? RD.ROWS : []
+    var groupsAll = (RD && RD.GROUPS) ? RD.GROUPS : ['공격', '생존', '기타']
+    var y = TY0 + 100
+    var rowIdx = 0
+    for (var gi = 0; gi < groupsAll.length; gi++) {
+      var grp = groupsAll[gi]
+      pfsRound(g, TX0 + 22, y - 4, 8, 8, 2, pfsAlpha(PFS_MINT, 0.95))
+      var gw = pfsL(g, font, grp, TX0 + 36, y - 0.5, 12.5, PFS_MINT_HI, false)
+      var glx = TX0 + 46 + gw
+      if (glx < TX1 - 22) pfsRound(g, glx, y - 0.5, TX1 - 22 - glx, 1, 0.5, pfsAlpha(PFS_WHITE, 0.07))
+      y += 24
+      for (var ri = 0; ri < rowsAll.length; ri++) {
+        var row = rowsAll[ri]
+        if (row.grp !== grp) continue
+        if (rowIdx % 2 === 0) pfsRound(g, TX0 + 18, y - 12, TX1 - TX0 - 36, 25, 6, pfsAlpha(PFS_WHITE, 0.028))
+        var va = on ? Number(D[row.id + '_a']) : NaN
+        var vg = on ? Number(D[row.id + '_g']) : NaN
+        var vp = on ? Number(D[row.id + '_p']) : NaN
+        var vt = on ? Number(D[row.id + '_t']) : NaN
+        var sa = on ? fmtSignedVal(va, row.dec, row.unit) : '—'
+        var sg = on ? fmtSignedVal(vg, row.dec, row.unit) : '—'
+        var sp = on ? fmtSignedVal(vp, row.dec, row.unit) : '—'
+        var stt = on ? fmtStatTotal(vt, row) : '—'
+        pfsIcon(g, PFS_ROW_ICON[row.id] || 'star-fill', lbx + 8, y, 13, PFS_WHITE, 0.55)
+        pfsL(g, font, row.label, lbx + 22, y - 0.5, 13, pfsCol(214, 221, 232), false)
+        pfsR(g, font, sa, cA, y - 0.5, 12.5, sa === '—' ? pfsCol(108, 118, 132) : pfsCol(186, 196, 212), false)
+        pfsR(g, font, sg, cB, y - 0.5, 12.5, sg === '—' ? pfsCol(108, 118, 132) : pfsCol(186, 196, 212), false)
+        var tDim = (stt === '—' || stt === '0%' || stt === '0')
+        pfsR(g, font, stt, cC, y - 0.5, 13.5, tDim ? pfsCol(140, 150, 166) : PFS_WHITE, false)
+        y += 29
+        rowIdx++
+      }
+      y += 8
+    }
+    pfsRound(g, TX0 + 22, TY1 - 52, TX1 - TX0 - 44, 1, 0.5, pfsAlpha(PFS_WHITE, 0.07))
+    var footTxt = on ? '장비 = 기본값 + 무기 · 방어구 · 장신구' : (D ? '생활 월드 — RRPG 능력치는 RRPG 차원에서만 적용돼요' : '능력치 불러오는 중…')
+    pfsL(g, font, pfsFit(font, footTxt, 420, 11.5), TX0 + 24, TY1 - 32, 11.5, pfsCol(132, 144, 160), false)
+    pfsR(g, font, '수치는 서버 rpg:detail 스냅샷', TX1 - 22, TY1 - 32, 10.5, pfsCol(116, 128, 144), false)
+
+    // ── 오른쪽 — 같은 레벨 대비 5각 레이더 ──
+    var PX0 = 916, PY0 = 196, PX1 = 1488, PY1 = 816
+    pfsCard(g, PX0, PY0, PX1 - PX0, PY1 - PY0, 24, null, 0)
+    pfsIcon(g, 'gauge-fill', PX0 + 28, PY0 + 27, 16, PFS_WHITE, 0.85)
+    pfsL(g, font, '같은 레벨 대비', PX0 + 42, PY0 + 26.5, 17, PFS_WHITE, false)
+    pfsR(g, font, '권장 기준 100%', PX1 - 22, PY0 + 27, 10.5, pfsCol(128, 140, 156), false)
+    // 범례
+    var ly = PY0 + 56
+    pfsRound(g, PX0 + 24, ly - 5.5, 12, 11, 3, PFS_GOLD)
+    pfsL(g, font, '내 장비', PX0 + 43, ly, 12, pfsCol(206, 214, 228), false)
+    pfsRound(g, PX0 + 106, ly - 5.5, 12, 11, 3, pfsAlpha(pfsCol(150, 156, 168), 0.72))
+    pfsL(g, font, '평균 (100%)', PX0 + 125, ly, 12, pfsCol(206, 214, 228), false)
+    pfsR(g, font, '바깥 고리 = 150%', PX1 - 22, ly, 10.5, pfsCol(128, 140, 156), false)
+
+    var cxm = (PX0 + PX1) / 2
+    var cym = PY0 + 280
+    var rOut = 134
+    var rMax = (RD && RD.RADAR_MAX_PCT) ? Number(RD.RADAR_MAX_PCT) : 150
+    var r100 = rOut * 100 / rMax
+    // 격자 50 / 100 / 150
+    strokePoly(g, pentPointsOf(cxm, cym, rOut * 0.5), 0x1AFFFFFF)
+    strokePoly(g, pentPointsOf(cxm, cym, r100), 0x42FFFFFF)
+    strokePoly(g, pentPointsOf(cxm, cym, rOut), 0x33FFFFFF)
+    var axPts = pentPointsOf(cxm, cym, rOut)
+    for (var si = 0; si < axPts.length; si++) drawLine(g, cxm, cym, axPts[si].x, axPts[si].y, 0x17FFFFFF)
+    // 평균 — 기준 100% 오각형
+    var avgPts = pentPointsOf(cxm, cym, r100)
+    fillPoly(g, avgPts, 0x38A8AEBE)
+    strokePoly(g, avgPts, 0x82BEC4D0 | 0)
+    // 내 장비 — 축마다 기준 대비 %
+    var pcts = radarPcts(info)
+    var myPts = []
+    var anyPct = false
+    for (var pi = 0; pi < 5; pi++) if (pcts[pi] >= 0) anyPct = true
+    if (on && anyPct) {
+      for (var pj = 0; pj < 5; pj++) {
+        var pv = pcts[pj] < 0 ? 0 : pcts[pj]
+        var frac = pv / rMax
+        if (frac < 0.03) frac = 0.03
+        if (frac > 1) frac = 1
+        myPts.push(pentPointOf(cxm, cym, rOut * frac, pj))
+      }
+      fillPoly(g, myPts, 0x46F2C879)
+      for (var li2 = 0; li2 < myPts.length; li2++) {
+        var pa = myPts[li2], pb = myPts[(li2 + 1) % myPts.length]
+        drawLine(g, pa.x, pa.y, pb.x, pb.y, 0xEBFFD680 | 0)
+        drawLine(g, pa.x + 1, pa.y + 1, pb.x + 1, pb.y + 1, 0x99FFD680 | 0)
+      }
+      for (var vi = 0; vi < myPts.length; vi++) {
+        pfsGlow(g, myPts[vi].x, myPts[vi].y, 16, 16, PFS_GOLD, 0.55)
+        pfsDisc(g, myPts[vi].x, myPts[vi].y, 6.8, pfsCol(255, 236, 180), 1)
+        pfsDonut(g, myPts[vi].x, myPts[vi].y, 10.8, pfsCol(40, 32, 16), 0.9)
+      }
+    }
+    // 축 이름
+    var axNames = ['공격력', '치명타', '마나', '생명력', '방어력']
+    var lcol = pfsCol(206, 214, 228)
+    var p0 = pentPointOf(cxm, cym, rOut + 34, 0)
+    pfsC(g, font, axNames[0], p0.x, p0.y - 2, 13, lcol, false)
+    var p1 = pentPointOf(cxm, cym, rOut + 34, 1)
+    pfsL(g, font, axNames[1], p1.x - 6, p1.y + 2, 13, lcol, false)
+    var p2 = pentPointOf(cxm, cym, rOut + 34, 2)
+    pfsL(g, font, axNames[2], p2.x - 4, p2.y + 2, 13, lcol, false)
+    var p3 = pentPointOf(cxm, cym, rOut + 34, 3)
+    pfsR(g, font, axNames[3], p3.x + 4, p3.y + 2, 13, lcol, false)
+    var p4 = pentPointOf(cxm, cym, rOut + 34, 4)
+    pfsR(g, font, axNames[4], p4.x + 6, p4.y + 2, 13, lcol, false)
+
+    // 5지표 % 목록
+    var ly0 = PY0 + 434
+    pfsRound(g, PX0 + 24, ly0, PX1 - PX0 - 48, 1, 0.5, pfsAlpha(PFS_WHITE, 0.09))
+    var yl = ly0 + 24
+    for (var ai = 0; ai < 5; ai++) {
+      var av = pcts[ai]
+      var acol = (av < 0) ? PFS_DIM : ((av >= 100) ? PFS_MINT : ((av >= 70) ? PFS_WHITE : PFS_SOFT_RED))
+      pfsDisc(g, PX0 + 29.5, yl, 7, acol, 0.95)
+      pfsL(g, font, axNames[ai], PX0 + 42, yl - 0.5, 13.5, pfsCol(214, 221, 232), false)
+      var bx0 = PX0 + 148, bx1 = PX1 - 92
+      var bpct = (av < 0) ? 0 : (Math.min(av, 150) / 1.5)
+      pfsBar(g, bx0, yl - 3, bx1 - bx0, 6, bpct, acol, false)
+      pfsR(g, font, av >= 0 ? (av + '%') : '—', PX1 - 24, yl - 0.5, 14.5, acol, false)
+      yl += 26
+    }
+    pfsL(g, font, '치명타 = 기대 배율(1 + 확률 × (피해 − 1)) 기준', PX0 + 26, PY1 - 26, 10.5, pfsCol(120, 132, 148), false)
+  }
+
+  // ── ③ 스탯 분배 탭 ─────────────────────────────────────────────
+  var PFS_STAT_ICON = { str: 'barbell-fill', vit: 'heart-fill', agi: 'lightning-fill', luk: 'clover-fill' }
+  var PFS_STAT_COL = {
+    str: pfsCol(255, 128, 110), vit: pfsCol(255, 126, 170), agi: pfsCol(255, 206, 110), luk: pfsCol(125, 255, 200)
+  }
+  function pfsStatTip(g, font, row, st, level, mx, my) {
+    var job = String(st.job || '')
+    var label = statLabelOf(job, row.id)
+    var lines = statLinesOf(job, row.id)
+    var hints = softCapHintLines(level)
+    var tip = [{ text: label + ' · 1포인트당', color: PFS_GOLD_HI }]
+    for (var i = 0; i < lines.length; i++) tip.push({ text: '· ' + lines[i], color: pfsCol(205, 230, 182) })
+    for (var j = 0; j < hints.length; j++) tip.push({ text: hints[j], color: j === 0 ? PFS_GOLD_HI : pfsCol(227, 215, 186) })
+    pfsSetTip(tip)
+  }
+
+  function pfsAllocBody(g, font, mx, my, realClick, st, modalClick) {
+    var pushClick = (allocConfirmOpen || rpgResetModal) ? null : realClick
+    if (!modalClick) modalClick = realClick
+    var LX0 = 230, LY0 = 196, LX1 = 760, LY1 = 816
+    pfsCard(g, LX0, LY0, LX1 - LX0, LY1 - LY0, 24, null, 0)
+    var level = st ? st.level : 0
+    var exp = st ? st.exp : 0
+    var need = st ? st.need : 0
+    var points = st ? st.points : 0
+    var rpgMaxLevel = 100
+    try { var RCap = global.RpgLevel; if (RCap && RCap.MAX_LEVEL) rpgMaxLevel = Number(RCap.MAX_LEVEL) || 100 } catch (eCap0) { }
+    var isMaxLevel = level >= rpgMaxLevel
+    var jobId = st ? String(st.job || '') : ''
+    var curJob = st ? rpgJobById(jobId) : null
+    var pTotal = pendingTotal()
+    var previewOn = !!st && st.inRrpg && pTotal > 0
+
+    // 머리 — 닉네임 · 레벨 칩
+    pfsIcon(g, 'sparkle-fill', LX0 + 28, LY0 + 28, 17, PFS_WHITE, 0.9)
+    pfsL(g, font, pfsFit(font, playerName(), 300, 20), LX0 + 43, LY0 + 27, 20, PFS_WHITE, true)
+    var chip = st ? ('Lv.' + level + (isMaxLevel ? ' MAX' : '') + (curJob ? ' · ' + curJob.label : ' · 무직')) : '불러오는 중'
+    var cw2 = pfsW(font, chip, 11) + 26
+    var cx0 = LX1 - 20 - cw2
+    pfsRound(g, cx0, LY0 + 15, cw2, 26, 13, pfsAlpha(PFS_MINT, 0.13))
+    pfsRing(g, cx0, LY0 + 15, cw2, 26, 13, 1, pfsAlpha(PFS_MINT, 0.40))
+    pfsC(g, font, chip, cx0 + cw2 / 2, LY0 + 27.6, 11, PFS_MINT_HI, false)
+    pfsRound(g, LX0 + 22, LY0 + 52, LX1 - LX0 - 44, 1, 0.5, pfsAlpha(PFS_WHITE, 0.09))
+
+    // RPG 경험치
+    var ey = LY0 + 78
+    pfsL(g, font, 'RPG 경험치', LX0 + 22, ey, 13, pfsCol(186, 196, 212), false)
+    var expTxt = !st ? '불러오는 중' : ((isMaxLevel || need <= 0) ? ('최대 레벨 (Lv.' + rpgMaxLevel + ')') : (Math.floor(exp) + ' / ' + Math.floor(need) + ' EXP'))
+    pfsR(g, font, expTxt, LX1 - 22, ey, 13, PFS_GOLD_HI, false)
+    var barX = LX0 + 22, barY = ey + 14, barW = LX1 - LX0 - 44, barH = 10
+    var ratio = (need > 0 && !isMaxLevel) ? Math.max(0, Math.min(1, exp / need)) : ((st && isMaxLevel) ? 1 : 0)
+    pfsBar(g, barX, barY, barW, barH, ratio * 100, PFS_MINT, true)
+    if (st) {
+      var midTxt = isMaxLevel ? 'MAX' : (Math.floor(ratio * 100) + '%')
+      pfsC(g, font, midTxt, barX + barW / 2, barY + barH / 2 + 0.5, 10, pfsCol(12, 24, 20), false)
+    }
+
+    // 남은 스탯 포인트
+    var py = LY0 + 128
+    var wPts = pfsL(g, font, '남은 스탯 포인트', LX0 + 22, py, 15, PFS_WHITE, false)
+    var ptsLeft = Math.max(0, Math.floor(Number(points) || 0) - pTotal)
+    pfsL(g, font, st ? String(ptsLeft) : '—', LX0 + 22 + wPts + 10, py - 1, 21, ptsLeft > 0 ? PFS_GOLD_HI : PFS_DIM, false)
+    if (pTotal > 0) pfsR(g, font, '임시 +' + pTotal + ' 적용 대기', LX1 - 22, py - 1, 11.5, PFS_MINT_HI, false)
+    else if (st && points > 0) pfsR(g, font, '+ 버튼으로 분배', LX1 - 22, py - 1, 11.5, PFS_DIM, false)
+
+    // 스탯 4행
+    var ry0 = LY0 + 154, rh = 46
+    var hoverRow = -1
+    for (var i = 0; i < RPG_STAT_ROWS.length; i++) {
+      var row = RPG_STAT_ROWS[i]
+      var y = ry0 + i * (rh + 8)
+      var pv = pendingOf(row.id)
+      var col = PFS_STAT_COL[row.id] || PFS_MINT
+      var ic = PFS_STAT_ICON[row.id] || 'barbell-fill'
+      pfsGlow(g, LX0 + 48, y + 23, 26, 26, col, 0.25)
+      pfsGlass(g, LX0 + 22, y, LX1 - LX0 - 44, rh, 13, pfsCol(22, 26, 32), 0.52, PFS_WHITE, pv > 0 ? 0.20 : 0.08, 1, false)
+      pfsRound(g, LX0 + 34, y + 9, 28, 28, 14, pfsAlpha(col, 0.14))
+      pfsIcon(g, ic, LX0 + 48, y + 23, 16, col, 0.98)
+      var sLabel = statLabelOf(jobId, row.id)
+      var lw = pfsL(g, font, sLabel, LX0 + 72, y + 22.5, 15.5, pfsCol(224, 230, 240), false)
+      if (pv > 0) {
+        var wp = pfsL(g, font, '+' + pv, LX0 + 72 + lw + 8, y + 22, 14, PFS_MINT_HI, false)
+        var wx = LX0 + 72 + lw + 8 + wp + 8
+        pfsRound(g, wx, y + 17, 38, 13, 6, pfsAlpha(PFS_MINT, 0.16))
+        pfsC(g, font, '대기', wx + 19, y + 23.2, 9.5, PFS_MINT_HI, false)
+      }
+      // 값
+      var val = st ? Number(st[row.id] || 0) : 0
+      var eff = effectiveStatOf(val, level)
+      var valTxt = st ? (eff === val ? String(val) : (val + ' → ' + eff)) : '-'
+      var vx = LX1 - 22 - 104
+      pfsR(g, font, pfsFit(font, valTxt, 110, 17), vx - 10, y + 22.5, 17, PFS_WHITE, false)
+      // [-][+] 버튼
+      var mb = 30
+      var mxp = LX1 - 22 - 12 - mb * 2 - 6
+      var mup = y + (rh - mb) / 2
+      var minusOn = !!st && pv > 0
+      var mHov = minusOn && hit(mx, my, mxp, mup, mb, mb)
+      pfsRound(g, mxp, mup, mb, mb, mb / 2, pfsAlpha(PFS_WHITE, minusOn ? (mHov ? 0.18 : 0.10) : 0.035))
+      pfsRing(g, mxp, mup, mb, mb, mb / 2, 1, pfsAlpha(PFS_WHITE, minusOn ? (mHov ? 0.46 : 0.30) : 0.10))
+      pfsIcon(g, 'minus-fill', mxp + mb / 2, mup + mb / 2, 14, PFS_WHITE, minusOn ? 0.92 : 0.30)
+      if (minusOn && pushClick) pushClick(mxp, mup, mb, mb, 'alloc:sub:' + row.id)
+      var pxp = LX1 - 22 - 12 - mb
+      var plusOn = !!st && ptsLeft > 0
+      var pHov = plusOn && hit(mx, my, pxp, mup, mb, mb)
+      if (plusOn) {
+        pfsGlow(g, pxp + mb / 2, mup + mb / 2, mb * 0.6, mb * 0.7, PFS_MINT, pHov ? 0.46 : 0.35)
+        pfsRound(g, pxp, mup, mb, mb, mb / 2, pfsAlpha(PFS_MINT, 0.96))
+        pfsRound(g, pxp + 6, mup + 2, mb - 12, mb * 0.42, mb * 0.2, pfsAlpha(PFS_WHITE, 0.35))
+        pfsIcon(g, 'plus-fill', pxp + mb / 2, mup + mb / 2, 14, pfsCol(12, 32, 24), 0.95)
+      } else {
+        pfsRound(g, pxp, mup, mb, mb, mb / 2, pfsAlpha(PFS_WHITE, 0.06))
+        pfsRing(g, pxp, mup, mb, mb, mb / 2, 1, pfsAlpha(PFS_WHITE, 0.14))
+        pfsIcon(g, 'plus-fill', pxp + mb / 2, mup + mb / 2, 14, PFS_WHITE, 0.28)
+      }
+      if (plusOn && pushClick) pushClick(pxp, mup, mb, mb, 'alloc:add:' + row.id)
+      if (!allocConfirmOpen && st && hit(mx, my, LX0 + 22, y, LX1 - LX0 - 44, rh)) hoverRow = i
+    }
+
+    // 직업 · 전직
+    var jy = ry0 + 4 * (rh + 8) + 12
+    pfsRound(g, LX0 + 22, jy, LX1 - LX0 - 44, 1, 0.5, pfsAlpha(PFS_WHITE, 0.09))
+    if (curJob) {
+      pfsL(g, font, pfsFit(font, '직업 · ' + curJob.label + ' (' + curJob.role + ')', LX1 - LX0 - 44, 14.5), LX0 + 22, jy + 22, 14.5, PFS_WHITE, false)
+      pfsL(g, font, pfsFit(font, '패시브: ' + curJob.passive, LX1 - LX0 - 44, 12), LX0 + 22, jy + 46, 12, pfsCol(170, 182, 198), false)
+      var abY = jy + 62
+      var advNow = rpgAdvOfState(st)
+      var advUnlocked = !!(st && st.advUnlocked)
+      var advLine = ''
+      var advCol = pfsCol(170, 182, 198)
+      var advRing = PFS_MINT
+      if (advNow) { advLine = '전직: ' + advNow.label + ' (' + advNow.weapon + ' · ' + advNow.role + ')'; advCol = PFS_MINT_HI }
+      else if (advUnlocked) { advLine = '전직 가능 — 직업별 2가지 전직 중 선택'; advCol = PFS_GOLD_HI; advRing = PFS_GOLD }
+      else { advLine = '전직 잠김 — ' + rpgAdvUnlockHint(); advCol = PFS_DIM; advRing = PFS_DIM }
+      var abHov = !!st && hit(mx, my, LX0 + 22, abY, LX1 - LX0 - 44, 38)
+      pfsGlass(g, LX0 + 22, abY, LX1 - LX0 - 44, 38, 12, pfsCol(20, 34, 30), abHov ? 0.80 : 0.62, advRing, advHovAmt(abHov), 1, false)
+      pfsL(g, font, pfsFit(font, advLine, LX1 - LX0 - 44 - 80, 12.5), LX0 + 36, abY + 18.5, 12.5, advCol, false)
+      pfsR(g, font, advNow ? '변경 ›' : '보기 ›', LX1 - 36, abY + 18.5, 12, advNow ? PFS_MINT : (advUnlocked ? PFS_GOLD_HI : PFS_DIM), false)
+      if (st && pushClick) pushClick(LX0 + 22, abY, LX1 - LX0 - 44, 38, 'rpg:advopen')
+    } else {
+      pfsL(g, font, '직업 · 아직 없음', LX0 + 22, jy + 22, 14.5, PFS_WHITE, false)
+      var jobUnlockLv = rpgJobUnlockLevel()
+      var jobUnlocked = !!st && level >= jobUnlockLv
+      var jobHint = (!st || jobUnlocked)
+        ? ('안전지대에서 직업을 고르면 직업 기본 무기(Lv.' + jobUnlockLv + ')를 받아요')
+        : (rpgJobUnlockHint() + ' (현재 Lv.' + level + ')')
+      pfsL(g, font, pfsFit(font, jobHint, LX1 - LX0 - 44, 12), LX0 + 22, jy + 46, 12, jobUnlocked ? PFS_DIM : pfsCol(170, 182, 198), false)
+      var jobDefs = rpgJobDefs()
+      var jgap = 6
+      var jbw = Math.floor((LX1 - LX0 - 44 - jgap * (jobDefs.length - 1)) / Math.max(1, jobDefs.length))
+      var jbh = 30
+      var jby = jy + 62
+      for (var ji = 0; ji < jobDefs.length; ji++) {
+        var jd = jobDefs[ji]
+        var jx = LX0 + 22 + ji * (jbw + jgap)
+        var confirming = jobUnlocked && rpgJobConfirmId === jd.id && (nowMs() - rpgJobConfirmAt < 3000)
+        var jhov = jobUnlocked && hit(mx, my, jx, jby, jbw, jbh)
+        if (confirming) {
+          pfsRound(g, jx, jby, jbw, jbh, jbh / 2, pfsAlpha(PFS_GOLD, 0.92))
+          pfsC(g, font, '선택?', jx + jbw / 2, jby + jbh / 2 - 0.5, 12.5, PFS_INK, false)
+        } else {
+          pfsGlass(g, jx, jby, jbw, jbh, jbh / 2, pfsCol(24, 28, 34), jobUnlocked ? (jhov ? 0.85 : 0.62) : 0.38, PFS_WHITE, jobUnlocked ? (jhov ? 0.42 : 0.22) : 0.10, 1, false)
+          pfsC(g, font, pfsFit(font, jd.label, jbw - 12, 12.5), jx + jbw / 2, jby + jbh / 2 - 0.5, 12.5, jobUnlocked ? PFS_WHITE : PFS_DIM, false)
+        }
+        if (jobUnlocked && pushClick) pushClick(jx, jby, jbw, jbh, 'rpg:job:' + jd.id)
+      }
+    }
+
+    // [되돌리기] [적용]
+    var by = LY1 - 66, bh2 = 38
+    var revertOn = pTotal > 0
+    var applyOn = pTotal > 0 && !!st
+    var rvbw = 104
+    var rvx = LX0 + 22
+    var rvHov = revertOn && hit(mx, my, rvx, by, rvbw, bh2)
+    pfsGlass(g, rvx, by, rvbw, bh2, bh2 / 2, pfsCol(30, 34, 40), revertOn ? (rvHov ? 0.82 : 0.62) : 0.34, PFS_WHITE, revertOn ? (rvHov ? 0.42 : 0.24) : 0.10, 1, false)
+    pfsIcon(g, 'arrow-u-up-left-fill', rvx + 22, by + bh2 / 2, 14, PFS_WHITE, revertOn ? 0.86 : 0.30)
+    pfsL(g, font, '되돌리기', rvx + 34, by + bh2 / 2 - 0.5, 12, revertOn ? pfsCol(232, 238, 246) : PFS_DIM, false)
+    if (revertOn && pushClick) pushClick(rvx, by, rvbw, bh2, 'alloc:reset')
+    var ax = LX1 - 22 - 110
+    var apHov = applyOn && hit(mx, my, ax, by, 110, bh2)
+    if (applyOn) {
+      pfsGlow(g, ax + 55, by + bh2 / 2, 62, bh2 * 0.9, PFS_MINT, apHov ? 0.46 : 0.35)
+      pfsRound(g, ax, by + 2, 110, bh2, bh2 / 2, 0x47000000)
+      pfsRound(g, ax, by, 110, bh2, bh2 / 2, pfsAlpha(PFS_MINT, 0.96))
+      pfsRound(g, ax + 10, by + 2, 90, bh2 * 0.46, bh2 * 0.22, pfsAlpha(PFS_WHITE, 0.35))
+      pfsIcon(g, 'check-fill', ax + 30, by + bh2 / 2, 15, PFS_INK, 0.95)
+      pfsL(g, font, '적용', ax + 44, by + bh2 / 2 - 0.5, 13.5, PFS_INK, false)
+      if (pushClick) pushClick(ax, by, 110, bh2, 'alloc:open')
+    } else {
+      pfsGlass(g, ax, by, 110, bh2, bh2 / 2, pfsCol(30, 34, 40), 0.34, PFS_WHITE, 0.10, 1, false)
+      pfsIcon(g, 'check-fill', ax + 30, by + bh2 / 2, 15, PFS_WHITE, 0.30)
+      pfsL(g, font, '적용', ax + 44, by + bh2 / 2 - 0.5, 13.5, PFS_DIM, false)
+    }
+
+    // ── 오른쪽 위 — 전투력 엠블럼 카드 ──
+    var RX0 = 776, RY0 = 196, RX1 = 1488
+    pfsCard(g, RX0, RY0, RX1 - RX0, 172, 22, null, 0)
+    var cpPrev = combatPowerPreview(st)
+    var cp = cpPrev.base
+    pfsGlow(g, RX0 + 64, RY0 + 64, 46, 46, PFS_GOLD, 0.34)
+    pfsRound(g, RX0 + 28, RY0 + 28, 72, 72, 36, pfsAlpha(PFS_GOLD, 0.15))
+    pfsRing(g, RX0 + 28, RY0 + 28, 72, 72, 36, 1, pfsAlpha(PFS_GOLD, 0.62))
+    pfsIcon(g, 'lightning-fill', RX0 + 64, RY0 + 64, 32, pfsCol(255, 230, 168), 1)
+    pfsL(g, font, '전투력', RX0 + 116, RY0 + 42, 14.5, pfsCol(200, 210, 224), false)
+    var cpTxt = fmtComma(cp.total)
+    pfsL(g, font, cpTxt, RX0 + 114, RY0 + 90, pfsFitEm(font, cpTxt, 300, 48), pfsCol(252, 250, 244), true)
+    var prevOn2 = previewOn && cpPrev.delta > 0
+    pfsR(g, font, '적용 전 미리보기', RX1 - 24, RY0 + 36, 11.5, pfsCol(150, 162, 178), false)
+    if (prevOn2) {
+      pfsR(g, font, fmtComma(cpPrev.total), RX1 - 24, RY0 + 70, 30, PFS_MINT_HI, true)
+      var deltaTxt = '+' + fmtComma(cpPrev.delta)
+      var dw = pfsW(font, deltaTxt, 12) + 24
+      pfsRound(g, RX1 - 24 - dw, RY0 + 92, dw, 26, 13, pfsAlpha(PFS_MINT, 0.16))
+      pfsRing(g, RX1 - 24 - dw, RY0 + 92, dw, 26, 13, 1, pfsAlpha(PFS_MINT, 0.45))
+      pfsC(g, font, deltaTxt, RX1 - 24 - dw / 2, RY0 + 104.6, 12, PFS_MINT_HI, false)
+    } else {
+      pfsR(g, font, '—', RX1 - 24, RY0 + 70, 30, PFS_DIM, false)
+    }
+    pfsRound(g, RX0 + 24, RY0 + 124, RX1 - RX0 - 48, 1, 0.5, pfsAlpha(PFS_WHITE, 0.08))
+    var parts = [['장비', fmtComma(cp.gear), 'sword-fill'], ['스탯', fmtComma(cp.stat), 'barbell-fill'], ['레벨', fmtComma(cp.lvl), 'sparkle-fill']]
+    var segW = (RX1 - RX0 - 48) / 3
+    for (var pi2 = 0; pi2 < 3; pi2++) {
+      var sx2 = RX0 + 24 + pi2 * segW
+      pfsIcon(g, parts[pi2][2], sx2 + 9, RY0 + 147, 13, PFS_WHITE, 0.55)
+      pfsL(g, font, parts[pi2][0], sx2 + 24, RY0 + 146.5, 12, pfsCol(150, 162, 178), false)
+      pfsR(g, font, parts[pi2][1], sx2 + segW - 24, RY0 + 146.5, 13.5, pfsCol(238, 243, 250), false)
+    }
+
+    // ── 오른쪽 — 능력치 카드 ──
+    var AX0 = 776, AY0 = 384, AX1 = 1488
+    pfsCard(g, AX0, AY0, AX1 - AX0, 268, 22, null, 0)
+    pfsIcon(g, 'chart-bar-fill', AX0 + 28, AY0 + 27, 16, PFS_WHITE, 0.85)
+    pfsL(g, font, '능력치', AX0 + 42, AY0 + 26.5, 16.5, PFS_WHITE, false)
+    var rpgOn = !!(st && st.inRrpg)
+    var note2 = rpgOn ? 'RRPG 차원 적용 중' : '생활 월드 · 효과 없음'
+    var nCol2 = rpgOn ? PFS_MINT : PFS_DIM
+    var nw2 = pfsW(font, note2, 11) + 36
+    var nx2 = AX1 - 22 - nw2
+    pfsRound(g, nx2, AY0 + 13, nw2, 24, 12, pfsAlpha(nCol2, rpgOn ? 0.13 : 0.07))
+    pfsRing(g, nx2, AY0 + 13, nw2, 24, 12, 1, pfsAlpha(nCol2, rpgOn ? 0.40 : 0.20))
+    pfsRound(g, nx2 + 11, AY0 + 22, 6, 6, 3, pfsAlpha(nCol2, 0.95))
+    pfsL(g, font, note2, nx2 + 23, AY0 + 24.6, 11, rpgOn ? PFS_MINT_HI : PFS_MUTED, false)
+    pfsRound(g, AX0 + 24, AY0 + 50, AX1 - AX0 - 48, 1, 0.5, pfsAlpha(PFS_WHITE, 0.08))
+    var efNow = st ? statEffectsFor(st, statsPlain(st)) : zeroEffects()
+    var efNext = st ? statEffectsFor(st, statsWithPending(st)) : zeroEffects()
+    var colL0 = AX0 + 26, colL1 = AX0 + 356
+    var colR0 = AX0 + 382, colR1 = AX1 - 26
+    var sy2 = AY0 + 78
+    var byFmt = {}
+    for (var sr = 0; sr < STAT_ROWS.length; sr++) byFmt[STAT_ROWS[sr].fmt] = STAT_ROWS[sr]
+    var leftDefs = [
+      ['heart-fill', '최대 체력', 'hp'], ['sword-fill', '공격력', 'atk'], ['shield-check-fill', '방어력', 'def'],
+      ['lightning-fill', '공격 속도', 'aspd'], ['target-fill', '치명타 확률', 'crit']
+    ]
+    var rightDefs = [
+      ['fire-fill', '치명타 피해', 'critdmg'], ['clock-fill', '쿨타임 감소', 'cdr'],
+      ['footprints-fill', '이동 속도', 'move'], ['drop-fill', '마나', 'mana']
+    ]
+    for (var lr = 0; lr < leftDefs.length; lr++) {
+      var ld = leftDefs[lr]
+      var abRow = byFmt[ld[2]] || STAT_ROWS[0]
+      var cell = abilityCellOf(abRow, st, efNow, efNext, previewOn)
+      var ry2 = sy2 + lr * 36
+      pfsIcon(g, ld[0], colL0 + 9, ry2, 14, pfsCol(150, 162, 178), 0.78)
+      pfsL(g, font, ld[1], colL0 + 24, ry2 - 0.5, 13.5, PFS_LABEL, false)
+      var isDimV = (cell.txt === '—' || cell.txt === '-')
+      if (previewOn && cell.delta) {
+        var dw2 = pfsR(g, font, cell.delta, colL1, ry2 - 0.5, 14, PFS_MINT_HI, false)
+        pfsR(g, font, cell.txt, colL1 - dw2 - 5, ry2 - 0.5, 14, PFS_VAL, false)
+      } else {
+        pfsR(g, font, cell.txt, colL1, ry2 - 0.5, 15, isDimV ? pfsCol(140, 150, 166) : PFS_VAL, false)
+      }
+      pfsRound(g, colL0, ry2 + 17, colL1 - colL0, 0.7, 0.35, pfsAlpha(PFS_WHITE, 0.05))
+    }
+    for (var rr = 0; rr < rightDefs.length; rr++) {
+      var rd = rightDefs[rr]
+      var abRow2 = (rd[2] === 'mana') ? { label: '마나', fmt: 'mana', icon: 'mana' } : (byFmt[rd[2]] || STAT_ROWS[0])
+      var cell2 = abilityCellOf(abRow2, st, efNow, efNext, previewOn)
+      var ry3 = sy2 + rr * 36
+      pfsIcon(g, rd[0], colR0 + 9, ry3, 14, pfsCol(150, 162, 178), 0.78)
+      pfsL(g, font, rd[1], colR0 + 24, ry3 - 0.5, 13.5, PFS_LABEL, false)
+      var isDimV2 = (cell2.txt === '—' || cell2.txt === '-')
+      if (previewOn && cell2.delta) {
+        var dw3 = pfsR(g, font, cell2.delta, colR1, ry3 - 0.5, 14, PFS_MINT_HI, false)
+        pfsR(g, font, cell2.txt, colR1 - dw3 - 5, ry3 - 0.5, 14, PFS_VAL, false)
+      } else {
+        pfsR(g, font, cell2.txt, colR1, ry3 - 0.5, 15, isDimV2 ? pfsCol(140, 150, 166) : PFS_VAL, false)
+      }
+      pfsRound(g, colR0, ry3 + 17, colR1 - colR0, 0.7, 0.35, pfsAlpha(PFS_WHITE, 0.05))
+    }
+
+    // ── 오른쪽 맨 아래 — 초기화권 카드 ──
+    var TX0 = 776, TY0 = 668, TX1 = 1488
+    pfsCard(g, TX0, TY0, TX1 - TX0, 148, 22, null, 0)
+    pfsIcon(g, 'arrows-clockwise-fill', TX0 + 28, TY0 + 27, 15, PFS_WHITE, 0.85)
+    pfsL(g, font, '초기화권', TX0 + 42, TY0 + 26.5, 15.5, PFS_WHITE, false)
+    var noticeOn = !!rpgResetNotice && nowMs() < rpgResetNoticeUntil
+    if (noticeOn) pfsR(g, font, pfsFit(font, rpgResetNotice, 360, 10.5), TX1 - 22, TY0 + 27, 10.5, rpgResetNoticeOk ? PFS_MINT_HI : PFS_SOFT_RED, false)
+    else pfsR(g, font, '2단계 확인 뒤에만 사용', TX1 - 22, TY0 + 27, 10.5, pfsCol(126, 138, 154), false)
+    var tickets = [
+      ['스탯 초기화권', st ? Math.max(0, Math.floor(Number(st.statTickets) || 0)) : 0, 'barbell-fill', pfsCol(255, 206, 110), 'stat'],
+      ['직업 초기화권', st ? Math.max(0, Math.floor(Number(st.jobTickets) || 0)) : 0, 'shield-check-fill', pfsCol(150, 162, 178), 'job'],
+      ['전직 초기화권', st ? Math.max(0, Math.floor(Number(st.advTickets) || 0)) : 0, 'sparkle-fill', PFS_VIOLET, 'adv']
+    ]
+    var tw3 = (TX1 - TX0 - 48 - 20) / 3
+    for (var ti2 = 0; ti2 < tickets.length; ti2++) {
+      var tk = tickets[ti2]
+      var x = TX0 + 24 + ti2 * (tw3 + 10)
+      var y2 = TY0 + 46
+      var has = tk[1] !== 0
+      var tHov = !!st && hit(mx, my, x, y2, tw3, 84)
+      pfsGlass(g, x, y2, tw3, 84, 14, pfsCol(22, 26, 32), tHov ? 0.68 : 0.52, PFS_WHITE, tHov ? 0.22 : 0.09, 1, false)
+      if (has) pfsGlow(g, x + 31, y2 + 29, 20, 20, tk[3], 0.22)
+      pfsRound(g, x + 14, y2 + 12, 34, 34, 17, pfsAlpha(tk[3], has ? 0.14 : 0.06))
+      pfsIcon(g, tk[2], x + 31, y2 + 29, 18, tk[3], has ? 0.95 : 0.40)
+      pfsL(g, font, pfsFit(font, tk[0], tw3 - 66, 12.5), x + 58, y2 + 30, 12.5, has ? pfsCol(214, 221, 232) : pfsCol(146, 156, 172), false)
+      pfsL(g, font, tk[1] + '장', x + 16, y2 + 64, 18, has ? pfsCol(250, 244, 228) : pfsCol(120, 130, 146), false)
+      pfsR(g, font, has ? '보유 · 사용 가능' : '없음', x + tw3 - 14, y2 + 65, 10.5, has ? PFS_MINT_HI : pfsCol(120, 130, 146), false)
+      if (st && pushClick) pushClick(x, y2, tw3, 84, 'reset:open:' + tk[4])
+    }
+
+    // 호버 툴팁 — 스탯 행
+    if (hoverRow >= 0 && st) pfsStatTip(g, font, RPG_STAT_ROWS[hoverRow], st, level, mx, my)
+
+    // 모달 — 버튼은 모달 클릭으로만 받는다 (모달이 열리면 뒤쪽 클릭 영역은 비운다)
+    var mclick = (allocConfirmOpen || rpgResetModal) ? modalClick : null
+    if (allocConfirmOpen && st) pfsAllocModal(g, font, st, mx, my, mclick)
+    else if (rpgResetModal && st) pfsResetModal(g, font, st, mx, my, mclick)
+  }
+  function advHovAmt(hov) { return hov ? 0.50 : 0.34 }
+
+  // 적용 확인 모달 — 임시 배분 요약 + 전투력 변화 + [취소] [확인] (다크 글래스)
+  function pfsAllocModal(g, font, st, mx, my, realClick) {
+    var lv = Math.max(0, Math.floor(Number(st.level) || 0))
+    var cpPrev = combatPowerPreview(st)
+    var rows = []
+    for (var i = 0; i < RPG_STAT_IDS.length; i++) {
+      var id = RPG_STAT_IDS[i]
+      var p = pendingOf(id)
+      if (p <= 0) continue
+      var curRaw = Number(st[id]) || 0
+      var nextRaw = curRaw + p
+      var nextEff = effectiveStatOf(nextRaw, lv)
+      var numTxt = String(nextRaw)
+      if (nextEff !== nextRaw) numTxt = nextRaw + ' (실효 ' + nextEff + ')'
+      rows.push({ id: id, txt: statLabelOf(st.job, id) + '  +' + p + '   ' + curRaw + ' → ' + numTxt })
+    }
+    var BHm = 118 + rows.length * 22 + 40
+    var BWm = 400
+    var BXm = Math.round(800 - BWm / 2)
+    var BYm = Math.round(470 - BHm / 2)
+    pfsFR(g, 0, 0, PFSG.W, PFSG.H, 0x8C000000)
+    pfsGlow(g, BXm + BWm / 2, BYm + BHm / 2, BWm * 0.6, BHm * 0.6, 0x000000, 0.5)
+    pfsGlass(g, BXm, BYm, BWm, BHm, 18, pfsCol(14, 16, 24), 0.96, PFS_GOLD, 0.42, 1.2, true)
+    pfsL(g, font, '적용할까요?', BXm + 20, BYm + 26, 16, PFS_WHITE, true)
+    pfsR(g, font, '확인을 눌러야 실제로 적용돼요', BXm + BWm - 20, BYm + 26, 11, PFS_DIM, false)
+    pfsRound(g, BXm + 16, BYm + 44, BWm - 32, 1, 0.5, pfsAlpha(PFS_WHITE, 0.10))
+    var sy = BYm + 68
+    for (var ri = 0; ri < rows.length; ri++) {
+      var rr = rows[ri]
+      pfsIcon(g, PFS_STAT_ICON[rr.id] || 'barbell-fill', BXm + 28, sy, 14, PFS_STAT_COL[rr.id] || PFS_MINT, 0.95)
+      pfsL(g, font, pfsFit(font, rr.txt, BWm - 70, 13), BXm + 44, sy, 13, pfsCol(226, 232, 242), false)
+      sy += 22
+    }
+    pfsRound(g, BXm + 16, sy - 4, BWm - 32, 1, 0.5, pfsAlpha(PFS_WHITE, 0.10))
+    sy += 14
+    pfsL(g, font, '전투력', BXm + 20, sy, 13, PFS_MUTED, false)
+    var cpT = fmtComma(cpPrev.base.total) + ' → ' + fmtComma(cpPrev.total)
+    var cwT = pfsR(g, font, cpT, BXm + BWm - 20, sy, 13.5, PFS_MINT_HI, false)
+    if (cpPrev.delta > 0) pfsR(g, font, '+' + fmtComma(cpPrev.delta), BXm + BWm - 20 - cwT - 10, sy, 13, PFS_MINT, false)
+    var btnW = 96, btnH = 32, btnY = BYm + BHm - 46
+    var cX = BXm + BWm - 20 - btnW * 2 - 10
+    var oX = BXm + BWm - 20 - btnW
+    var cHov = hit(mx, my, cX, btnY, btnW, btnH)
+    var oHov = hit(mx, my, oX, btnY, btnW, btnH)
+    pfsGlass(g, cX, btnY, btnW, btnH, btnH / 2, pfsCol(30, 34, 40), cHov ? 0.82 : 0.62, PFS_WHITE, cHov ? 0.40 : 0.24, 1, false)
+    pfsC(g, font, '취소', cX + btnW / 2, btnY + btnH / 2 - 0.5, 12.5, pfsCol(232, 238, 246), false)
+    if (oHov) pfsGlow(g, oX + btnW / 2, btnY + btnH / 2, btnW * 0.55, btnH * 0.9, PFS_MINT, 0.42)
+    pfsRound(g, oX, btnY, btnW, btnH, btnH / 2, pfsAlpha(PFS_MINT, 0.96))
+    pfsRound(g, oX + 10, btnY + 2, btnW - 20, btnH * 0.46, btnH * 0.22, pfsAlpha(PFS_WHITE, 0.35))
+    pfsC(g, font, '확인', oX + btnW / 2, btnY + btnH / 2 - 0.5, 12.5, PFS_INK, false)
+    if (realClick) realClick(cX, btnY, btnW, btnH, 'alloc:cancel')
+    if (realClick) realClick(oX, btnY, btnW, btnH, 'alloc:confirm')
+  }
+
+  // 초기화 확인 모달 — 2단계 확인 (다크 글래스)
+  function pfsResetModal(g, font, st, mx, my, realClick) {
+    var info = rpgResetInfoOf(rpgResetModal, st)
+    var BWm = 460, BHm = 190
+    var BXm = Math.round(800 - BWm / 2)
+    var BYm = Math.round(470 - BHm / 2)
+    pfsFR(g, 0, 0, PFSG.W, PFSG.H, 0x8C000000)
+    pfsGlow(g, BXm + BWm / 2, BYm + BHm / 2, BWm * 0.6, BHm * 0.6, 0x000000, 0.5)
+    pfsGlass(g, BXm, BYm, BWm, BHm, 18, pfsCol(14, 16, 24), 0.96, PFS_GOLD, 0.42, 1.2, true)
+    pfsL(g, font, info.title, BXm + 22, BYm + 28, 17, PFS_WHITE, true)
+    pfsR(g, font, info.ticketLabel + ' ' + info.tickets + '장', BXm + BWm - 22, BYm + 28, 12, info.tickets > 0 ? PFS_MINT_HI : PFS_SOFT_RED, false)
+    pfsRound(g, BXm + 18, BYm + 48, BWm - 36, 1, 0.5, pfsAlpha(PFS_WHITE, 0.10))
+    for (var di = 0; di < info.desc.length; di++) {
+      pfsL(g, font, info.desc[di], BXm + 22, BYm + 72 + di * 22, 13, PFS_MUTED, false)
+    }
+    var infoY = BYm + 72 + info.desc.length * 22 + 8
+    if (info.warn) pfsL(g, font, pfsFit(font, info.warn, BWm - 44, 12), BXm + 22, infoY, 12, PFS_SOFT_RED, false)
+    else pfsL(g, font, pfsFit(font, info.ticketLabel + ' 1장이 소모됩니다 · 되돌릴 수 없어요', BWm - 44, 12), BXm + 22, infoY, 12, PFS_GOLD_HI, false)
+    pfsRound(g, BXm + 18, BYm + BHm - 64, BWm - 36, 1, 0.5, pfsAlpha(PFS_WHITE, 0.10))
+    var btnW = 96, btnH = 32, btnY = BYm + BHm - 52
+    var cX = BXm + BWm - 22 - btnW * 2 - 10
+    var oX = BXm + BWm - 22 - btnW
+    var cHov = hit(mx, my, cX, btnY, btnW, btnH)
+    var oHov = info.can && hit(mx, my, oX, btnY, btnW, btnH)
+    pfsGlass(g, cX, btnY, btnW, btnH, btnH / 2, pfsCol(30, 34, 40), cHov ? 0.82 : 0.62, PFS_WHITE, cHov ? 0.40 : 0.24, 1, false)
+    pfsC(g, font, '취소', cX + btnW / 2, btnY + btnH / 2 - 0.5, 12.5, pfsCol(232, 238, 246), false)
+    if (info.can) {
+      if (oHov) pfsGlow(g, oX + btnW / 2, btnY + btnH / 2, btnW * 0.55, btnH * 0.9, PFS_MINT, 0.42)
+      pfsRound(g, oX, btnY, btnW, btnH, btnH / 2, pfsAlpha(PFS_MINT, 0.96))
+      pfsRound(g, oX + 10, btnY + 2, btnW - 20, btnH * 0.46, btnH * 0.22, pfsAlpha(PFS_WHITE, 0.35))
+      pfsC(g, font, '초기화', oX + btnW / 2, btnY + btnH / 2 - 0.5, 12.5, PFS_INK, false)
+    } else {
+      pfsGlass(g, oX, btnY, btnW, btnH, btnH / 2, pfsCol(30, 34, 40), 0.34, PFS_WHITE, 0.10, 1, false)
+      pfsC(g, font, '초기화', oX + btnW / 2, btnY + btnH / 2 - 0.5, 12.5, PFS_DIM, false)
+    }
+    if (realClick) realClick(cX, btnY, btnW, btnH, 'reset:cancel')
+    if (realClick && info.can) realClick(oX, btnY, btnW, btnH, 'reset:confirm:' + info.kind)
+  }
+
+  // ── 스탯 글래스 화면 전체 ─────────────────────────────────────────
+  var PFS_SUBTITLE = {
+    ability: '전투력 · 생존력 · 능력치 — 같은 레벨 권장 기준 대비 · RRPG 차원 전용',
+    detail: '출처별 분해표 (능력치 | 장비 | 패시브/세트 | 합계) · 같은 레벨 대비 5각 레이더',
+    alloc: '레벨 · 경험치 · 스탯 분배 (+) · 직업 · 전직 · 초기화권 · 적용/되돌리기'
+  }
+  var PFS_HINT = {
+    ability: '닫기   ·   [능력치] [상세 정보] [스탯 분배] 하위 탭   ·   전투력·생존력 카드 클릭 → 상세 정보',
+    detail: '닫기   ·   [능력치] [상세 정보] [스탯 분배] 하위 탭   ·   레이더 = 내 장비 vs 같은 레벨 권장 기준',
+    alloc: '닫기   ·   [+] 로 임시 분배 → [적용] 확인 모달   ·   [되돌리기] 로 임시 배분 취소'
+  }
+
+  function pfsRenderStats(g, scr, mx, my) {
+    var clicks = []
+    var sw = 0, sh = 0
+    try { sw = Number(scr.width) } catch (eW) { sw = 0 }
+    try { sh = Number(scr.height) } catch (eH) { sh = 0 }
+    if (!sw || !sh) { try { sw = mc.getWindow().getGuiScaledWidth(); sh = mc.getWindow().getGuiScaledHeight() } catch (eW2) { } }
+    if (!sw || !sh) return clicks
+    var L = pfsLayout(sw, sh)
+    var vmx = (mx - L.ox) / L.k
+    var vmy = (my - L.oy) / L.k
+    pfsMx = vmx
+    pfsMy = vmy
+    pfsTip = null
+    var pushed = false
+    try {
+      g.pose().pushPose()
+      pushed = true
+      g.pose().translate(L.ox, L.oy, 0)
+      if (L.k !== 1) g.pose().scale(L.k, L.k, 1)
+    } catch (eP) { pushed = false }
+    var pushClick = function (x, y, w, h, action) { clicks.push({ x: x, y: y, w: w, h: h, action: action }) }
+    try {
+      var st0 = rpgState()
+      if (!st0) {
+        var nowD = nowMs()
+        if (nowD - rpgLastSyncReq > 2000) { rpgLastSyncReq = nowD; rpgRequest('sync', '') }
+      }
+      if (statsSub !== 'alloc') requestDetail(false)
+      var font = scr.font
+      pfsBackdrop(g)
+      pfsWindow(g)
+      pfsBrand(g, font, '내 정보')
+      pfsClose(g, vmx, vmy, pushClick)
+      var info = abilityInfo(st0)
+      pfsHeader(g, font, info, PFS_SUBTITLE[statsSub] || PFS_SUBTITLE.ability, pushClick)
+      var chromeClick = (statsSub === 'alloc' && (allocConfirmOpen || rpgResetModal)) ? null : pushClick
+      pfsDock(g, font, vmx, vmy, chromeClick)
+      if (statsSub === 'detail') pfsDetailBody(g, font, vmx, vmy)
+      else if (statsSub === 'alloc') pfsAllocBody(g, font, vmx, vmy, chromeClick, st0, pushClick)
+      else pfsAbilityBody(g, font, vmx, vmy, chromeClick, st0)
+      pfsFooter(g, font, PFS_HINT[statsSub] || PFS_HINT.ability, 'RAKS CREATE · 내 정보')
+      if (pfsTip) pfsTooltip(g, font, vmx, vmy, pfsTip)
+    } catch (eDraw) {
+      console.error(logTag + '능력치 그리기 오류: ' + eDraw)
+    }
+    if (pushed) { try { g.pose().popPose() } catch (ePop) { } }
+    return clicks
+  }
+
+  // ══════════════════════════════════════════════════════════════
   // 13. Screen
   // ══════════════════════════════════════════════════════════════
   function activeTabOf(kind) {
@@ -3075,6 +4463,8 @@
         this.super$renderBackground(g, mx, my, partialTick)
         var font = this.font
         var k = this.__menuKind || 'menu'
+        // 2026-12-31 — 「내 정보」(능력치 3탭) PF-A 모노 다크 글래스 전면 리디자인 (논리 1600×900)
+        if (k === 'stats') { this.__clicks = pfsRenderStats(g, this, mx, my); return }
         var clicks = []
         var pushClick = function (x, y, w, h, action) { clicks.push({ x: x, y: y, w: w, h: h, action: action }) }
         var L = layout(this.width, this.height)
@@ -3116,7 +4506,7 @@
       mouseClicked(mx, my, button) {
         try { if (this.super$mouseClicked(mx, my, button)) return true } catch (eS) {}
         if (button !== 0) return false
-        var L = layout(this.width, this.height)
+        var L = ((this.__menuKind || '') === 'stats') ? pfsLayout(this.width, this.height) : layout(this.width, this.height)
         var vx = (mx - L.ox) / L.k
         var vy = (my - L.oy) / L.k
         var cl = this.__clicks || []

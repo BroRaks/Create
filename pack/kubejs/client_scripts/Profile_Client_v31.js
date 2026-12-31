@@ -1527,7 +1527,9 @@
         hidden: tp[8] === '1',
         // 10번째 칸 = 트래커 종류(cond · fish · admin) · 11번째 칸 = 받은 안내 문구(fish) — 예전 서버면 빈 값
         kind: tp[9] || '',
-        how: tp[10] || ''
+        how: tp[10] || '',
+        // 8번째 칸 color2 (2색 반짝임 — 없으면 '' = 단색 기본) · 12번째 칸 c2
+        color2: tp[11] || ''
       })
     }
     state.pending = state.title
@@ -1566,12 +1568,9 @@
       var t = findTitle(name)
       return t ? t.color : 'gold'
     }
-
-    function iconOf(t) {
-      if (!t) return 'minecraft:barrier'
-      if (t.name === '없음') return 'minecraft:barrier'
-      if (!isOwned(t)) return t.hidden ? 'minecraft:ender_eye' : 'minecraft:iron_bars'
-      return t.icon ? t.icon : 'minecraft:enchanted_book'
+    function effTitleColor2(name) {
+      var t = findTitle(name)
+      return (t && t.color2) ? t.color2 : ''
     }
 
     // 진행률 문자열 '현재/목표' → { cur, need, pct } (없거나 이상하면 null)
@@ -1601,11 +1600,10 @@
     }
 
     // ═══════════════════════════════════════════════════════════════
-    // 잠긴 칭호 진행률 트래커 (2026-12-31 · [10번])
-    //   획득 조건이 코드에 실제로 있는 잠긴 칭호만 수치·진행 바로 보여 준다.
-    //   · cond   : 조건 해금(자동) — 서버 progressText (evalCur 현재 수치)
-    //   · fish   : 낚시 도감 전종 완성 자동 지급 [낚시왕] — 서버가 실제 도감 등록 수를 보낸다
-    //   · admin  : 직접 획득 조건이 없는 칭호 — '관리자 부여 전용' 으로 솔직하게 표시
+    // 잠긴 칭호 진행률 트래커
+    //   · cond   : 조건 해금(자동) — 서버 progressText
+    //   · fish   : 낚시 도감 전종 완성 자동 지급 [낚시왕]
+    //   · admin  : '관리자 부여 전용'
     //   · hidden : 비밀 칭호 — 공개 전까지 조건·진행률을 숨긴다
     // ═══════════════════════════════════════════════════════════════
     function trackKind(t) {
@@ -1623,7 +1621,6 @@
       return (k === 'cond' || k === 'fish') && !!progressInfo(t)
     }
 
-    // 어떻게 얻는지
     function howText(t) {
       var k = trackKind(t)
       if (k === 'admin') return '관리자 부여 전용'
@@ -1633,7 +1630,6 @@
       return ''
     }
 
-    // 트래커 한 줄의 둘째 줄 문구 (오른쪽 배지와 겹치지 않게)
     function rowHow(t) {
       var k = trackKind(t)
       if (k === 'admin') return '직접 획득 조건이 없는 칭호예요'
@@ -1671,178 +1667,1279 @@
       return out
     }
 
+    // 진행률 트래커 목록 — 잠긴 칭호를 '지금 달성에 가까운 순'으로
+    function trackerList() {
+      var q = String(state.search || '').replace(/^\s+|\s+$/g, '').toLowerCase()
+      var out = []
+      for (var i = 0; i < state.titles.length; i++) {
+        var t = state.titles[i]
+        if (t.name === '없음' || isOwned(t)) continue
+        if (q) {
+          if (t.hidden) continue
+          if (String(t.name).toLowerCase().indexOf(q) < 0) continue
+        }
+        out.push({ t: t, i: i })
+      }
+      function rank(o) {
+        var k = trackKind(o.t)
+        if (k === 'hidden') return 3
+        if (k === 'admin') return 2
+        return isTrackable(o.t) ? 0 : 1
+      }
+      out.sort(function (a, b) {
+        var ra = rank(a)
+        var rb = rank(b)
+        if (ra !== rb) return ra - rb
+        if (ra === 0) {
+          var pa = progressPct(a.t)
+          var pb = progressPct(b.t)
+          if (pb !== pa) return pb - pa
+        }
+        return a.i - b.i
+      })
+      var res = []
+      for (var j = 0; j < out.length; j++) res.push(out[j].t)
+      return res
+    }
+
     function setNote(msg) {
       state.note = String(msg)
       state.noteAt = Date.now()
       statusMsg = state.note
     }
 
-    // ── 왼쪽 카드 ────────────────────────────────────────────────
-    function previewParts(trueColor) {
-      var out = []
-      var t = state.pending
-      if (t && t !== '없음' && state.displayMode !== 'none') {
-        var pre = (state.displayMode === 'plain') ? (t + ' ') : ('[' + t + '] ')
-        out.push({ s: pre, c: colorInt(effTitleColor(t)) })
-      }
-      out.push({ s: state.nick, c: colorInt(state.nickColor) })
-      out.push({ s: ': ', c: (0xFFAFA694 | 0) })
-      out.push({ s: '안녕하세요!', c: colorInt(state.chatColor) })
-      return out
+    // ═══════════════════════════════════════════════════════════════
+    // PF-C · 모노 다크 글래스 키트 — 논리 1600×900 · 외부 PNG(profile_pfc/)
+    // ═══════════════════════════════════════════════════════════════
+    function pfCol(r, g, b) { return (0xFF000000 | ((r & 0xFF) << 16) | ((g & 0xFF) << 8) | (b & 0xFF)) | 0 }
+    function pfAlpha(col, a) {
+      var c = col | 0
+      var aa = Math.max(0, Math.min(255, Math.round(a * 255)))
+      return (((aa << 24) | (c & 0xFFFFFF)) | 0)
+    }
+    function pfRgb(col) {
+      var c = col | 0
+      return { r: (c >> 16) & 0xFF, g: (c >> 8) & 0xFF, b: c & 0xFF, a: (c >>> 24) & 0xFF }
     }
 
-    function partsWidth(font, parts) {
-      var w = 0
-      for (var i = 0; i < parts.length; i++) w += textWidth(font, parts[i].s)
+    var PF_WHITE = pfCol(245, 247, 250)
+    var PF_MUTED = pfCol(178, 186, 202)
+    var PF_DIM = pfCol(134, 142, 160)
+    var PF_GOLD = pfCol(242, 200, 121)
+    var PF_GOLD_HI = pfCol(255, 226, 156)
+    var PF_MINT = pfCol(110, 231, 183)
+    var PF_MINT_HI = pfCol(206, 255, 234)
+    var PF_VIOLET = pfCol(183, 148, 255)
+    var PF_PURPLE = pfCol(200, 162, 255)
+    var PF_SOFT_RED = pfCol(255, 156, 156)
+    var PF_AQUA = pfCol(85, 255, 255)
+    var PF_DARK = pfCol(12, 14, 22)
+    var PF_INK = pfCol(26, 19, 8)
+
+    // ── 텍스처 ── 대단위 blit 은 죄다 pfRaw 하나를 거친다 ──
+    var PF_DIR = 'textures/gui/profile_pfc/'
+    var PF_TEXX = {
+      backdrop: { path: PF_DIR + 'backdrop.png', size: [800, 450] },
+      glow: { path: PF_DIR + 'glow.png', size: [128, 128] },
+      icons: { path: PF_DIR + 'icons.png', size: [3904, 64] },
+      disc: { path: PF_DIR + 'disc.png', size: [64, 64] },
+      ringc: { path: PF_DIR + 'ringc.png', size: [64, 64] }
+    }
+    // icons.png 칸 순서 — art/build_textures.py 의 ICONS 와 같아야 한다
+    var PF_ICON_ORDER = [
+      'crown-simple-fill', 'seal-check-fill', 'pencil-simple-fill', 'chat-circle-dots-fill',
+      'user-circle-fill', 'plant-fill', 'storefront-fill', 'fish-fill',
+      'users-three-fill', 'book-open-fill', 'squares-four-fill', 'star-fill',
+      'magnifying-glass-fill', 'coins-fill', 'clock-fill', 'x-fill',
+      'compass-fill', 'sword-fill', 'diamond-fill', 'crown-fill',
+      'hammer-fill', 'sparkle-fill', 'buildings-fill', 'question-fill',
+      'map-trifold-fill', 'flask-fill', 'prohibit-fill', 'lock-simple-fill',
+      'medal-fill', 'check-fill', 'plus-fill', 'minus-fill',
+      'paw-print-fill', 'cooking-pot-fill', 'target-fill',
+      'chart-bar-fill', 'lightning-fill', 'shield-check-fill', 'crosshair-fill',
+      'fire-fill', 'heart-fill', 'arrows-out-cardinal-fill', 'drop-fill',
+      'arrows-clockwise-fill', 'footprints-fill', 'wind-fill', 'list-checks-fill',
+      'gauge-fill', 'barbell-fill', 'clover-fill', 'arrow-u-up-left-fill',
+      'shield-fill', 't-shirt-fill', 'pants-fill', 'boot-fill',
+      'eye-fill', 'eye-slash-fill', 'caret-right-fill', 'caret-down-fill',
+      'arrow-right-fill', 'gift-fill'
+    ]
+    var PF_ICON_IDX = {}
+    for (var pfI0 = 0; pfI0 < PF_ICON_ORDER.length; pfI0++) PF_ICON_IDX[PF_ICON_ORDER[pfI0]] = pfI0
+    var PF_CELL = 64
+
+    var pfRS = null
+    try { pfRS = Java.loadClass('com.mojang.blaze3d.systems.RenderSystem') } catch (ePfRs) { pfRS = null }
+
+    var pfTx = { tried: false, map: {} }
+    var pfLogged = {}
+    function pfLogOnce(what, err) {
+      var k = what + ':' + String(err)
+      if (pfLogged[k]) return
+      pfLogged[k] = true
+      try { console.error('[Profile] ' + what + ': ' + err) } catch (e0) { }
+    }
+    function pfRl(path) {
+      try {
+        var RL = Java.loadClass('net.minecraft.resources.ResourceLocation')
+        try { if (typeof RL.fromNamespaceAndPath === 'function') return RL.fromNamespaceAndPath('kubejs', path) } catch (e1) { }
+        try { return RL.parse('kubejs:' + path) } catch (e2) { }
+        return null
+      } catch (e3) { return null }
+    }
+    function pfTxInit() {
+      if (pfTx.tried) return
+      pfTx.tried = true
+      try {
+        var mci = McMinecraft.getInstance()
+        var rm = mci ? mci.getResourceManager() : null
+        if (!rm) { pfTx.tried = false; return }
+        for (var k in PF_TEXX) {
+          if (!Object.prototype.hasOwnProperty.call(PF_TEXX, k)) continue
+          try {
+            var rl = pfRl(PF_TEXX[k].path)
+            if (!rl) continue
+            var res = rm.getResource(rl)
+            var present = !!(res && (typeof res.isPresent === 'function' ? res.isPresent() : true))
+            if (present) pfTx.map[k] = rl
+          } catch (e1) { }
+        }
+      } catch (e2) { pfLogged['txinit'] = true }
+    }
+
+    var pfBlendPrev = null
+    function pfBlendBegin() {
+      pfBlendPrev = null
+      if (!pfRS) return
+      try {
+        var c = pfRS.getShaderColor()
+        if (c && c.length >= 4) pfBlendPrev = [Number(c[0]), Number(c[1]), Number(c[2]), Number(c[3])]
+      } catch (eC) { pfBlendPrev = null }
+      try { pfRS.enableBlend() } catch (eB) { pfLogOnce('blend', eB) }
+      try { pfRS.defaultBlendFunc() } catch (eF) { }
+      try { pfRS.setShaderColor(1, 1, 1, 1) } catch (eS) { }
+    }
+    function pfBlendEnd() {
+      if (!pfRS) return
+      try {
+        if (pfBlendPrev && pfBlendPrev.length >= 4) pfRS.setShaderColor(pfBlendPrev[0], pfBlendPrev[1], pfBlendPrev[2], pfBlendPrev[3])
+        else pfRS.setShaderColor(1, 1, 1, 1)
+      } catch (e0) { }
+      try { pfRS.enableBlend() } catch (e1) { }
+      try { pfRS.defaultBlendFunc() } catch (e2) { }
+    }
+    // 11인자 blit + 틴트 — 전후 블렌드·셰이더 색 강제, finally 로 복원
+    function pfRaw(g, rl, dx, dy, dw, dh, u, v, uw, vh, twx, thx, tr, tg, tb, ta) {
+      if (!rl) return false
+      dx = Math.round(dx); dy = Math.round(dy); dw = Math.round(dw); dh = Math.round(dh)
+      if (dw <= 0 || dh <= 0 || !(uw > 0) || !(vh > 0)) return true
+      pfBlendBegin()
+      try {
+        if (pfRS && (tr !== 1 || tg !== 1 || tb !== 1 || ta !== 1)) {
+          pfRS.setShaderColor(tr, tg, tb, ta)
+        }
+        g.blit(rl, dx, dy, dw, dh, u, v, uw, vh, twx, thx)
+        return true
+      } catch (e) {
+        pfLogOnce('blit', e)
+        return false
+      } finally {
+        pfBlendEnd()
+      }
+    }
+    function pfTxFull(g, key, x, y, w, h, tr, tg, tb, ta) {
+      if (!pfTx.tried) pfTxInit()
+      var rl = pfTx.map[key]
+      var def = PF_TEXX[key]
+      if (!rl || !def) return false
+      return pfRaw(g, rl, x, y, w, h, 0, 0, def.size[0], def.size[1], def.size[0], def.size[1],
+        tr === undefined ? 1 : tr, tg === undefined ? 1 : tg, tb === undefined ? 1 : tb, ta === undefined ? 1 : ta)
+    }
+    // 글로우 — 중심 (cx,cy), 반지름 (rw,rh) 타원형. col 은 0xRRGGBB(알파 무시), am 은 0..1
+    function pfGlow(g, cx, cy, rw, rh, col, am) {
+      var c = pfRgb(col | 0xFF000000)
+      var a = Math.max(0, Math.min(1, am === undefined ? 1 : am))
+      if (a <= 0.01 || rw <= 0 || rh <= 0) return
+      pfTxFull(g, 'glow', cx - rw, cy - rh, rw * 2, rh * 2, c.r / 255, c.g / 255, c.b / 255, a)
+    }
+    function pfDisc(g, cx, cy, d, col, am) {
+      var c = pfRgb(col | 0xFF000000)
+      var baseA = ((col | 0) >>> 24) & 0xFF
+      var a = (baseA / 255) * (am === undefined ? 1 : am)
+      if (a <= 0.01 || d <= 0) return
+      pfTxFull(g, 'disc', cx - d / 2, cy - d / 2, d, d, c.r / 255, c.g / 255, c.b / 255, a)
+    }
+    function pfRingC(g, cx, cy, d, col, am) {
+      var c = pfRgb(col | 0xFF000000)
+      var baseA = ((col | 0) >>> 24) & 0xFF
+      var a = (baseA / 255) * (am === undefined ? 1 : am)
+      if (a <= 0.01 || d <= 0) return
+      pfTxFull(g, 'ringc', cx - d / 2, cy - d / 2, d, d, c.r / 255, c.g / 255, c.b / 255, a)
+    }
+    // 아이콘 — 가운데(cx,cy) 기준 size 정사각형. col 은 0xAARRGGBB
+    function pfIcon(g, name, cx, cy, size, col, am) {
+      var idx = PF_ICON_IDX[name]
+      if (idx === undefined) return false
+      if (!pfTx.tried) pfTxInit()
+      var rl = pfTx.map.icons
+      if (!rl) return false
+      var c = pfRgb(col | 0xFF000000)
+      var baseA = ((col | 0) >>> 24) & 0xFF
+      var a = (baseA / 255) * (am === undefined ? 1 : am)
+      return pfRaw(g, rl, cx - size / 2, cy - size / 2, size, size, idx * PF_CELL, 0,
+        PF_CELL, PF_CELL, PF_CELL * PF_ICON_ORDER.length, PF_CELL, c.r / 255, c.g / 255, c.b / 255, a)
+    }
+
+    // ── 그리기 기본 — g.fill 은 끝점 두 개 → fillRect 헬퍼만 ──
+    function pfFR(g, x, y, w, h, col) {
+      if (!(w > 0) || !(h > 0)) return
+      try { g.fill(Math.round(x), Math.round(y), Math.round(x + w), Math.round(y + h), (col | 0)) } catch (e) { pfLogOnce('fill', e) }
+    }
+    function pfRowInset(i, h, r) {
+      if (r <= 0) return 0
+      var rr = Math.min(r, h / 2)
+      var dy = 0
+      if (i < rr) dy = rr - (i + 0.5)
+      else if (i >= h - rr) dy = (i + 0.5) - (h - rr)
+      else return 0
+      var t = rr * rr - dy * dy
+      if (t <= 0) return rr
+      return rr - Math.sqrt(t)
+    }
+    function pfRound(g, x, y, w, h, r, col) {
+      x = Math.round(x); y = Math.round(y); w = Math.round(w); h = Math.round(h)
+      if (w <= 0 || h <= 0) return
+      var rad = Math.max(0, Math.min(Number(r) || 0, w / 2, h / 2))
+      if (rad < 0.75) { pfFR(g, x, y, w, h, col); return }
+      for (var i = 0; i < h; i++) {
+        var ins = Math.round(pfRowInset(i, h, rad))
+        if (w - ins * 2 <= 0) continue
+        pfFR(g, x + ins, y + i, w - ins * 2, 1, col)
+      }
+    }
+    function pfRing(g, x, y, w, h, r, t, col) {
+      x = Math.round(x); y = Math.round(y); w = Math.round(w); h = Math.round(h)
+      if (w <= 0 || h <= 0) return
+      var th = Math.max(1, Math.round(Number(t) || 1))
+      var rad = Math.max(0, Math.min(Number(r) || 0, w / 2, h / 2))
+      if (rad < 0.75) {
+        pfFR(g, x, y, w, th, col); pfFR(g, x, y + h - th, w, th, col)
+        pfFR(g, x, y, th, h, col); pfFR(g, x + w - th, y, th, h, col)
+        return
+      }
+      var ih = h - th * 2
+      var iw = w - th * 2
+      var irad = Math.max(0, rad - th)
+      for (var i = 0; i < h; i++) {
+        var o = Math.round(pfRowInset(i, h, rad))
+        var j = i - th
+        var hasIn = (j >= 0 && j < ih && iw > 0)
+        var a0 = x + o
+        var a1 = x + w - o
+        if (!hasIn) { pfFR(g, a0, y + i, a1 - a0, 1, col); continue }
+        var oi = Math.round(pfRowInset(j, ih, irad))
+        var b0 = x + th + oi
+        var b1 = x + w - th - oi
+        if (b0 > a0) pfFR(g, a0, y + i, b0 - a0, 1, col)
+        if (a1 > b1) pfFR(g, b1, y + i, a1 - b1, 1, col)
+      }
+    }
+    function pfRingCircle(g, cx, cy, rad, thick, col) {
+      var rr = Math.round(rad)
+      if (rr <= 0) return
+      var tw = Math.max(1, Math.round(thick || 1))
+      var innerR = Math.max(0, rad - tw)
+      for (var dy = -rr; dy <= rr; dy++) {
+        var t1 = rad * rad - dy * dy
+        if (t1 < 0) continue
+        var outer = Math.round(Math.sqrt(t1))
+        if (outer <= 0) continue
+        var t2 = innerR * innerR - dy * dy
+        var inner = t2 > 0 ? Math.round(Math.sqrt(t2)) : 0
+        if (inner <= 0) {
+          pfFR(g, cx - outer, cy + dy, outer * 2 + 1, 1, col)
+        } else {
+          pfFR(g, cx - outer, cy + dy, outer - inner, 1, col)
+          pfFR(g, cx + inner, cy + dy, outer - inner, 1, col)
+        }
+      }
+    }
+    function pfBar(g, x, y, w, h, pct, col, glow) {
+      if (w <= 0 || h <= 0) return
+      var p0 = Math.max(0, Math.min(100, Number(pct) || 0)) / 100
+      pfRound(g, x, y, w, h, h / 2, pfAlpha(PF_WHITE, 0.10))
+      var fw = w * p0
+      if (fw <= 0.5) return
+      if (fw < h) fw = Math.min(w, h)
+      if (glow) pfGlow(g, x + fw / 2, y + h / 2, fw / 2 + h, h * 1.6, col, 0.28)
+      pfRound(g, x, y, fw, h, h / 2, col)
+      if (fw > h * 1.4) pfRound(g, x + h * 0.45, y + Math.max(0.5, h * 0.14), fw - h * 0.9, Math.max(1, h * 0.3), h * 0.15, pfAlpha(PF_WHITE, 0.30))
+    }
+
+    // ── 글자 — 논리 em px → 포즈 배율 em×0.112 (ESC-A · 출석부 AT-B v2 와 같은 규칙) ──
+    function pfTS(em) { return Number(em) * 0.112 }
+    function pfW(font, text, em) { return textWidth(font, String(text === undefined || text === null ? '' : text)) * pfTS(em) }
+    function pfScaleStr(g, font, s, x, y, sc, col, shadow) {
+      if (!s) return
+      if (Math.abs(sc - 1) < 0.01) { drawStr(g, font, s, x, y, col, shadow); return }
+      try {
+        g.pose().pushPose()
+        g.pose().translate(x, y, 0)
+        g.pose().scale(sc, sc, 1)
+        drawStr(g, font, s, 0, 0, col, shadow)
+        g.pose().popPose()
+      } catch (e) {
+        try { g.pose().popPose() } catch (e2) { }
+        drawStr(g, font, s, x, y, col, shadow)
+      }
+    }
+    // 왼쪽 · 세로 가운데 정렬 (cy)
+    function pfL(g, font, text, x, cy, em, col, shadow) {
+      var s = String(text === undefined || text === null ? '' : text)
+      if (!s) return 0
+      var sc = pfTS(em)
+      pfScaleStr(g, font, s, x, cy - 4 * sc, sc, col, shadow)
+      return textWidth(font, s) * sc
+    }
+    function pfR(g, font, text, right, cy, em, col, shadow) {
+      var s = String(text === undefined || text === null ? '' : text)
+      if (!s) return 0
+      var sc = pfTS(em)
+      var w = textWidth(font, s) * sc
+      pfScaleStr(g, font, s, right - w, cy - 4 * sc, sc, col, shadow)
       return w
     }
-
-    function drawBubble(g, font, x, y, w, h) {
-      // 꼬리 (계단 삼각형) — 말풍선 아래에 먼저
-      var ty = y + h - 1
-      fillRect(g, x + 9, ty + 1, 8, 1, (0xFF3A352B | 0))
-      fillRect(g, x + 10, ty + 2, 6, 1, (0xFF3A352B | 0))
-      fillRect(g, x + 11, ty + 3, 4, 1, (0xFF3A352B | 0))
-      fillRect(g, x + 12, ty + 4, 2, 1, (0xFF3A352B | 0))
-      drawPanel(g, x, y, w, h, 'bubble')
-      // 안쪽은 짙은 에스프레소 — 고른 색이 종이에 눌리지 않고 그대로 보인다
-      var ix = x + 4
-      var iw2 = w - 8
-      var parts = previewParts(true)
-      var need = partsWidth(font, parts)
-      var maxW = iw2
-      if (need > maxW) {
-        parts = parts.slice(0, 2)
-        need = partsWidth(font, parts)
+    function pfC(g, font, text, cx, cy, em, col, shadow) {
+      var s = String(text === undefined || text === null ? '' : text)
+      if (!s) return 0
+      var sc = pfTS(em)
+      var w = textWidth(font, s) * sc
+      pfScaleStr(g, font, s, cx - w / 2, cy - 4 * sc, sc, col, shadow)
+      return w
+    }
+    function pfFitEm(font, text, maxW, em) {
+      var w = pfW(font, text, em)
+      if (w <= maxW || w <= 0) return em
+      return Math.max(7.5, em * (maxW / w))
+    }
+    function pfFit(font, text, maxW, em) {
+      var s = String(text === undefined || text === null ? '' : text)
+      var sc = pfTS(em)
+      var maxRaw = sc > 0 ? maxW / sc : maxW
+      if (textWidth(font, s) <= maxRaw) return s
+      return fitText(font, s, maxRaw)
+    }
+    function pfLerpCol(a, b, t) {
+      a = a | 0
+      b = b | 0
+      var tt = Math.max(0, Math.min(1, t))
+      var r = Math.round(((a >> 16) & 0xFF) * (1 - tt) + ((b >> 16) & 0xFF) * tt)
+      var gg = Math.round(((a >> 8) & 0xFF) * (1 - tt) + ((b >> 8) & 0xFF) * tt)
+      var bb = Math.round((a & 0xFF) * (1 - tt) + (b & 0xFF) * tt)
+      return (0xFF000000 | (r << 16) | (gg << 8) | bb) | 0
+    }
+    // 2색 칭호 그라데이션 글자 + 반짝 밴드 (color1 ↔ color2 · 1.8초 주기)
+    function pfGrad(g, font, text, x, cy, em, c1id, c2id, align, shadow, shimmerOn) {
+      var s = String(text === undefined || text === null ? '' : text)
+      if (!s) return 0
+      var sc = pfTS(em)
+      var tot = textWidth(font, s)
+      var tw = tot * sc
+      var sx = x
+      if (align === 'c') sx = x - tw / 2
+      else if (align === 'r') sx = x - tw
+      var c1 = colorInt(c1id)
+      var c2 = c2id ? colorInt(c2id) : 0
+      var phase = (Date.now() % 1800) / 1800
+      var dx = 0
+      for (var i = 0; i < s.length; i++) {
+        var ch = s.charAt(i)
+        var cw = textWidth(font, ch)
+        var frac = tot > 0 ? (dx + cw / 2) / tot : 0
+        var col = c2 ? pfLerpCol(c1, c2, frac) : c1
+        if (shimmerOn && c2) {
+          var dph = Math.abs(frac - phase)
+          if (dph > 0.5) dph = 1 - dph
+          var band = Math.exp(-(dph * dph) / (2 * 0.075 * 0.075))
+          if (band > 0.02) col = pfLerpCol(col, 0xFFFFFF, band * 0.62)
+        }
+        pfScaleStr(g, font, ch, sx + dx * sc, cy - 4 * sc, sc, col, shadow)
+        dx += cw
       }
-      var px2 = ix + Math.max(1, Math.floor((iw2 - need) / 2))
-      var py2 = y + Math.floor((h - 8) / 2)
-      for (var i = 0; i < parts.length; i++) {
-        var s2 = parts[i].s
-        if (px2 + textWidth(font, s2) > x + w - 3) s2 = fitText(font, s2, x + w - 3 - px2)
-        drawStr(g, font, s2, px2, py2, parts[i].c, false)
-        px2 += textWidth(font, parts[i].s)
-        if (px2 > x + w - 3) break
+      return tw
+    }
+
+    // 유리 판 — 어두운 틴트 + 1px 테두리 + 윗면 광택
+    function pfGlass(g, x, y, w, h, r, tintCol, alpha, borderCol, borderA, borderW, sheen) {
+      if (w <= 0 || h <= 0) return
+      pfRound(g, x, y, w, h, r, pfAlpha(pfCol((tintCol >> 16) & 0xFF, (tintCol >> 8) & 0xFF, tintCol & 0xFF), alpha))
+      if (sheen) {
+        var ins = Math.max(4, Math.min(r, w / 2 - 1))
+        pfRound(g, x + ins, y + 1.5, w - ins * 2, 1.4, 0.7, pfAlpha(PF_WHITE, 0.16))
+      }
+      if (borderA > 0) pfRing(g, x, y, w, h, r, borderW || 1, pfAlpha(borderCol, borderA))
+    }
+
+    // 툴팁 (다크 글래스)
+    function pfTooltip(g, font, mx, my, lines) {
+      if (!lines || lines.length < 1) return
+      var em = 12.5
+      var maxW = 0
+      for (var i = 0; i < lines.length; i++) {
+        var w0 = pfW(font, lines[i].text, em)
+        if (w0 > maxW) maxW = w0
+      }
+      var tw = Math.min(420, maxW + 28)
+      var th = lines.length * 19 + 14
+      var tx = mx + 16
+      var ty = my + 10
+      if (tx + tw > 1592) tx = mx - tw - 12
+      if (ty + th > 892) ty = my - th - 10
+      if (tx < 8) tx = 8
+      if (ty < 8) ty = 8
+      try { g.pose().pushPose(); g.pose().translate(0, 0, 300) } catch (eZ) { }
+      pfGlow(g, tx + tw / 2, ty + th / 2, tw * 0.6, th * 0.8, 0x000000, 0.55)
+      pfGlass(g, tx, ty, tw, th, 12, pfCol(10, 12, 18), 0.94, PF_WHITE, 0.20, 1, true)
+      for (var j = 0; j < lines.length; j++) {
+        pfL(g, font, pfFit(font, lines[j].text, tw - 24, em), tx + 12, ty + 14 + j * 19, em, lines[j].color | 0, false)
+      }
+      try { g.pose().popPose() } catch (eZ2) { }
+    }
+
+    // ── 배치 (논리 1600×900 · 확정 시안 build_pfc.py 좌표 그대로) ──
+    var PFG = {
+      W: 1600, H: 900,
+      WX0: 72, WY0: 96, WX1: 1528, WY1: 844,
+      RAIL_X: 96, RAIL_Y: 198, RAIL_W: 94, RAIL_TH: 46, RAIL_STEP: 52, RAIL_BOTTOM: 816,
+      CX0: 210, CY0: 192, CX1: 690, CY1: 820,
+      SX0: 708, SY0: 192, SX1: 1496, SY1: 312,
+      KX0: 708, KY0: 328, KX1: 1496, KY1: 696,
+      DX0: 708, DY0: 712, DX1: 1496, DY1: 820,
+      GX: 728, GY: 414, GW: 768, GH: 262, GTW: 379, GTH: 44, GSTEP: 51, GGAP: 10,
+      FOOT_Y: 872
+    }
+    var PF_TAB_GLYPH = {
+      character: 'user-circle-fill', stats: 'chart-bar-fill', skill: 'sparkle-fill', life: 'plant-fill',
+      shop: 'storefront-fill', fishing: 'fish-fill', party: 'users-three-fill', codex: 'book-open-fill',
+      menu: 'squares-four-fill', trade: 'coins-fill', mail: 'chat-circle-dots-fill', attendance: 'seal-check-fill',
+      ranking: 'star-fill', map: 'map-trifold-fill'
+    }
+    var PF_TITLE_GLYPH = {
+      '없음': 'prohibit-fill', '모험가': 'compass-fill', '건축가': 'buildings-fill', '광부': 'diamond-fill',
+      '사냥꾼': 'sword-fill', '낚시꾼': 'fish-fill', '낚시왕': 'crown-fill', '대장장이': 'hammer-fill',
+      '마법사': 'sparkle-fill', '상인': 'coins-fill', '탐험가': 'map-trifold-fill', '연금술사': 'flask-fill'
+    }
+    var PF_LIFE_GLYPH = {
+      mining: 'diamond-fill', farming: 'plant-fill', husbandry: 'paw-print-fill',
+      fishing: 'fish-fill', cooking: 'cooking-pot-fill', hunting: 'target-fill'
+    }
+    var PF_LIFE_COL = {
+      mining: pfCol(124, 184, 255), farming: pfCol(143, 224, 122), husbandry: pfCol(231, 179, 122),
+      fishing: pfCol(111, 227, 232), cooking: pfCol(255, 184, 107), hunting: pfCol(255, 143, 158)
+    }
+    var PF_LIFE_ORDER = ['mining', 'farming', 'husbandry', 'fishing', 'cooking', 'hunting']
+
+    var PF_LAY = { k: 1, ox: 0, oy: 0, vw: 1600, vh: 900 }
+    function pfLayout(sw, sh) {
+      var k = Math.min(Number(sw) / PFG.W, Number(sh) / PFG.H)
+      if (!(k > 0.05)) k = 0.05
+      PF_LAY.k = k
+      PF_LAY.ox = Math.round((Number(sw) - PFG.W * k) / 2)
+      PF_LAY.oy = Math.round((Number(sh) - PFG.H * k) / 2)
+      PF_LAY.vw = Number(sw) / k
+      PF_LAY.vh = Number(sh) / k
+      return PF_LAY
+    }
+
+    // ── 칭호 표시 도우미 ──
+    function titleGlyph(t) {
+      if (!t) return 'medal-fill'
+      if (t.hidden && !isOwned(t)) return 'question-fill'
+      var g0 = PF_TITLE_GLYPH[t.name]
+      if (g0) return g0
+      return 'medal-fill'
+    }
+    function titleRingCol(t) {
+      if (!t || t.name === '없음') return pfCol(150, 158, 170)
+      if (t.hidden && !isOwned(t)) return pfCol(183, 124, 255)
+      return colorInt(t.color) | 0
+    }
+    function titleStatus(t) {
+      var tk = trackKind(t)
+      if (t.name === '없음') return { text: (t.name === state.pending) ? '장착 중' : '기본', col: PF_MUTED }
+      if (t.hidden && !isOwned(t)) return { text: '비밀', col: PF_PURPLE }
+      if (isOwned(t)) return { text: (state.pending === t.name) ? '장착 중' : '보유', col: (state.pending === t.name) ? PF_GOLD : PF_MINT }
+      if (tk === 'admin') return { text: '관리자 부여', col: PF_MUTED }
+      return { text: '미보유', col: PF_MUTED }
+    }
+    function titleNameCol(t) {
+      if (!t || t.name === '없음') return PF_WHITE
+      if (t.hidden && !isOwned(t)) return PF_PURPLE
+      if (!isOwned(t) && trackKind(t) === 'admin') return pfCol(150, 200, 210)
+      return colorInt(t.color) | 0
+    }
+
+    // 메달 — 원판(ring color) + 안쪽 어두운 판 + 글리프. hidden 이면 자물쇠
+    function pfMedal(g, cx, cy, d, t, glowOn, hiddenForce, ringOverride) {
+      var hidden = hiddenForce !== undefined ? hiddenForce : (t && t.hidden && !isOwned(t))
+      var owned = t ? isOwned(t) : false
+      var dim = t ? ((!owned) && (hidden || trackKind(t) === 'admin')) : false
+      var ring = ringOverride ? (ringOverride | 0) : titleRingCol(t)
+      var r = d / 2
+      if (glowOn) pfGlow(g, cx, cy, r * 1.9, r * 1.9, ring, 0.36)
+      pfGlow(g, cx, cy + d * 0.05, r * 1.25, r * 1.25, 0x000000, 0.42)
+      pfDisc(g, cx, cy, d, ring, dim ? 0.42 : 1)
+      var inset = Math.max(1.6, d * 0.09)
+      pfDisc(g, cx, cy, d - inset * 2, hidden ? pfCol(38, 30, 52) : pfCol(22, 25, 32), 1)
+      // 유리 광택
+      pfRound(g, cx - r * 0.70, cy - r * 0.80, r * 1.40, r * 0.66, r * 0.33, pfAlpha(PF_WHITE, dim ? 0.03 : 0.07))
+      var icomp = hidden ? pfCol(240, 234, 251) : (dim ? pfCol(128, 134, 148) : ring)
+      // 글리프 그림자
+      pfIcon(g, titleGlyph(t), cx + d * 0.015, cy + d * 0.035, d * 0.50, 0x66000000, 0.9)
+      pfIcon(g, titleGlyph(t), cx, cy, d * 0.50, icomp, dim ? 0.66 : 1)
+      if (hidden) pfIcon(g, 'lock-simple-fill', cx + r * 0.46, cy + r * 0.46, d * 0.40, pfCol(240, 234, 251), 0.96)
+    }
+
+    // 왼쪽 카드의 착용(예정) 제목 — 메달 + 2색 그라데이션 칭호 + 스타일 칩
+    function pfPendingTitle(t) {
+      if (t && t.name !== '없음') return t
+      return null
+    }
+
+    // 3D 플레이어 모델 — 바닐라 renderEntityInInventoryFollowsMouse, 실패 시 2D 인형
+    function pfAvatar3D(g, ccx, topY, botY, mx, my) {
+      var drawn = false
+      if (McInventoryScreen && mc && mc.player) {
+        try {
+          McInventoryScreen.renderEntityInInventoryFollowsMouse(g, ccx - 55, topY, ccx + 55, botY, 62, 0.0625, mx, my, mc.player)
+          drawn = true
+        } catch (e3d) { drawn = false }
+      }
+      if (!drawn) drawFigure(g, mc, ccx - 55, topY + 10, 110, botY - topY - 8)
+    }
+
+    // 채팅 미리보기 얼굴 (스킨 머리 2D)
+    function pfFace(g, x, y, s) {
+      var rl = null
+      try { rl = skinTexture(mc) } catch (eSk) { rl = null }
+      var drew = false
+      if (rl) {
+        try {
+          skinBlit(g, rl, x, y, s, s, 8, 8, 8, 8)
+          skinBlit(g, rl, x, y, s, s, 40, 8, 8, 8)
+          drew = true
+        } catch (eBl) { drew = false }
+      }
+      if (!drew) pfRound(g, x, y, s, s, s * 0.28, pfCol(214, 160, 118))
+    }
+
+    function pfSwitchTab(id) {
+      if (id === 'character') return true
+      var cli = null
+      try { var core = global.MapCore; cli = core ? core.cli : null } catch (e0) { cli = null }
+      if (cli && typeof cli.tapTab === 'function') {
+        try { if (cli.tapTab(id)) return true } catch (e1) { }
+      }
+      if (id === 'shop') {
+        try { try { if (global.UiLoading) global.UiLoading.beforeChannel('shop:refresh') } catch (eUL) { }; mc.player.sendData('shop:refresh', {}); return true } catch (e3) { }
+        return runCmd('상점')
+      }
+      if (id === 'trade') return runCmd('경매')
+      if (id === 'mail') return runCmd('우편함')
+      if (id === 'life') {
+        try { try { if (global.UiLoading) global.UiLoading.beforeChannel('life:request_open') } catch (eUL2) { }; mc.player.sendData('life:request_open', {}); return true } catch (e4) { }
+        return runCmd('생활')
+      }
+      if (id === 'stats' || id === 'skill' || id === 'codex' || id === 'menu') {
+        try {
+          var mc0 = global.MenuCore
+          if (mc0 && mc0.cli && typeof mc0.cli.openTab === 'function') { if (mc0.cli.openTab(id)) return true }
+        } catch (eM) { }
+        if (id === 'menu') return runCmd('메뉴')
+        return false
+      }
+      if (id === 'map') {
+        try {
+          var rw = global.RRPGWorld
+          if (rw && rw.cli && typeof rw.cli.open === 'function') { if (rw.cli.open()) return true }
+        } catch (eR) { }
+        return runCmd('대륙지도')
+      }
+      if (id === 'party') {
+        try {
+          var ps = global.PartyShared
+          var pc = ps ? ps.cli : null
+          if (pc && typeof pc.requestOpen === 'function' && pc.requestOpen()) return true
+        } catch (e6) { }
+        return runCmd('파티')
+      }
+      if (id === 'attendance') return runCmd('출석')
+      if (id === 'ranking') return runCmd('랭킹')
+      return false
+    }
+
+    function openManage() {
+      try { mc.setScreen(null) } catch (e0) { }
+      var sent = false
+      try {
+        if (mc.player && mc.player.connection && typeof mc.player.connection.sendCommand === 'function') {
+          mc.player.connection.sendCommand('프로필 관리')
+          sent = true
+        }
+      } catch (e1) { }
+      if (!sent) {
+        try {
+          mc.player.connection.sendUnsignedCommand('프로필 관리')
+          sent = true
+        } catch (e2) { }
+      }
+      if (!sent) {
+        setNote('칭호 관리는 /프로필 관리 로 열 수 있어요 (OP 전용)')
+        try { mc.setScreen(screen) } catch (e3) { }
       }
     }
 
-    function drawPencilBtn(g, font, x, y, s, mx, my) {
-      var hov = hit(mx, my, x, y, s, s)
-      var on = state.editing
-      var reg = on ? W.btn_mint_hover : (hov ? W.btn_glass_hover : W.btn_glass_normal)
-      if (!txNineWScale(g, reg, x, y, s, s)) {
-        vgrad(g, x, y, s, s, on ? (0xFF668951 | 0) : (hov ? (0xFFDFD5C0 | 0) : (0xFFD5C9B2 | 0)), on ? (0xFF3D562F | 0) : (0xFFBEB29A | 0))
-        boxBorder(g, x, y, s, s, on ? TH.sageDk : TH.paperEdge)
+    // ── 화면 그리기 ────────────────────────────────────────────────
+    function pfBackdrop(g) {
+      var vx = -PF_LAY.ox / PF_LAY.k
+      var vy = -PF_LAY.oy / PF_LAY.k
+      if (!pfTxFull(g, 'backdrop', vx, vy, PF_LAY.vw, PF_LAY.vh, 1, 1, 1, 1)) {
+        pfFR(g, vx, vy, PF_LAY.vw, PF_LAY.vh, pfAlpha(pfCol(10, 10, 20), 0.80))
       }
-      var pad = Math.max(2, Math.round(s * 0.18))
-      if (!txGlyph(g, 'pencil', x + pad, y + pad, s - pad * 2)) {
-        fillRect(g, x + Math.floor(s / 2) - 1, y + 3, 2, s - 6, on ? TH.offwhite : TH.ink)
-      }
-      if (hov) hoverTip = [{ text: on ? '닉네임 편집 닫기' : '닉네임 바꾸기', color: TH.inkGold }]
-      if (!on) clickAreas.push({ x: x, y: y, w: s, h: s, fn: openNickEditor })
     }
 
-    // 색깔 한 줄 — 왼쪽 라벨 + 견본(CHAT_COLORS)
-    function drawColorRow(g, font, x, y, lblW, dsw, lbl, curId, set, mx, my) {
-      var n = CHAT_COLORS.length
-      var gap = 2
-      var avail = 160 - lblW
-      var totalW = dsw * n + gap * (n - 1)
-      var sx0 = x + lblW + Math.max(0, Math.floor((avail - totalW) / 2))
-      drawStr(g, font, lbl, x, y + Math.max(0, Math.floor((dsw - 8) / 2)), TH.inkSoft, false)
-      for (var i = 0; i < n; i++) {
-        var bx = sx0 + i * (dsw + gap)
-        var sel = (curId === CHAT_COLORS[i].id)
-        var hov = !state.editing && hit(mx, my, bx, y, dsw, dsw)
-        drawSwatch(g, bx + Math.floor(dsw / 2), y + Math.floor(dsw / 2), dsw, CHAT_COLORS[i].hex, sel, hov, !state.editing)
-        if (hov) hoverTip = [{ text: lbl + ' 색: ' + CHAT_COLORS[i].label, color: inkSafe(colorInt(CHAT_COLORS[i].id)) }]
+    function pfBrand(g, font) {
+      var x = 56, y = 40, w = 248, h = 48
+      pfGlass(g, x, y, w, h, h / 2, pfCol(18, 21, 26), 0.52, PF_WHITE, 0.16, 1, false)
+      var cy = y + h / 2
+      pfRound(g, x + 20, cy - 4.5, 9, 9, 4.5, pfAlpha(PF_WHITE, 0.92))
+      var w1 = pfL(g, font, 'RAKS CREATE', x + 40, cy - 0.6, 15.5, pfCol(238, 242, 248), false)
+      var x2 = x + 40 + w1 + 14
+      pfRound(g, x2, cy - 8, 1.2, 16, 0.6, pfAlpha(PF_WHITE, 0.22))
+      pfL(g, font, '프로필', x2 + 12, cy - 0.4, 14, PF_MUTED, false)
+    }
+
+    function pfCloseBtn(g, mx, my) {
+      var cx = 1520, cy = 64, r = 23
+      var hov = hit(mx, my, cx - r, cy - r, r * 2, r * 2)
+      if (hov) pfGlow(g, cx, cy, r * 1.5, r * 1.5, PF_WHITE, 0.18)
+      pfGlass(g, cx - r, cy - r, r * 2, r * 2, r, pfCol(20, 23, 28), hov ? 0.72 : 0.52, PF_WHITE, hov ? 0.36 : 0.20, 1.1, false)
+      pfIcon(g, 'x-fill', cx, cy, 20, PF_WHITE, 0.95)
+      clickAreas.push({ x: cx - r, y: cy - r, w: r * 2, h: r * 2, fn: function () { try { mc.setScreen(null) } catch (e) { } } })
+    }
+
+    function pfWindow(g) {
+      var x0 = PFG.WX0, y0 = PFG.WY0, x1 = PFG.WX1, y1 = PFG.WY1
+      pfGlow(g, 800, 470, 820, 430, pfCol(180, 150, 240), 0.14)
+      pfGlow(g, 800, 480, 760, 400, 0x000000, 0.40)
+      pfGlass(g, x0, y0, x1 - x0, y1 - y0, 26, pfCol(13, 12, 24), 0.58, PF_WHITE, 0.16, 1.1, true)
+    }
+
+    function pfHeader(g, font, mx, my) {
+      pfIcon(g, 'crown-simple-fill', 118, 142, 28, PF_GOLD, 1)
+      pfL(g, font, '프로필', 142, 140.5, 27, PF_WHITE, true)
+      var tw0 = pfW(font, '프로필', 27)
+      var dvx = 142 + tw0 + 18
+      pfRound(g, dvx, 126, 1.2, 30, 0.6, pfAlpha(PF_WHITE, 0.20))
+      var nx = dvx + 18
+      var nickTxt = pfFit(font, state.nick || '???', 150, 18)
+      var nw = pfL(g, font, nickTxt, nx, 140.5, 18, pfCol(224, 228, 244), false)
+      // 착용 예정 칭호 칩 (2색이면 그라데이션)
+      var pt = findTitle(state.pending)
+      var label = ''
+      if (pt && pt.name !== '없음') {
+        label = (state.serverMode && state.displayMode === 'plain') ? pt.name : ('[' + pt.name + ']')
+      } else {
+        label = '[칭호 없음]'
+      }
+      var lw = pfW(font, label, 13) + 26
+      var px0 = nx + nw + 12
+      pfRound(g, px0, 128, lw, 24, 12, pfAlpha(PF_GOLD, 0.10))
+      pfRing(g, px0, 128, lw, 24, 12, 1, pfAlpha(PF_GOLD, 0.40))
+      if (pt && pt.name !== '없음') {
+        if (pt.color2) pfGrad(g, font, label, px0 + lw / 2, 139.5, 13, pt.color, pt.color2, 'c', false, true)
+        else pfC(g, font, label, px0 + lw / 2, 139.5, 13, colorInt(pt.color) | 0, false)
+      } else {
+        pfC(g, font, label, px0 + lw / 2, 139.5, 13, PF_DIM, false)
+      }
+      pfL(g, font, '캐릭터 명함 · 칭호 도감 · 채팅 미리보기', 142, 168, 12.5, pfCol(142, 146, 170), false)
+
+      // 칭호 관리 (OP)
+      var mw = 124, mh = 38
+      var mx0 = PFG.WX1 - 24 - mw
+      var my0 = 142 - mh / 2
+      var mHov = hit(mx, my, mx0, my0, mw, mh)
+      pfGlass(g, mx0, my0, mw, mh, mh / 2, pfCol(30, 28, 44), mHov ? 0.78 : 0.60, PF_WHITE, mHov ? 0.40 : 0.22, 1.1, false)
+      pfIcon(g, 'seal-check-fill', mx0 + 24, my0 + mh / 2, 15, PF_WHITE, 0.86)
+      pfL(g, font, '칭호 관리', mx0 + 38, my0 + mh / 2 - 0.5, 13, pfCol(232, 232, 246), false)
+      if (mHov) hoverTip = [{ text: '칭호 관리 (OP 전용)', color: PF_GOLD_HI }]
+      if (!state.editing) clickAreas.push({ x: mx0, y: my0, w: mw, h: mh, fn: openManage })
+    }
+
+    function pfDock(g, font, mx, my) {
+      var tabs = sideTabsNow()
+      var n = tabs.length
+      var x0 = PFG.RAIL_X, w = PFG.RAIL_W, th = PFG.RAIL_TH
+      var ys = []
+      for (var i = 0; i < n; i++) ys.push((i === n - 1) ? (PFG.RAIL_BOTTOM - th) : (PFG.RAIL_Y + i * PFG.RAIL_STEP))
+      var hovIdx = -1
+      for (var k = 0; k < n; k++) {
+        var y = ys[k]
+        var sel = (tabs[k].id === 'character')
+        var hov = !sel && !state.editing && hit(mx, my, x0, y, w, th)
+        if (hov) hovIdx = k
+        if (sel) {
+          pfGlow(g, x0 + w / 2, y + th / 2, w * 0.85, th * 0.95, PF_GOLD, 0.26)
+          pfGlass(g, x0, y, w, th, 14, pfCol(46, 36, 24), 0.80, PF_GOLD, 0.62, 1.2, true)
+          pfRound(g, x0 + 3.5, y + 12, 2.3, th - 24, 1.15, pfAlpha(PF_GOLD_HI, 0.98))
+        } else {
+          pfGlass(g, x0, y, w, th, 14, pfCol(22, 20, 32), hov ? 0.62 : 0.45, PF_WHITE, hov ? 0.22 : 0.09, 1, false)
+        }
+        var ic = PF_TAB_GLYPH[tabs[k].id] || 'star-fill'
+        pfIcon(g, ic, x0 + 26, y + th / 2, 20, sel ? pfCol(255, 233, 184) : pfCol(198, 198, 220), sel ? 1 : (hov ? 0.95 : 0.72))
+        var lbl = pfFit(font, tabs[k].label, w - 45 - 4, 12.5)
+        pfL(g, font, lbl, x0 + 45, y + th / 2 - 0.4, 12.5, sel ? PF_GOLD_HI : PF_MUTED, false)
+      }
+      if (state.editing) return
+      for (var j = 0; j < n; j++) {
+        if (tabs[j].id === 'character') continue
+        clickAreas.push({
+          x: x0, y: ys[j], w: w, h: th,
+          fn: (function (tid) { return function () { pfSwitchTab(tid) } })(tabs[j].id)
+        })
+      }
+    }
+
+    // ── 왼쪽 명함 카드 (PF-C 핵심) ──────────────────────────────────
+    function pfNameCard(g, font, mx, my) {
+      var X0 = PFG.CX0, Y0 = PFG.CY0, X1 = PFG.CX1, Y1 = PFG.CY1
+      var ccx = (X0 + X1) / 2
+      // 카드 판 + 금장 테두리
+      pfGlow(g, ccx, (Y0 + Y1) / 2, 250, 330, pfCol(170, 130, 230), 0.16)
+      pfGlow(g, ccx, (Y0 + Y1) / 2, 250, 322, 0x000000, 0.34)
+      pfGlass(g, X0, Y0, X1 - X0, Y1 - Y0, 24, pfCol(20, 17, 31), 0.64, PF_GOLD, 0.48, 1.3, true)
+      pfRing(g, X0 + 8, Y0 + 8, X1 - X0 - 16, Y1 - Y0 - 16, 17, 1, pfAlpha(PF_GOLD, 0.16))
+
+      // 펜던트 메달 + 착용(예정) 칭호
+      var pt = pfPendingTitle(findTitle(state.pending))
+      if (pt) {
+        pfGlow(g, ccx, 220, 42, 42, PF_GOLD, 0.40)
+        pfMedal(g, ccx, 214, 58, pt, false, undefined, PF_GOLD)
+        var tl = (state.serverMode && state.displayMode === 'plain') ? pt.name : ('[' + pt.name + ']')
+        if (pt.color2) pfGrad(g, font, tl, ccx, 259, 26, pt.color, pt.color2, 'c', true, true)
+        else pfC(g, font, tl, ccx, 259, 26, colorInt(pt.color) | 0, true)
+        // 스타일 칩 — 2색 반짝임 / 기본(단색)
+        var chipTxt = pt.color2 ? '2색 반짝임' : '기본(단색)'
+        var chipW = 22 + pfW(font, chipTxt, 10.5) + 20
+        var cx0 = ccx - chipW / 2
+        pfRound(g, cx0, 285, chipW, 22, 11, pfAlpha(PF_WHITE, 0.055))
+        pfRing(g, cx0, 285, chipW, 22, 11, 1, pt.color2 ? pfAlpha(PF_GOLD, 0.32) : pfAlpha(PF_WHITE, 0.16))
+        pfRound(g, cx0 + 8, 292.5, 7, 7, 3.5, colorInt(pt.color) | 0)
+        if (pt.color2) pfRound(g, cx0 + 16, 292.5, 7, 7, 3.5, colorInt(pt.color2) | 0)
+        pfL(g, font, chipTxt, cx0 + (pt.color2 ? 28 : 21), 296, 10.5, pt.color2 ? PF_GOLD_HI : PF_MUTED, false)
+      } else if (state.editing && editSlot) {
+        // 편집 중에는 무대 자리를 편집판이 덮는다
+      }
+
+      // 무대 — 발광 링 · 좌대 · 3D 캐릭터
+      if (!state.editing) {
+        pfGlow(g, ccx, 440, 110, 108, PF_VIOLET, 0.20)
+        pfRingCircle(g, ccx, 468, 92, 1.4, pfAlpha(PF_GOLD, 0.15))
+        pfRingCircle(g, ccx, 468, 122, 1.2, pfAlpha(PF_VIOLET, 0.10))
+        pfRound(g, ccx - 78, 574, 156, 16, 8, 0x99000000)
+        pfRound(g, ccx - 96, 578, 192, 6, 3, pfAlpha(PF_GOLD, 0.28))
+        pfRound(g, ccx - 60, 570, 120, 4, 2, pfAlpha(PF_GOLD_HI, 0.30))
+        pfAvatar3D(g, ccx, 338, 590, mx, my)
+      } else {
+        editSlot = { x: ccx - 132, y: 384, w: 264, h: 168 }
+      }
+
+      // 닉네임 + 연필 버튼
+      var ny = 616
+      var nickTxt = state.nick || '???'
+      var emN = pfFitEm(font, nickTxt, 260, 32)
+      var nw = pfW(font, nickTxt, emN)
+      var pb = 26
+      var gx = ccx - (nw + 10 + pb) / 2
+      pfL(g, font, nickTxt, gx, ny - 1, emN, pfCol(250, 251, 254), true)
+      var pcx = gx + nw + 10 + pb / 2
+      var pHov = !state.editing && hit(mx, my, pcx - pb / 2, ny - pb / 2, pb, pb)
+      pfGlass(g, pcx - pb / 2, ny - pb / 2, pb, pb, pb / 2, pfCol(36, 32, 44), state.editing ? 0.9 : (pHov ? 0.86 : 0.66),
+        state.editing ? PF_GOLD_HI : PF_GOLD, state.editing ? 0.8 : (pHov ? 0.66 : 0.35), 1, false)
+      pfIcon(g, 'pencil-simple-fill', pcx, ny, 13, pfCol(255, 233, 184), 0.92)
+      if (pHov) hoverTip = [{ text: '닉네임 바꾸기', color: PF_GOLD_HI }]
+      if (!state.editing) clickAreas.push({ x: pcx - pb / 2, y: ny - pb / 2, w: pb, h: pb, fn: openNickEditor })
+
+      // 생활 배지
+      var tot = lifeTotal()
+      var tier = lifeTier()
+      var badge = (tot >= 0) ? ('생활 Lv.' + tot + (tier ? ' · ' + tier : '')) : '생활 Lv.—'
+      var bw = pfW(font, badge, 11.5) + 42
+      var bx = ccx - bw / 2
+      var by = 637
+      pfRound(g, bx, by, bw, 22, 11, pfAlpha(pfCol(10, 34, 27), 0.86))
+      pfRing(g, bx, by, bw, 22, 11, 1, pfAlpha(PF_MINT, 0.42))
+      pfIcon(g, 'plant-fill', bx + 16, by + 11, 11, PF_MINT, 1)
+      pfL(g, font, badge, bx + 26, by + 10.6, 11.5, PF_MINT_HI, false)
+
+      // 채팅 미리보기 캡션 + 한 줄
+      pfIcon(g, 'chat-circle-dots-fill', 234, 671, 11, PF_WHITE, 0.55)
+      pfL(g, font, '채팅 미리보기', 245, 670.5, 10.5, pfCol(150, 158, 176), false)
+      pfR(g, font, '[얼굴] → [칭호] → 닉네임 → 본문', 670, 670.5, 10, pfCol(128, 136, 154), false)
+      var BX0 = 230, BY0 = 681, BX1 = 670, BY1 = 719
+      pfRound(g, BX0, BY0, BX1 - BX0, BY1 - BY0, 14, pfAlpha(pfCol(8, 10, 16), 0.82))
+      pfRing(g, BX0, BY0, BX1 - BX0, BY1 - BY0, 14, 1, pfAlpha(PF_GOLD, 0.22))
+      var cyb = (BY0 + BY1) / 2
+      var fs = 22
+      pfFace(g, BX0 + 15, cyb - fs / 2, fs)
+      // 조각 폭 계산
+      var titlePart = ''
+      var tcol = null
+      var tcol2 = ''
+      if (pt && state.displayMode !== 'none') {
+        titlePart = (state.displayMode === 'plain') ? (pt.name + ' ') : ('[' + pt.name + '] ')
+        tcol = pt.color
+        tcol2 = pt.color2 || ''
+      }
+      var nickPart = state.nick || '???'
+      var sepPart = ' : '
+      var msgPart = '안녕하세요!'
+      var availW = BX1 - 12 - (BX0 + 15 + fs + 8)
+      var emS = 14.5
+      var wNeed = pfW(font, titlePart, emS) + pfW(font, nickPart, emS) + pfW(font, sepPart, emS) + pfW(font, msgPart, emS)
+      if (wNeed > availW && wNeed > 0) emS = Math.max(8.5, emS * availW / wNeed)
+      var cur = BX0 + 15 + fs + 8
+      if (titlePart) {
+        if (tcol2) cur += pfGrad(g, font, titlePart, cur, cyb - 0.5, emS, tcol, tcol2, 'l', false, true) + 0
+        else cur += pfL(g, font, titlePart, cur, cyb - 0.5, emS, colorInt(tcol) | 0, false)
+      }
+      cur += pfL(g, font, pfFit(font, nickPart, Math.max(20, availW), emS), cur, cyb - 0.5, emS, pfCol(250, 251, 253), false)
+      cur += pfL(g, font, sepPart, cur, cyb - 0.5, emS, pfCol(165, 175, 190), false)
+      pfL(g, font, pfFit(font, msgPart, Math.max(20, BX1 - 8 - cur), emS), cur, cyb - 0.5, emS, colorInt(state.chatColor) | 0, false)
+
+      // 활동 3줄
+      var rows = [
+        ['coins-fill', '소지금', moneyLabel(), PF_WHITE, 0.55],
+        ['clock-fill', '플레이', playLabel(), PF_WHITE, 0.55],
+        ['users-three-fill', '파티', partyLabel(), 0.95, 0.55]
+      ]
+      var pinfo = null
+      try { pinfo = partyInfo() } catch (ePi) { pinfo = null }
+      for (var i = 0; i < rows.length; i++) {
+        var ry = 740 + i * 20.5
+        pfIcon(g, rows[i][0], 238, ry, 12.5, PF_WHITE, rows[i][4])
+        pfL(g, font, rows[i][1], 252, ry - 0.5, 12, pfCol(150, 158, 176), false)
+        var vcol = (i === 2 && !(pinfo && pinfo.name)) ? PF_DIM : pfCol(238, 242, 250)
+        pfR(g, font, pfFit(font, rows[i][2], 300, 12.5), 670, ry - 0.5, 12.5, vcol, false)
+        if (i < 2) pfRound(g, 230, ry + 10, 440, 1, 0.5, pfAlpha(PF_WHITE, 0.055))
+      }
+    }
+
+    // ── 오른쪽 위 — 생활 숙련 + 색깔 ────────────────────────────────
+    function pfSettingsStrip(g, font, mx, my) {
+      var X0 = PFG.SX0, Y0 = PFG.SY0, X1 = PFG.SX1, Y1 = PFG.SY1
+      pfGlass(g, X0, Y0, X1 - X0, Y1 - Y0, 20, pfCol(16, 15, 26), 0.58, PF_WHITE, 0.13, 1, true)
+      // 생활 숙련
+      pfIcon(g, 'plant-fill', X0 + 28, Y0 + 22, 15, PF_MINT, 1)
+      var w0 = pfL(g, font, '생활 숙련', X0 + 41, Y0 + 21.5, 14.5, PF_WHITE, false)
+      var lx = X0 + 41 + w0 + 8
+      var tot = lifeTotal()
+      var lvTxt = tot >= 0 ? ('Lv.' + tot) : 'Lv.—'
+      var lw = pfL(g, font, lvTxt, lx, Y0 + 21.5, 14.5, PF_GOLD_HI, false)
+      var tr = lifeTier()
+      if (tr) {
+        var tw = pfW(font, tr, 11) + 22
+        var tx = lx + lw + 8
+        pfRound(g, tx, Y0 + 11.5, tw, 21, 10.5, pfAlpha(PF_MINT, 0.14))
+        pfRing(g, tx, Y0 + 11.5, tw, 21, 10.5, 1, pfAlpha(PF_MINT, 0.38))
+        pfC(g, font, tr, tx + tw / 2, Y0 + 21.6, 11, PF_MINT_HI, false)
+      }
+      var list = lifeSkillsList()
+      var byId = {}
+      for (var li = 0; li < list.length; li++) byId[String(list[li].id)] = list[li]
+      var cellW = 128, gap = 6
+      for (var i = 0; i < 6; i++) {
+        var sid = PF_LIFE_ORDER[i]
+        var sk = byId[sid] ? byId[sid] : list[i]
+        var cidx = i % 3
+        var ridx = Math.floor(i / 3)
+        var x0 = X0 + 20 + cidx * (cellW + gap)
+        var y0 = Y0 + 48 + ridx * 34
+        var col = PF_LIFE_COL[sid] || PF_MINT
+        var gl = PF_LIFE_GLYPH[sid] || 'plant-fill'
+        pfIcon(g, gl, x0 + 8, y0 + 9, 13, col, 0.95)
+        var nm = sk ? sk.name : sid
+        pfL(g, font, pfFit(font, nm, 78, 11.5), x0 + 20, y0 + 8.5, 11.5, pfCol(206, 213, 228), false)
+        var lvS = (sk && sk.known) ? ('Lv.' + sk.level) : 'Lv.—'
+        pfR(g, font, lvS, x0 + cellW, y0 + 8.5, 11.5, PF_WHITE, false)
+        var pct = (sk && sk.known) ? sk.pct : 0
+        pfBar(g, x0 + 6, y0 + 20, cellW - 6, 4, pct, col, false)
+      }
+      // 구분선
+      pfRound(g, 1142, Y0 + 16, 1, Y1 - Y0 - 32, 0.5, pfAlpha(PF_WHITE, 0.09))
+      // 색깔
+      var kx = 1160
+      pfL(g, font, '색깔', kx, Y0 + 21.5, 11.5, pfCol(150, 158, 176), false)
+      var swD = 20, swGap = 7
+      var defs = [['채팅', state.chatColor, function (id) { state.chatColor = id }], ['닉네임', state.nickColor, function (id) { state.nickColor = id }]]
+      for (var ri = 0; ri < 2; ri++) {
+        var ry = Y0 + 54 + ri * 32
+        pfL(g, font, defs[ri][0], kx, ry - 0.5, 12, pfCol(196, 206, 220), false)
+        var sx0 = kx + 46
+        for (var ci = 0; ci < CHAT_COLORS.length; ci++) {
+          var colId = CHAT_COLORS[ci].id
+          var cxi = sx0 + swD / 2 + ci * (swD + swGap)
+          var sel = (defs[ri][1] === colId)
+          var hov = !state.editing && hit(mx, my, cxi - swD / 2, ry - swD / 2, swD, swD)
+          var cc = colorInt(colId) | 0
+          if (sel) {
+            pfGlow(g, cxi, ry, swD * 0.95, swD * 0.95, cc, 0.55)
+            pfDisc(g, cxi, ry, swD + 4.8, PF_WHITE, 0.95)
+            pfDisc(g, cxi, ry, swD + 1.2, pfCol(14, 17, 22), 1)
+          } else if (hov) {
+            pfDisc(g, cxi, ry, swD + 4, PF_WHITE, 0.32)
+          }
+          pfDisc(g, cxi, ry, swD, cc, state.editing ? 0.45 : 1)
+          // 스페큘러 점
+          pfDisc(g, cxi - swD * 0.16, ry - swD * 0.18, swD * 0.26, PF_WHITE, 0.32)
+          if (hov) hoverTip = [{ text: defs[ri][0] + ' 색: ' + CHAT_COLORS[ci].label, color: cc }]
+          if (!state.editing) {
+            clickAreas.push({
+              x: cxi - swD / 2, y: ry - swD / 2, w: swD, h: swD,
+              fn: (function (fn, id) { return function () { fn(id) } })(defs[ri][2], colId)
+            })
+          }
+        }
+      }
+    }
+
+    // ── 오른쪽 가운데 — 칭호 도감 ──────────────────────────────────
+    function pfTrackerTip(t) {
+      var tk = trackKind(t)
+      if (tk === 'hidden') {
+        return [{ text: '???', color: PF_PURPLE }, { text: '비밀 칭호 · 조건 미공개', color: PF_MUTED },
+        { text: '조건을 달성하면 공개됩니다', color: PF_WHITE }]
+      }
+      var tip = [{ text: t.name + (t.hidden ? ' [비밀]' : ''), color: titleNameCol(t) }]
+      if (t.desc) tip.push({ text: t.desc, color: PF_WHITE })
+      tip.push({ text: '상태: 미보유', color: PF_DIM })
+      if (isTrackable(t)) {
+        var d0 = progressInfo(t)
+        tip.push({ text: '조건: ' + howText(t), color: PF_GOLD_HI })
+        tip.push({ text: '진행도: ' + progressLabel(t), color: PF_MINT })
+        tip.push({ text: '남은 양: ' + Math.max(0, d0.need - d0.cur), color: PF_MUTED })
+      } else if (tk === 'admin') {
+        tip.push({ text: '관리자 부여 전용', color: PF_GOLD_HI })
+        tip.push({ text: '직접 획득 조건이 없는 칭호예요', color: PF_MUTED })
+      } else {
+        tip.push({ text: '조건: ' + howText(t), color: PF_GOLD_HI })
+      }
+      return tip
+    }
+
+    function pfTitleCard(g, font, t, bx, by, mx, my) {
+      var w = PFG.GTW, h = PFG.GTH
+      var owned = isOwned(t)
+      var sel = (t.name === state.view)
+      var equipped = (t.name === state.pending)
+      var inView = my >= PFG.GY && my <= PFG.GY + PFG.GH && mx >= PFG.GX && mx <= PFG.GX + PFG.GW
+      var hov = !state.editing && inView && hit(mx, my, bx, by, w, h)
+      if (sel || equipped) {
+        pfGlow(g, bx + w / 2, by + h / 2, w * 0.5, h * 0.85, PF_GOLD, sel ? 0.22 : 0.14)
+        pfGlass(g, bx, by, w, h, 14, pfCol(36, 30, 22), hov ? 0.76 : 0.66, PF_GOLD, sel ? 0.80 : 0.52, 1.2, true)
+      } else {
+        pfGlass(g, bx, by, w, h, 14, pfCol(26, 22, 36), hov ? 0.68 : 0.55, PF_WHITE, hov ? 0.24 : 0.09, 1, false)
+      }
+      var hidden = (t.hidden && !owned)
+      pfMedal(g, bx + 25, by + h / 2, 32, t, sel, hidden)
+      var tx = bx + 48
+      var tw = bx + w - 12 - tx
+      var nm = hidden ? '???' : t.name
+      var nmW = tw
+      if (t.color2 && !hidden) pfGrad(g, font, nm, tx, by + 13.5, 14.5, t.color, t.color2, 'l', true, isTrackable(t) ? false : true)
+      else pfL(g, font, pfFit(font, nm, nmW, 14.5), tx, by + 13, 14.5, titleNameCol(t), true)
+      var sti = titleStatus(t)
+      var sc = sti.col
+      pfRound(g, tx + 1, by + 27.5, 5.2, 5.2, 2.6, pfAlpha(sc, 0.95))
+      pfL(g, font, sti.text, tx + 11.5, by + 30, 10.5, sc, false)
+      if (isTrackable(t)) {
+        var pct = progressPct(t)
+        pfR(g, font, pct + '%', bx + w - 12, by + 13, 12.5, PF_GOLD_HI, false)
+        var barX = tx + 120
+        pfBar(g, barX, by + 26.5, (bx + w - 12) - barX, 5, pct, PF_GOLD, true)
+      }
+      if (hov) {
+        if (hidden) hoverTip = pfTrackerTip(t)
+        else if (!owned) hoverTip = pfTrackerTip(t)
+        else {
+          var tip = [{ text: t.name + (t.hidden ? ' [비밀]' : ''), color: titleNameCol(t) }]
+          if (t.desc) tip.push({ text: t.desc, color: PF_WHITE })
+          tip.push({ text: '상태: ' + (equipped ? '착용중' : '보유함'), color: PF_MINT })
+          tip.push({ text: '조건: ' + formatCondText(t.mode, t.cond), color: PF_GOLD_HI })
+          hoverTip = tip
+        }
+      }
+      if (!state.editing) {
+        clickAreas.push({
+          x: bx, y: Math.max(PFG.GY, by), w: w, h: Math.min(PFG.GY + PFG.GH, by + h) - Math.max(PFG.GY, by),
+          fn: (function (item) {
+            return function () {
+              state.view = item.name
+              if (isOwned(item)) state.pending = item.name
+            }
+          })(t)
+        })
+      }
+    }
+
+    // 진행률 필터 — 잠긴 칭호 트래커 한 줄 (전체 너비 카드)
+    function pfTrackerRow(g, font, t, bx, by, mx, my) {
+      var w = PFG.GW, h = PFG.GTH
+      var sel = (t.name === state.view)
+      var inView = my >= PFG.GY && my <= PFG.GY + PFG.GH && mx >= PFG.GX && mx <= PFG.GX + PFG.GW
+      var hov = !state.editing && inView && hit(mx, my, bx, by, w, h)
+      if (sel) {
+        pfGlow(g, bx + w / 2, by + h / 2, w * 0.5, h * 0.85, PF_GOLD, 0.20)
+        pfGlass(g, bx, by, w, h, 14, pfCol(36, 30, 22), 0.66, PF_GOLD, 0.78, 1.2, true)
+      } else {
+        pfGlass(g, bx, by, w, h, 14, pfCol(26, 22, 36), hov ? 0.68 : 0.55, PF_WHITE, hov ? 0.24 : 0.09, 1, false)
+      }
+      var tk = trackKind(t)
+      var trk = isTrackable(t)
+      var hidden = (tk === 'hidden')
+      pfMedal(g, bx + 25, by + h / 2, 32, t, sel, hidden)
+      var tx = bx + 48
+      var right = bx + w - 12
+      var rightTxt = ''
+      var rightCol = PF_GOLD_HI
+      if (hidden) { rightTxt = '비밀 칭호'; rightCol = PF_PURPLE }
+      else if (trk) { rightTxt = progressLabel(t); rightCol = PF_GOLD_HI }
+      else if (tk === 'admin') { rightTxt = '관리자 부여 전용'; rightCol = PF_MUTED }
+      var rw = rightTxt ? pfW(font, rightTxt, 12.5) : 0
+      var nmW = right - rw - (rw > 0 ? 8 : 0) - tx
+      pfL(g, font, pfFit(font, hidden ? '???' : t.name, nmW, 14.5), tx, by + 13, 14.5, titleNameCol(t), true)
+      if (rightTxt) pfR(g, font, rightTxt, right, by + 13, 12.5, rightCol, false)
+      var howCol = (tk === 'cond' || tk === 'fish') ? PF_MUTED : PF_DIM
+      pfL(g, font, pfFit(font, rowHow(t), right - tx, 11), tx, by + 29, 11, howCol, false)
+      if (trk) {
+        var barX = tx + 160
+        var bw = right - barX
+        if (bw > 80) pfBar(g, barX, by + 26.5, bw, 5, progressPct(t), PF_GOLD, true)
+        else pfBar(g, tx, by + 37, right - tx, 4, progressPct(t), PF_GOLD, false)
+      }
+      if (hov) hoverTip = pfTrackerTip(t)
+      if (!state.editing) {
+        clickAreas.push({
+          x: bx, y: Math.max(PFG.GY, by), w: w, h: Math.min(PFG.GY + PFG.GH, by + h) - Math.max(PFG.GY, by),
+          fn: (function (item) { return function () { state.view = item.name } })(t)
+        })
+      }
+    }
+
+    function pfDetail(g, font, mx, my) {
+      var X0 = PFG.DX0, Y0 = PFG.DY0, X1 = PFG.DX1, Y1 = PFG.DY1
+      pfGlass(g, X0, Y0, X1 - X0, Y1 - Y0, 20, pfCol(16, 15, 26), 0.62, PF_WHITE, 0.13, 1, true)
+      var t = findTitle(state.view) || findTitle('없음')
+      var owned = isOwned(t)
+      var md = 56
+      var mcx = X0 + 42
+      var mcy = (Y0 + Y1) / 2
+      var hidden = !!(t && t.hidden && !owned)
+      pfMedal(g, mcx, mcy, md, t, false, hidden)
+
+      var bW = 120, bH = 38
+      var bX = X1 - 20 - bW
+      var bY = mcy - bH / 2
+      var saveHov = !state.editing && hit(mx, my, bX, bY, bW, bH)
+      // 금장 버튼
+      pfGlow(g, bX + bW / 2, bY + bH / 2, bW * 0.62, bH * 0.95, PF_GOLD, saveHov ? 0.42 : 0.30)
+      pfRound(g, bX, bY + 2, bW, bH, bH / 2, 0x4D000000)
+      pfRound(g, bX, bY, bW, bH, bH / 2, pfCol(236, 190, 108))
+      pfRound(g, bX + 10, bY + 2, bW - 20, bH * 0.46, bH * 0.22, pfAlpha(pfCol(255, 245, 220), 0.42))
+      pfRing(g, bX, bY, bW, bH, bH / 2, 1, pfAlpha(pfCol(255, 240, 200), 0.55))
+      var btxt = '적용·저장'
+      var btw = pfW(font, btxt, 13.5)
+      var bix = bX + (bW - (btw + 22)) / 2
+      pfIcon(g, 'check-fill', bix + 7, bY + bH / 2, 15, PF_INK, 0.95)
+      pfL(g, font, btxt, bix + 20, bY + bH / 2 - 0.5, 13.5, PF_INK, false)
+      if (saveHov) hoverTip = [{ text: '착용할 칭호를 저장하고 창을 닫습니다', color: PF_MUTED }]
+      if (!state.editing) clickAreas.push({ x: bX, y: bY, w: bW, h: bH, fn: saveAndClose })
+
+      var tx = X0 + 86
+      var tw = bX - 18 - tx
+      var tk = trackKind(t)
+      var trk = isTrackable(t)
+      var y1 = Y0 + 34
+      var nmTxt = (t.hidden && !owned) ? '??? (비밀 칭호)' : t.name
+      var rightTxt = trk ? progressLabel(t) : ''
+      var rw = rightTxt ? pfW(font, rightTxt, 13) : 0
+      if (rightTxt) pfR(g, font, rightTxt, bX - 18, y1, 13, PF_GOLD_HI, false)
+      if (t && t.color2 && !(t.hidden && !owned)) pfGrad(g, font, pfFit(font, nmTxt, tw - rw - 8, 18), tx, y1 - 0.5, 18, t.color, t.color2, 'l', true, isTrackable(t) ? false : true)
+      else pfL(g, font, pfFit(font, nmTxt, tw - rw - 8, 18), tx, y1 - 0.5, 18, t ? titleNameCol(t) : PF_WHITE, true)
+
+      // 상태 알약
+      var stateTxt = ''
+      var scCol = PF_MUTED
+      var scBg = pfCol(255, 120, 120)
+      var scRing = pfCol(255, 130, 130)
+      if (!t || t.name === '없음') {
+        stateTxt = '칭호 없이 표시'
+        scCol = PF_MUTED; scBg = PF_WHITE; scRing = PF_WHITE
+      } else if (owned) {
+        if (t.name === state.pending) { stateTxt = '착용 중'; scCol = PF_GOLD_HI; scBg = PF_GOLD; scRing = PF_GOLD }
+        else { stateTxt = '보유 중'; scCol = PF_MINT; scBg = PF_MINT; scRing = PF_MINT }
+      } else if (tk === 'hidden') { stateTxt = '미보유 · 비밀 칭호'; scCol = PF_PURPLE; scBg = PF_VIOLET; scRing = PF_VIOLET }
+      else if (tk === 'admin') { stateTxt = '미보유 · 관리자 부여 전용'; scCol = PF_SOFT_RED }
+      else if (trk) { stateTxt = '미보유 · 조건 달성 시 자동 해금'; scCol = PF_SOFT_RED }
+      else { stateTxt = '미보유 · 적용할 수 없습니다'; scCol = PF_SOFT_RED }
+      var sw2 = pfW(font, stateTxt, 10.5) + 22
+      var px0 = Math.min(bX - 18 - sw2, tx + pfW(font, nmTxt, 18) + 10)
+      if (px0 > bX - 18 - sw2) px0 = bX - 18 - sw2
+      pfRound(g, px0, y1 - 11, sw2, 22, 11, pfAlpha(scBg, 0.12))
+      pfRing(g, px0, y1 - 11, sw2, 22, 11, 1, pfAlpha(scRing, 0.36))
+      pfC(g, font, stateTxt, px0 + sw2 / 2, y1 - 0.4, 10.5, scCol, false)
+
+      // 둘째 줄 — 조건/설명 + 진행 바
+      if (t) {
+        var y2 = Y0 + 64
+        var line = ''
+        if (trk) {
+          line = '조건: ' + howText(t)
+          var cw2 = pfL(g, font, pfFit(font, line, tw, 12.5), tx, y2 - 0.5, 12.5, pfCol(196, 204, 220), false)
+          var bx0 = tx + cw2 + 18
+          var bx1 = bX - 18
+          if (bx1 - bx0 > 70) pfBar(g, bx0, y2 - 3, bx1 - bx0, 6, progressPct(t), PF_GOLD, true)
+        } else if (tk === 'admin') {
+          pfL(g, font, pfFit(font, '관리자가 직접 지급하는 칭호예요', tw, 12.5), tx, y2 - 0.5, 12.5, PF_MUTED, false)
+        } else if (tk === 'hidden') {
+          pfL(g, font, pfFit(font, '조건을 달성하면 공개됩니다', tw, 12.5), tx, y2 - 0.5, 12.5, PF_MUTED, false)
+        } else if (!owned) {
+          pfL(g, font, pfFit(font, '조건: ' + formatCondText(t.mode, t.cond), tw, 12.5), tx, y2 - 0.5, 12.5, PF_MUTED, false)
+        } else if (t.desc) {
+          var lines = wrapLines(font, t.desc, tw / pfTS(12.5), 2)
+          for (var i = 0; i < lines.length; i++) pfL(g, font, lines[i], tx, y2 - 0.5 + i * 16, 12.5, PF_MUTED, false)
+        }
+      }
+    }
+
+    function pfCodex(g, font, mx, my) {
+      var X0 = PFG.KX0, Y0 = PFG.KY0, X1 = PFG.KX1, Y1 = PFG.KY1
+      pfGlass(g, X0, Y0, X1 - X0, Y1 - Y0, 20, pfCol(16, 15, 26), 0.58, PF_WHITE, 0.13, 1, true)
+      var cnt = counts()
+      var cx = X0 + 20
+      var cy = Y0 + 22
+      pfIcon(g, 'star-fill', cx + 8, cy, 16, PF_GOLD, 1)
+      var wTitle = pfL(g, font, '칭호 도감', cx + 22, cy - 0.5, 16.5, PF_WHITE, false)
+      var sx = cx + 22 + wTitle + 12
+      var s1 = '보유 ' + cnt.owned + ' / 전체 ' + cnt.total
+      var w1 = pfL(g, font, s1, sx, cy - 0.5, 12.5, PF_GOLD_HI, false)
+      pfRound(g, sx + w1 + 7, cy - 1.5, 2.4, 3, 1.2, pfAlpha(PF_MUTED, 0.65))
+      pfL(g, font, '진행 중 ' + cnt.track, sx + w1 + 16, cy - 0.5, 12.5, PF_MUTED, false)
+
+      // 검색칸
+      var sfW = 176, sfH = 30
+      var sfX = X1 - 20 - sfW
+      var sfY = cy - sfH / 2
+      pfRound(g, sfX, sfY, sfW, sfH, sfH / 2, pfAlpha(PF_WHITE, 0.055))
+      pfRing(g, sfX, sfY, sfW, sfH, sfH / 2, 1, pfAlpha(PF_WHITE, 0.16))
+      pfIcon(g, 'magnifying-glass-fill', sfX + 17, cy, 13, PF_WHITE, 0.62)
+      if (searchBox) {
+        try {
+          searchBox.setX(Math.round(PF_LAY.ox + (sfX + 30) * PF_LAY.k))
+          searchBox.setY(Math.round(PF_LAY.oy + (sfY + 7) * PF_LAY.k))
+          searchBox.setWidth(Math.max(20, Math.round((sfW - 40) * PF_LAY.k)))
+          searchBox.setHeight(Math.max(8, Math.round(16 * PF_LAY.k)))
+        } catch (eS) { }
+      }
+      if (!state.search) pfL(g, font, '칭호 검색', sfX + 30, cy - 0.4, 12, PF_DIM, false)
+
+      // 필터 칩
+      var fl = ['전체', '보유', '미보유', '진행률']
+      var fv = ['all', 'owned', 'locked', 'track']
+      var fw = [58, 58, 66, 74]
+      var fy = Y0 + 46
+      var fh = 25
+      var fx = cx
+      for (var i = 0; i < fl.length; i++) {
+        var on = (state.filter === fv[i])
+        var hov = !state.editing && hit(mx, my, fx, fy, fw[i], fh)
+        if (on) {
+          pfRound(g, fx, fy, fw[i], fh, fh / 2, pfAlpha(PF_GOLD, 0.95))
+          pfC(g, font, fl[i], fx + fw[i] / 2, fy + fh / 2 - 0.5, 12, PF_INK, false)
+        } else {
+          pfRound(g, fx, fy, fw[i], fh, fh / 2, pfAlpha(PF_WHITE, hov ? 0.11 : 0.045))
+          pfRing(g, fx, fy, fw[i], fh, fh / 2, 1, pfAlpha(PF_WHITE, hov ? 0.28 : 0.14))
+          pfC(g, font, fl[i], fx + fw[i] / 2, fy + fh / 2 - 0.5, 12, pfCol(205, 210, 228), false)
+        }
         if (!state.editing) {
           clickAreas.push({
-            x: bx, y: y, w: dsw, h: dsw,
-            fn: (function (fn, id) { return function () { fn(id) } })(set, CHAT_COLORS[i].id)
+            x: fx, y: fy, w: fw[i], h: fh,
+            fn: (function (v) { return function () { state.filter = v; state.scroll = 0 } })(fv[i])
           })
         }
+        if (hov && fv[i] === 'track') hoverTip = [{ text: '잠긴 칭호 진행률 트래커', color: PF_GOLD_HI }, { text: '획득 조건 · 현재 진행률 · 진행 바', color: PF_MUTED }, { text: '관리자 지급 칭호는 관리자 부여 전용으로 표시', color: PF_MUTED }]
+        fx += fw[i] + 8
       }
-    }
 
-    function drawStatRow(g, font, x, y, w, glyph, label, value, col) {
-      if (!txGlyph(g, glyph, x, y, 10)) fillRect(g, x + 2, y + 2, 6, 6, TH.inkSoft)
-      drawStr(g, font, label, x + 13, y + 1, TH.inkFaint, false)
-      var lw = textWidth(font, label)
-      var maxV = w - 13 - lw - 6
-      drawRightStr(g, font, fitText(font, value, maxV), x + w, y + 1, col, false)
-    }
-
-    function drawLeftPanel(g, font, mx, my) {
-      var innerX = HERO_X
-      var innerW = HERO_W
-      // ── 무대(히어로) ──
-      if (!state.editing) {
-        drawPanel(g, HERO_X, HERO_Y, HERO_W, HERO_H, 'hero')
-        var acx = HERO_X + Math.floor(HERO_W / 2)
-        var acy = HERO_Y + 46
-        for (var gi = 0; gi < 7; gi++) {
-          fillCircle(g, acx, acy, 40 - gi * 4, (0x09F4F1EA | 0))
-        }
-        var fcy = HERO_Y + HERO_H - 26
-        for (var si = 0; si < 5; si++) {
-          var sw0 = 22 + si * 7
-          fillRect(g, acx - sw0, fcy + si, sw0 * 2, 1, (0x1C1E1A14 | 0))
-        }
-        drawAvatar(g, mc, HERO_X, HERO_Y, HERO_W, HERO_H, mx, my)
-        // 생활 배지 (무대 아래 가운데) — 3D 모델의 깊이(z≈50+)보다 앞에 그린다
-        var lifeLbl = lifeBadgeText()
-        var lbw = Math.min(HERO_W - 12, textWidth(font, lifeLbl) + 14)
-        if (lbw < 26) lbw = 26
-        var zPushed = false
-        try {
-          g.pose().pushPose()
-          zPushed = true
-          g.pose().translate(0, 0, 150)
-        } catch (eZ) { zPushed = false }
-        try {
-          drawPill(g, font, acx - Math.floor(lbw / 2), HERO_Y + HERO_H - 17, lbw, 13, lifeLbl, 'mint')
-        } finally {
-          if (zPushed) { try { g.pose().popPose() } catch (eZ2) { } }
-        }
-      } else {
-        // 편집판은 무대 자리에 (render 끝에서 그린다)
-        editSlot = { x: HERO_X + 3, y: HERO_Y + 3, w: HERO_W - 6, h: HERO_H - 6 }
+      // 목록
+      var isTrack = (state.filter === 'track')
+      var list = isTrack ? trackerList() : visibleTitles()
+      var cols = isTrack ? 1 : 2
+      var rows = Math.ceil(list.length / cols)
+      var contentH = rows > 0 ? (rows * PFG.GSTEP - (PFG.GSTEP - PFG.GTH)) : 0
+      state.maxScroll = Math.max(0, contentH - PFG.GH)
+      if (state.scroll > state.maxScroll) state.scroll = state.maxScroll
+      if (state.scroll < 0) state.scroll = 0
+      if (list.length === 0) {
+        var emptyTxt = state.search ? '검색 결과가 없어요.' : (isTrack ? '모든 칭호를 보유 중이에요.' : '해당하는 칭호가 없어요.')
+        pfL(g, font, emptyTxt, PFG.GX + 4, PFG.GY + 14, 12.5, PF_DIM, false)
       }
-      // ── 닉네임 + 연필 ──
-      var pb = 14
-      var nickTxt = fitText(font, state.nick || '???', innerW - pb - 6)
-      var nw = textWidth(font, nickTxt)
-      var grpW = nw + 4 + pb
-      var gx = innerX + Math.round((innerW - grpW) / 2)
-      if (gx < innerX) gx = innerX
-      drawStr(g, font, nickTxt, gx, NAME_Y + 3, TH.ink, false)
-      drawPencilBtn(g, font, gx + nw + 4, NAME_Y, pb, mx, my)
-      // ── 착용(예정) 칭호 리본 ──
-      var ribbonLabel = (state.pending && state.pending !== '없음') ? state.pending : '칭호 없음'
-      var hasTitle = !(ribbonLabel === '칭호 없음')
-      var ribbonW = Math.min(innerW - 6, textWidth(font, ribbonLabel) + 26)
-      if (ribbonW < 30) ribbonW = 30
-      if (hasTitle) drawRibbon(g, font, innerX + Math.round((innerW - ribbonW) / 2), RIB_Y, ribbonW, RIB_H, ribbonLabel)
-      else drawPill(g, font, innerX + Math.round((innerW - ribbonW) / 2), RIB_Y, ribbonW, RIB_H, ribbonLabel, 'plain', TH.inkFaint)
-      // ── 채팅 미리보기 말풍선 ──
-      drawBubble(g, font, innerX, BUB_Y, innerW, BUB_H)
-      // ── 색깔 ──
-      drawSectionLabel(g, font, innerX, CLBL_Y, innerW, '색깔')
-      var lblW = 30
-      var dsw = 11
-      drawColorRow(g, font, innerX, CROW_Y, lblW, dsw, '채팅', state.chatColor, function (id) { state.chatColor = id }, mx, my)
-      drawColorRow(g, font, innerX, CROW_Y + CROW_STEP, lblW, dsw, '닉네임', state.nickColor, function (id) { state.nickColor = id }, mx, my)
-      // 칭호 색 줄은 없다 — 칭호 색은 관리자 정의의 고정 색
-      // ── 활동 ──
-      drawSectionLabel(g, font, innerX, ALBL_Y, innerW, '활동')
-      drawStatRow(g, font, innerX, AROW_Y, innerW, 'coin', '소지금', moneyLabel(), TH.ink)
-      drawStatRow(g, font, innerX, AROW_Y + AROW_STEP, innerW, 'clock', '플레이', playLabel(), TH.ink)
-      var pinfo = partyInfo()
-      drawStatRow(g, font, innerX, AROW_Y + AROW_STEP * 2, innerW, 'users', '파티', partyLabel(), (pinfo && pinfo.name) ? TH.ink : TH.inkFaint)
+      var sc0x = Math.round(PF_LAY.ox + PFG.GX * PF_LAY.k)
+      var sc0y = Math.round(PF_LAY.oy + PFG.GY * PF_LAY.k)
+      var sc1x = Math.round(PF_LAY.ox + (PFG.GX + PFG.GW) * PF_LAY.k)
+      var sc1y = Math.round(PF_LAY.oy + (PFG.GY + PFG.GH) * PF_LAY.k)
+      var clipped = false
+      try { g.enableScissor(sc0x, sc0y, sc1x, sc1y); clipped = true } catch (eSc) { clipped = false }
+      try {
+        for (var j = 0; j < list.length; j++) {
+          if (isTrack) {
+            var ry = PFG.GY + j * PFG.GSTEP - state.scroll
+            if (ry + PFG.GTH < PFG.GY || ry > PFG.GY + PFG.GH) continue
+            pfTrackerRow(g, font, list[j], PFG.GX, ry, mx, my)
+          } else {
+            var col = j % 2
+            var row = Math.floor(j / 2)
+            var cx2 = PFG.GX + col * (PFG.GTW + PFG.GGAP)
+            var cy2 = PFG.GY + row * PFG.GSTEP - state.scroll
+            if (cy2 + PFG.GTH < PFG.GY || cy2 > PFG.GY + PFG.GH) continue
+            pfTitleCard(g, font, list[j], cx2, cy2, mx, my)
+          }
+        }
+      } finally {
+        if (clipped) { try { g.disableScissor() } catch (eSc2) { } }
+      }
+      // 스크롤바
+      var sbx = X1 - 11
+      pfRound(g, sbx, PFG.GY, 3, PFG.GH, 1.5, pfAlpha(PF_WHITE, 0.07))
+      var thumbH = Math.max(24, Math.floor(PFG.GH * PFG.GH / Math.max(PFG.GH, contentH)))
+      if (thumbH > PFG.GH) thumbH = PFG.GH
+      var travel = PFG.GH - thumbH
+      var t0 = state.maxScroll > 0 ? Math.max(0, Math.min(1, state.scroll / state.maxScroll)) : 0
+      pfRound(g, sbx, PFG.GY + travel * t0, 3, thumbH, 1.5, pfAlpha(PF_WHITE, 0.30))
     }
 
-    // ── 닉네임 편집 (연필 버튼이 부른다) ───────────────────────
+    function pfFooter(g, font) {
+      var key = 'ESC'
+      var kw = pfW(font, key, 13) + 24
+      var ky = PFG.FOOT_Y - 14
+      pfRound(g, 56, ky, kw, 28, 14, pfAlpha(pfCol(30, 34, 40), 0.60))
+      pfRing(g, 56, ky, kw, 28, 14, 1, pfAlpha(PF_WHITE, 0.20))
+      pfC(g, font, key, 56 + kw / 2, PFG.FOOT_Y - 0.5, 13, pfCol(235, 240, 246), false)
+      pfL(g, font, '닫기   ·   칭호 카드 클릭 → 아래 상세 보기   ·   [적용·저장] 으로 저장 후 창 닫기', 56 + kw + 14, PFG.FOOT_Y - 0.6, 14.5, PF_MUTED, false)
+      pfR(g, font, 'RAKS CREATE · 프로필', 1544, PFG.FOOT_Y, 12.5, pfCol(150, 156, 178), false)
+    }
+
+    // ── 닉네임 편집 (연필 버튼) ────────────────────────────────────
     function nickCdLeft() {
       return Math.max(0, state.nickCd - Math.floor((Date.now() - state.openedAt) / 1000))
     }
@@ -1892,628 +2989,61 @@
       if (changed) saveAndClose()
     }
 
-    // 무대 자리에 열리는 닉네임 입력판
-    function drawNickEditor(g, font, S, mx, my) {
+    function pfNickEditor(g, font, S, mx, my) {
       var P = { x: Math.round(S.x), y: Math.round(S.y), w: Math.round(S.w), h: Math.round(S.h) }
       editRect = P
-      fillRect(g, P.x + 2, P.y + 3, P.w, P.h, (0x55000000 | 0))
-      drawPanel(g, P.x, P.y, P.w, P.h, 'cardHi')
-      boxBorder(g, P.x, P.y, P.w, P.h, TH.paperEdge)
+      pfGlow(g, P.x + P.w / 2, P.y + P.h / 2, P.w * 0.62, P.h * 0.9, 0x000000, 0.55)
+      pfGlass(g, P.x, P.y, P.w, P.h, 16, pfCol(18, 16, 28), 0.94, PF_GOLD, 0.42, 1.2, true)
 
-      var padW = 6
+      var padW = 16
       var ix = P.x + padW
       var iw = P.w - padW * 2
-      var cy = P.y + 7
-      drawStr(g, font, '닉네임 변경', ix, cy, TH.inkGold, false)
+      var cy = P.y + 22
+      pfL(g, font, '닉네임 변경', ix, cy, 14, PF_GOLD_HI, false)
       var cntTxt = String(state.nick).length + '/16'
-      drawRightStr(g, font, cntTxt, ix + iw, cy, String(state.nick).length > 16 ? TH.danger : TH.inkFaint, false)
-      cy += 13
+      pfR(g, font, cntTxt, ix + iw, cy, 11, String(state.nick).length > 16 ? PF_SOFT_RED : PF_DIM, false)
+      cy += 22
 
-      // 입력칸 배경
-      if (!drawPanel(g, ix - 2, cy - 2, iw + 4, 18, 'well')) {
-        fillRect(g, ix - 2, cy - 2, iw + 4, 18, TH.slot)
-        boxBorder(g, ix - 2, cy - 2, iw + 4, 18, TH.paperEdge)
-      }
+      // 입력칸 판
+      pfRound(g, ix, cy, iw, 26, 8, pfAlpha(pfCol(8, 10, 16), 0.85))
+      pfRing(g, ix, cy, iw, 26, 8, 1, pfAlpha(PF_GOLD, 0.36))
       if (nickBox) {
         try {
-          nickBox.setX(Math.round(LZ.ox + ix * LZ.k))
-          nickBox.setY(Math.round(LZ.oy + (cy - 1) * LZ.k))
-          nickBox.setWidth(Math.max(16, Math.round(iw * LZ.k)))
+          nickBox.setX(Math.round(PF_LAY.ox + (ix + 8) * PF_LAY.k))
+          nickBox.setY(Math.round(PF_LAY.oy + (cy + 8) * PF_LAY.k))
+          nickBox.setWidth(Math.max(24, Math.round((iw - 16) * PF_LAY.k)))
+          nickBox.setHeight(Math.max(8, Math.round(16 * PF_LAY.k)))
           nickBox.visible = true
         } catch (e) { }
       }
-      cy += 20
+      cy += 38
 
       var cd = nickCdLeft()
       var hint = state.editErr ? state.editErr : (cd > 0 ? (cd + '초 뒤에 바꿀 수 있어요') : '한글/영문/숫자/_/공백 1~16자')
-      var hcol = state.editErr ? TH.danger : (cd > 0 ? TH.inkRed : TH.inkFaint)
-      drawStr(g, font, fitText(font, hint, iw), ix, cy, hcol, false)
-      cy += 13
+      var hcol = state.editErr ? PF_SOFT_RED : (cd > 0 ? PF_SOFT_RED : PF_DIM)
+      pfL(g, font, pfFit(font, hint, iw, 11.5), ix, cy, 11.5, hcol, false)
+      cy += 20
 
-      // 취소 · 저장
       var canSave = cd <= 0
-      var btnH = 16
-      var bw = Math.floor((iw - 4) / 2)
+      var btnH = 30
+      var bw = Math.floor((iw - 8) / 2)
       var cHov = hit(mx, my, ix, cy, bw, btnH)
-      var sHov = hit(mx, my, ix + bw + 4, cy, iw - bw - 4, btnH)
-      drawBtn(g, font, ix, cy, bw, btnH, '취소', { kind: 'wood', hovered: cHov })
-      drawBtn(g, font, ix + bw + 4, cy, iw - bw - 4, btnH, '저장',
-        { kind: 'gold', hovered: sHov, active: canSave })
+      var sHov = hit(mx, my, ix + bw + 8, cy, iw - bw - 8, btnH)
+      pfGlass(g, ix, cy, bw, btnH, btnH / 2, pfCol(30, 34, 40), cHov ? 0.82 : 0.62, PF_WHITE, cHov ? 0.36 : 0.22, 1, false)
+      pfC(g, font, '취소', ix + bw / 2, cy + btnH / 2 - 0.5, 12, pfCol(232, 238, 246), false)
       clickAreas.push({ x: ix, y: cy, w: bw, h: btnH, fn: function () { closeNickEditor(true) } })
-      if (canSave) clickAreas.push({ x: ix + bw + 4, y: cy, w: iw - bw - 4, h: btnH, fn: saveNickEdit })
-      else hoverTip = [{ text: cd + '초 뒤에 닉네임을 바꿀 수 있어요', color: TH.danger }]
-    }
-
-    // ── 오른쪽 위 : 생활 숙련 ────────────────────────────────────
-    function drawSkillCell(g, font, x, y, w, h, sk) {
-      if (!sk) return
-      if (!drawPanel(g, x, y, w, h, 'well')) {
-        fillRect(g, x, y, w, h, TH.slot)
-        boxBorder(g, x, y, w, h, TH.paperEdge)
-      }
-      try {
-        var st = displayStackOf(sk.icon)
-        if (st) g.renderItem(st, x + 3, y + 3)
-      } catch (e) { }
-      drawStr(g, font, fitText(font, sk.name, 34), x + 22, y + 3, TH.inkSoft, false)
-      drawRightStr(g, font, sk.known ? ('Lv.' + sk.level) : 'Lv.—', x + w - 4, y + 3, sk.known ? TH.ink : TH.inkFaint, false)
-      drawBar(g, x + 22, y + 14, w - 26, 5, sk.pct, 'mint')
-    }
-
-    function drawLifeCard(g, font, mx, my) {
-      drawPanel(g, RX, LIFE_Y, RW, LIFE_H, 'card')
-      txIcon(g, 'sprout', RX + 6, LIFE_Y + 4, 12)
-      drawStr(g, font, '생활 숙련', RX + 22, LIFE_Y + 6, TH.ink, false)
-      var lw = textWidth(font, '생활 숙련')
-      var tot = lifeTotal()
-      drawStr(g, font, tot >= 0 ? ('Lv.' + tot) : 'Lv.—', RX + 22 + lw + 6, LIFE_Y + 6, TH.inkGold, false)
-      var tr = lifeTier()
-      if (tr) {
-        var tw0 = textWidth(font, tr) + 14
-        drawPill(g, font, RX + RW - 6 - tw0, LIFE_Y + 4, tw0, 13, tr, 'mint')
-      }
-      var list = lifeSkillsList()
-      for (var i = 0; i < 6; i++) {
-        var col = i % 3
-        var row = Math.floor(i / 3)
-        drawSkillCell(g, font, RX + 6 + col * 104, LIFE_Y + 18 + row * 25, 100, 22, list[i])
-      }
-    }
-
-    // ── 오른쪽 아래 : 칭호 도감 ─────────────────────────────────
-    // 잠긴 칭호 툴팁 — 어떻게 얻는지 · 진행률 · 남은 양 · 관리자 부여 전용
-    function trackerTip(t) {
-      var tk = trackKind(t)
-      if (tk === 'hidden') {
-        return [{ text: '???', color: TH.purple }, { text: '비밀 칭호 · 조건 미공개', color: TH.inkSoft },
-        { text: '조건을 달성하면 공개됩니다', color: TH.ink }]
-      }
-      var tip = [{ text: t.name + (t.hidden ? ' [비밀]' : ''), color: inkSafe(colorInt(t.color)) }]
-      if (t.desc) tip.push({ text: t.desc, color: TH.ink })
-      tip.push({ text: '상태: 미보유', color: TH.grey })
-      if (isTrackable(t)) {
-        var d = progressInfo(t)
-        tip.push({ text: '조건: ' + howText(t), color: TH.inkGold })
-        tip.push({ text: '진행도: ' + progressLabel(t), color: TH.inkGreen })
-        tip.push({ text: '남은 양: ' + Math.max(0, d.need - d.cur), color: TH.inkSoft })
-      } else if (tk === 'admin') {
-        tip.push({ text: '관리자 부여 전용', color: TH.inkGold })
-        tip.push({ text: '직접 획득 조건이 없는 칭호예요', color: TH.inkSoft })
+      if (canSave) {
+        pfGlow(g, ix + bw + 8 + (iw - bw - 8) / 2, cy + btnH / 2, (iw - bw - 8) * 0.5, btnH * 0.9, PF_GOLD, sHov ? 0.42 : 0.28)
+        pfRound(g, ix + bw + 8, cy, iw - bw - 8, btnH, btnH / 2, pfCol(236, 190, 108))
+        pfRound(g, ix + bw + 18, cy + 2, iw - bw - 28, btnH * 0.44, btnH * 0.22, pfAlpha(pfCol(255, 245, 220), 0.42))
+        pfC(g, font, '저장', ix + bw + 8 + (iw - bw - 8) / 2, cy + btnH / 2 - 0.5, 12.5, PF_INK, false)
+        clickAreas.push({ x: ix + bw + 8, y: cy, w: iw - bw - 8, h: btnH, fn: saveNickEdit })
       } else {
-        tip.push({ text: '조건: ' + howText(t), color: TH.inkGold })
+        pfRound(g, ix + bw + 8, cy, iw - bw - 8, btnH, btnH / 2, pfAlpha(PF_WHITE, 0.06))
+        pfRing(g, ix + bw + 8, cy, iw - bw - 8, btnH, btnH / 2, 1, pfAlpha(PF_WHITE, 0.14))
+        pfC(g, font, '저장', ix + bw + 8 + (iw - bw - 8) / 2, cy + btnH / 2 - 0.5, 12.5, PF_DIM, false)
+        hoverTip = [{ text: cd + '초 뒤에 닉네임을 바꿀 수 있어요', color: PF_SOFT_RED }]
       }
-      return tip
-    }
-
-    // 진행률 트래커 목록 — 잠긴 칭호를 '지금 달성에 가까운 순'으로
-    //   진행률 있는 조건 칭호(높은 % 먼저) → 진행률 없는 조건 칭호 → 관리자 부여 전용 → 비밀
-    function trackerList() {
-      var q = String(state.search || '').replace(/^\s+|\s+$/g, '').toLowerCase()
-      var out = []
-      for (var i = 0; i < state.titles.length; i++) {
-        var t = state.titles[i]
-        if (t.name === '없음' || isOwned(t)) continue
-        if (q) {
-          if (t.hidden) continue
-          if (String(t.name).toLowerCase().indexOf(q) < 0) continue
-        }
-        out.push({ t: t, i: i })
-      }
-      function rank(o) {
-        var k = trackKind(o.t)
-        if (k === 'hidden') return 3
-        if (k === 'admin') return 2
-        return isTrackable(o.t) ? 0 : 1
-      }
-      out.sort(function (a, b) {
-        var ra = rank(a)
-        var rb = rank(b)
-        if (ra !== rb) return ra - rb
-        if (ra === 0) {
-          var pa = progressPct(a.t)
-          var pb = progressPct(b.t)
-          if (pb !== pa) return pb - pa
-        }
-        return a.i - b.i
-      })
-      var res = []
-      for (var j = 0; j < out.length; j++) res.push(out[j].t)
-      return res
-    }
-
-    // ── 진행률 트래커 한 줄 (전체 너비 304 × 27) ───────────────────
-    var TR_H = 27
-    var TR_STEP = 29
-    function drawTrackerRow(g, font, t, bx, by, mx, my) {
-      var w = GW
-      var h = TR_H
-      var sel = (t.name === state.view)
-      var inView = my >= GY && my <= GY + GH
-      var hov = !state.editing && inView && hit(mx, my, bx, by, w, h)
-      var tone = sel ? 'cardSel' : 'card'
-      if (!drawPanel(g, bx, by, w, h, tone)) {
-        vgrad(g, bx, by, w, h, (0xFFD5CAB4 | 0), (0xFFC1B59D | 0))
-        boxBorder(g, bx, by, w, h, sel ? TH.sage : TH.paperEdge)
-      }
-      if (t.hidden) fillRect(g, bx + 2, by + 2, w - 4, h - 4, withAlpha(0xFF2A2530, 42))
-      if (hov && !sel) fillRect(g, bx + 2, by + 2, w - 4, h - 4, (0x22F4F1EA | 0))
-
-      var md = 20
-      var mcx = bx + 14
-      var mcy = by + 13
-      var tk = trackKind(t)
-      var trk = isTrackable(t)
-      if (tk === 'hidden') {
-        drawMedal(g, mcx, mcy, md, 'minecraft:ender_eye', 'hidden')
-        drawLock(g, mcx, mcy, 10)
-      } else {
-        drawMedal(g, mcx, mcy, md, iconOf(t), sel ? 'selected' : 'locked')
-      }
-
-      var tx = bx + 27
-      var right = bx + w - 5
-      var nameCol = (tk === 'hidden') ? TH.grey : inkSafe(colorInt(t.color))
-      var rightTxt = ''
-      var rightCol = TH.inkGold
-      if (tk === 'hidden') { rightTxt = '비밀 칭호'; rightCol = TH.inkPurple }
-      else if (trk) { rightTxt = progressLabel(t); rightCol = TH.inkGold }
-      else if (tk === 'admin') { rightTxt = '관리자 부여 전용'; rightCol = TH.inkSoft }
-      var rw = rightTxt ? textWidth(font, rightTxt) : 0
-      var nameMax = right - rw - (rw > 0 ? 6 : 0) - tx
-      drawStr(g, font, fitText(font, (tk === 'hidden') ? '???' : t.name, nameMax), tx, by + 2, nameCol, false)
-      if (rightTxt) drawRightStr(g, font, rightTxt, right, by + 2, rightCol, false)
-
-      // 둘째 줄 — 어떻게 얻는지
-      var howCol = (tk === 'cond' || tk === 'fish') ? TH.inkSoft : TH.inkFaint
-      drawStr(g, font, fitText(font, rowHow(t), right - tx), tx, by + 12, howCol, false)
-
-      // 진행 바 — 실제 진행률이 있는 조건 칭호만 (관리자 부여 전용은 바 없음)
-      if (trk) drawBar(g, tx, by + 21, right - tx - 1, 4, progressPct(t), 'red')
-
-      if (hov) hoverTip = trackerTip(t)
-      if (!state.editing) {
-        clickAreas.push({
-          x: bx, y: Math.max(GY, by), w: w, h: Math.min(GY + GH, by + h) - Math.max(GY, by),
-          fn: (function (item) { return function () { state.view = item.name } })(t)
-        })
-      }
-    }
-
-    function drawTitleCard(g, font, t, bx, by, mx, my) {
-      var w = CARD_W
-      var h = CARD_H
-      var owned = isOwned(t)
-      var sel = (t.name === state.view)
-      var equipped = (t.name === state.title)
-      var willEquip = (t.name === state.pending) && !equipped
-      var inView = my >= GY && my <= GY + GH
-      var hov = !state.editing && inView && hit(mx, my, bx, by, w, h)
-
-      var tone = sel ? 'cardSel' : (equipped ? 'cardOn' : 'card')
-      if (!drawPanel(g, bx, by, w, h, tone)) {
-        vgrad(g, bx, by, w, h, (0xFFD5CAB4 | 0), (0xFFC1B59D | 0))
-        boxBorder(g, bx, by, w, h, sel || equipped ? TH.sage : TH.paperEdge)
-      }
-      if (!owned) fillRect(g, bx + 2, by + 2, w - 4, h - 4, withAlpha(t.hidden ? 0xFF2A2530 : 0xFF8E8674, 42))
-      if (hov && !sel) fillRect(g, bx + 2, by + 2, w - 4, h - 4, (0x22F4F1EA | 0))
-
-      var md = 20
-      var mcx = bx + 4 + 10
-      var mcy = by + 14
-      if (t.hidden && !owned) {
-        drawMedal(g, mcx, mcy, md, 'minecraft:ender_eye', 'hidden')
-        drawLock(g, mcx, mcy, 10)
-      } else {
-        drawMedal(g, mcx, mcy, md, iconOf(t), sel ? 'selected' : (equipped ? 'equipped' : (owned ? '' : (t.hidden ? 'hidden' : 'locked'))))
-      }
-
-      var tx = bx + 27
-      var tw = bx + w - 4 - tx
-      var tk = trackKind(t)
-      var trk = isTrackable(t)
-      var nameCol = owned ? inkSafe(colorInt(t.color)) : (t.hidden ? TH.inkPurple : TH.grey)
-      if (t.name === '없음') nameCol = TH.ink
-      var nameTxt = fitText(font, (t.hidden && !owned) ? '???' : t.name, tw)
-      drawStr(g, font, nameTxt, tx, by + 3, nameCol, false)
-
-      var st = '미보유'
-      var stc = TH.inkFaint
-      if (t.name === '없음') { st = equipped ? '장착 중' : '기본'; stc = TH.inkSoft }
-      else if (owned) { st = '보유'; stc = TH.inkGreen }
-      if (t.hidden && !owned) { st = '비밀'; stc = TH.inkPurple }
-      else if (tk === 'admin') { st = '관리자 부여'; stc = TH.inkFaint }
-      if (willEquip) { st = '적용 예정'; stc = TH.inkGold }
-      if (equipped) { st = '장착 중'; stc = TH.inkGold }
-      fillRect(g, tx, by + 16, 4, 4, stc)
-      drawStr(g, font, fitText(font, st, tw - 7), tx + 7, by + 13, stc, false)
-      // 잠긴 칭호 진행률 — 숫자% + 가는 진행 바 (진행률이 실제로 있는 조건 칭호만)
-      if (trk) drawRightStr(g, font, progressPct(t) + '%', bx + w - 4, by + 13, TH.inkGold, false)
-      if (trk) drawBar(g, tx, by + 21, w - 8 - 27, 5, progressPct(t), 'red')
-
-      if (hov) {
-        if (t.hidden && !owned) {
-          hoverTip = [{ text: '???', color: TH.purple }, { text: '비밀 칭호 · 조건 미공개', color: TH.inkSoft },
-          { text: '조건을 달성하면 공개됩니다', color: TH.ink }]
-        } else if (!owned) {
-          hoverTip = trackerTip(t)
-        } else {
-          var tip = [{ text: t.name + (t.hidden ? ' [비밀]' : ''), color: inkSafe(colorInt(t.color)) }]
-          if (t.desc) tip.push({ text: t.desc, color: TH.ink })
-          tip.push({ text: '상태: ' + (equipped ? '착용중' : '보유함'), color: TH.inkGreen })
-          tip.push({ text: '조건: ' + formatCondText(t.mode, t.cond), color: TH.inkGold })
-          hoverTip = tip
-        }
-      }
-
-      if (!state.editing) {
-        clickAreas.push({
-          x: bx, y: Math.max(GY, by), w: w, h: Math.min(GY + GH, by + h) - Math.max(GY, by),
-          fn: (function (item) {
-            return function () {
-              state.view = item.name
-              if (isOwned(item)) state.pending = item.name
-            }
-          })(t)
-        })
-      }
-    }
-
-    function drawDetail(g, font, mx, my) {
-      var t = findTitle(state.view) || findTitle('없음')
-      drawPanel(g, DX, DY, DW, DH, 'cardHi')
-
-      var owned = isOwned(t)
-      var md = 34
-      var mcx = DX + 5 + 17
-      var mcy = DY + 26
-      if (t) {
-        if (t.hidden && !owned) {
-          drawMedal(g, mcx, mcy, md, 'minecraft:ender_eye', 'hidden')
-          drawLock(g, mcx, mcy, 15)
-        } else {
-          drawMedal(g, mcx, mcy, md, iconOf(t), owned ? (t.name === state.pending ? 'selected' : 'equipped') : (t.hidden ? 'hidden' : 'locked'))
-        }
-      }
-
-      var bW = 62
-      var bH = 16
-      var bX = DX + DW - 5 - bW
-      var bY = DY + Math.round((DH - bH) / 2)
-      var saveHov = hit(mx, my, bX, bY, bW, bH)
-      drawBtn(g, font, bX, bY, bW, bH, '적용·저장', { kind: 'gold', hovered: saveHov })
-      if (saveHov && !state.editing) hoverTip = [{ text: '칭호를 저장하고 창을 닫습니다', color: TH.inkSoft }]
-      if (!state.editing) clickAreas.push({ x: bX, y: bY, w: bW, h: bH, fn: saveAndClose })
-
-      var tx = DX + 5 + md + 7
-      var tw = bX - 6 - tx
-      if (tw < 16) tw = 16
-
-      var tk = trackKind(t)
-      var trk = isTrackable(t)
-
-      // 이름 + 진행률 (N / M · P%)
-      var rightTxt = trk ? progressLabel(t) : ''
-      var rw = rightTxt ? textWidth(font, rightTxt) : 0
-      var nameTxt = t ? ((t.hidden && !owned) ? '??? (비밀 칭호)' : t.name) : '없음'
-      drawStr(g, font, fitText(font, nameTxt, rw ? tw - rw - 6 : tw), tx, DY + 5, t ? inkSafe(colorInt(t.color)) : TH.ink, false)
-      if (rightTxt) drawRightStr(g, font, rightTxt, tx + tw, DY + 5, TH.inkGold, false)
-
-      // 상태 알약
-      var stateTxt = ''
-      var tone = 'plain'
-      var stCol = TH.inkSoft
-      if (!t || t.name === '없음') {
-        stateTxt = '칭호 없이 표시'
-        tone = 'plain'
-        stCol = TH.inkSoft
-      } else if (owned) {
-        if (t.name === state.pending) { stateTxt = '착용 중'; tone = 'mint' }
-        else { stateTxt = '보유 중'; tone = 'plain'; stCol = TH.inkGreen }
-      } else if (tk === 'hidden') {
-        stateTxt = '미보유 · 비밀 칭호'
-        stCol = TH.inkPurple
-      } else if (tk === 'admin') {
-        stateTxt = '미보유 · 관리자 부여 전용'
-        stCol = TH.inkRed
-      } else if (trk) {
-        stateTxt = '미보유 · 조건 달성 시 자동 해금'
-        stCol = TH.inkRed
-      } else {
-        stateTxt = '미보유 · 적용할 수 없습니다'
-        stCol = TH.inkRed
-      }
-      var chipW = Math.min(tw, textWidth(font, stateTxt) + 14)
-      drawPill(g, font, tx, DY + 16, chipW, 11, stateTxt, tone, stCol)
-
-      // 어떻게 얻는지 · 진행 바
-      if (t) {
-        if (trk) {
-          drawStr(g, font, fitText(font, '조건: ' + howText(t), tw), tx, DY + 29, TH.inkSoft, false)
-          drawBar(g, tx, DY + 40, tw, 5, progressPct(t), 'red')
-        } else if (tk === 'admin') {
-          drawStr(g, font, fitText(font, '관리자가 직접 지급하는 칭호예요', tw), tx, DY + 29, TH.inkSoft, false)
-        } else if (tk === 'hidden') {
-          drawStr(g, font, fitText(font, '조건을 달성하면 공개됩니다', tw), tx, DY + 29, TH.inkSoft, false)
-        } else {
-          var lines = []
-          if (!owned) lines = [fitText(font, '조건: ' + formatCondText(t.mode, t.cond), tw)]
-          else if (t.desc) lines = wrapLines(font, t.desc, tw, 2)
-          for (var i = 0; i < lines.length; i++) {
-            drawStr(g, font, lines[i], tx, DY + 29 + i * 9, TH.inkSoft, false)
-          }
-        }
-      }
-    }
-
-    function drawTitleBook(g, font, mx, my) {
-      drawPanel(g, RX, BOOK_Y, RW, BOOK_H, 'card')
-      var cnt = counts()
-      // 머리줄 — 별 글리프 + 칭호 도감 + 보유 N / 전체 M (+ 진행 중 K) + 검색칸
-      if (!txGlyph(g, 'star', GX, 111, 10)) fillRect(g, GX + 2, 113, 6, 6, TH.inkGold)
-      drawStr(g, font, '칭호 도감', GX + 13, 112, TH.ink, false)
-      var sumX = GX + 13 + textWidth(font, '칭호 도감') + 6
-      var sumAvail = 410 - sumX
-      var sumTxt = '보유 ' + cnt.owned + ' / 전체 ' + cnt.total
-      var sumTail = (cnt.track > 0) ? (' · 진행 중 ' + cnt.track) : ''
-      if (textWidth(font, sumTxt + sumTail) > sumAvail) sumTail = ''
-      if (textWidth(font, sumTxt) > sumAvail) sumTxt = cnt.owned + ' / ' + cnt.total
-      drawStr(g, font, sumTxt, sumX, 112, TH.inkGold, false)
-      if (sumTail) drawStr(g, font, sumTail, sumX + textWidth(font, sumTxt), 112, TH.inkSoft, false)
-
-      var sfX = 416, sfY = 110, sfW = 88, sfH = 14
-      if (!drawPanel(g, sfX, sfY, sfW, sfH, 'well')) {
-        fillRect(g, sfX, sfY, sfW, sfH, TH.slot)
-        boxBorder(g, sfX, sfY, sfW, sfH, TH.paperEdge)
-      }
-      if (!txGlyph(g, 'search', sfX + 3, sfY + 2, 10)) fillCircle(g, sfX + 7, sfY + 6, 3, TH.inkSoft)
-      if (searchBox) {
-        try {
-          searchBox.setX(Math.round(LZ.ox + (sfX + 15) * LZ.k))
-          searchBox.setY(Math.round(LZ.oy + (sfY + 1) * LZ.k))
-          searchBox.setWidth(Math.max(16, Math.round((sfW - 19) * LZ.k)))
-        } catch (eS) { }
-      }
-      if (!state.search) drawStr(g, font, fitText(font, '칭호 검색', sfW - 20), sfX + 15, sfY + 3, TH.inkFaint, false)
-
-      // 필터 탭 — 전체 / 보유 / 미보유 / 진행률(잠긴 칭호 진행률 트래커)
-      var fl = ['전체', '보유', '미보유', '진행률']
-      var fv = ['all', 'owned', 'locked', 'track']
-      for (var i = 0; i < fl.length; i++) {
-        var bx = GX + i * 53
-        var by = 127
-        var bw = 51
-        var bh = 14
-        var on = (state.filter === fv[i])
-        var hov = !state.editing && hit(mx, my, bx, by, bw, bh)
-        var reg = on ? W.tab_on : (hov ? W.tab_hover : W.tab_off)
-        if (!txNineWScale(g, reg, bx, by, bw, bh)) {
-          vgrad(g, bx, by, bw, bh, on ? (0xFF668951 | 0) : (0xFFD5C9B2 | 0), on ? (0xFF3D562F | 0) : (0xFFBEB29A | 0))
-          boxBorder(g, bx, by, bw, bh, on ? TH.sageDk : TH.paperEdge)
-        }
-        drawCenterStr(g, font, fl[i], bx + Math.floor(bw / 2), by + 3, on ? TH.offwhite : (hov ? TH.ink : TH.inkSoft), false)
-        if (!state.editing) {
-          clickAreas.push({
-            x: bx, y: by, w: bw, h: bh,
-            fn: (function (v) { return function () { state.filter = v; state.scroll = 0 } })(fv[i])
-          })
-        }
-        if (hov && fv[i] === 'track') hoverTip = [{ text: '잠긴 칭호 진행률 트래커', color: TH.inkGold }, { text: '획득 조건 · 현재 진행률 · 진행 바', color: TH.inkSoft }, { text: '관리자 지급 칭호는 관리자 부여 전용으로 표시', color: TH.inkSoft }]
-      }
-
-      // 목록 — 전체/보유/미보유 = 3열 카드 · 진행률 = 잠긴 칭호 트래커 한 줄씩
-      var isTrack = (state.filter === 'track')
-      var list = isTrack ? trackerList() : visibleTitles()
-      var cols = 3
-      var rows = isTrack ? list.length : Math.ceil(list.length / cols)
-      var contentH = isTrack ? (rows * TR_STEP) : (rows * (CARD_H + CARD_GAP_Y))
-      state.maxScroll = Math.max(0, contentH - GH)
-      if (state.scroll > state.maxScroll) state.scroll = state.maxScroll
-      if (state.scroll < 0) state.scroll = 0
-      if (list.length === 0) {
-        var emptyTxt = state.search ? '검색 결과가 없어요.' : (isTrack ? '모든 칭호를 보유 중이에요.' : '해당하는 칭호가 없어요.')
-        drawStr(g, font, emptyTxt, GX + 4, GY + 8, TH.inkFaint, false)
-      }
-      var sc0x = Math.round(LZ.ox + GX * LZ.k)
-      var sc0y = Math.round(LZ.oy + GY * LZ.k)
-      var sc1x = Math.round(LZ.ox + (GX + GW) * LZ.k)
-      var sc1y = Math.round(LZ.oy + (GY + GH) * LZ.k)
-      var clipped = false
-      try { g.enableScissor(sc0x, sc0y, sc1x, sc1y); clipped = true } catch (eSc) { clipped = false }
-      try {
-        for (var j = 0; j < list.length; j++) {
-          if (isTrack) {
-            var ry = GY + j * TR_STEP - state.scroll
-            if (ry + TR_H < GY || ry > GY + GH) continue
-            drawTrackerRow(g, font, list[j], GX, ry, mx, my)
-          } else {
-            var col = j % cols
-            var row = Math.floor(j / cols)
-            var cx = GX + col * CARD_STEP_X
-            var cy = GY + row * (CARD_H + CARD_GAP_Y) - state.scroll
-            if (cy + CARD_H < GY || cy > GY + GH) continue
-            drawTitleCard(g, font, list[j], cx, cy, mx, my)
-          }
-        }
-      } finally {
-        if (clipped) { try { g.disableScissor() } catch (eSc2) { } }
-      }
-      drawScroll(g, 501, GY, GH, state.scroll, state.maxScroll, 3)
-      drawDetail(g, font, mx, my)
-    }
-
-    // ── 상단 바 ─────────────────────────────────────────────────
-    function openManage() {
-      try { mc.setScreen(null) } catch (e0) { }
-      var sent = false
-      try {
-        if (mc.player && mc.player.connection && typeof mc.player.connection.sendCommand === 'function') {
-          mc.player.connection.sendCommand('프로필 관리')
-          sent = true
-        }
-      } catch (e1) { }
-      if (!sent) {
-        try {
-          mc.player.connection.sendUnsignedCommand('프로필 관리')
-          sent = true
-        } catch (e2) { }
-      }
-      if (!sent) {
-        setNote('칭호 관리는 /프로필 관리 로 열 수 있어요 (OP 전용)')
-        try { mc.setScreen(screen) } catch (e3) { }
-      }
-    }
-
-    function drawHeader(g, font, mx, my) {
-      txIcon(g, 'knight', 10, 5, 16)
-      drawStr(g, font, '프로필', 30, 10, TH.ink, false)
-      fillRect(g, 72, 9, 1, 12, withAlpha(TH.paperEdge, 150))
-      var nx = 78
-      var nickTxt = fitText(font, state.nick || '???', 70)
-      drawStr(g, font, nickTxt, nx, 10, TH.inkSoft, false)
-      nx += textWidth(font, nickTxt) + 6
-      var tname = state.pending
-      if (tname && tname !== '없음') {
-        var label = (state.serverMode && state.displayMode === 'plain') ? tname : ('[' + tname + ']')
-        var cw = Math.min(130, textWidth(font, label) + 14)
-        if (nx + cw < 420) drawPill(g, font, nx, 8, cw, 14, label, 'mint')
-      }
-
-      var mgX = 435, mgY = 7, mgW = 54, mgH = 16
-      var mgHov = hit(mx, my, mgX, mgY, mgW, mgH)
-      drawBtn(g, font, mgX, mgY, mgW, mgH, '칭호 관리', { kind: 'wood', hovered: mgHov })
-      if (mgHov) hoverTip = [{ text: '칭호 관리 (OP 전용)', color: TH.inkGold }]
-      if (!state.editing) clickAreas.push({ x: mgX, y: mgY, w: mgW, h: mgH, fn: openManage })
-
-      var cs = 14
-      var cx0 = 494
-      var cy0 = 8
-      var chov = hit(mx, my, cx0, cy0, cs, cs)
-      drawClose(g, cx0, cy0, cs, chov)
-      clickAreas.push({ x: cx0, y: cy0, w: cs, h: cs, fn: function () { mc.setScreen(null) } })
-    }
-
-    // ── 왼쪽 9탭 (인벤토리와 똑같은 모양 · Map_Client_v1 의 다리를 그대로 쓴다) ──
-    function drawTabOne(g, font, x, y, tab, sel, hov) {
-      var ox = sel ? -4 : 0
-      var ow = sel ? TAB_W + 4 : TAB_W
-      var bx = x + ox
-      var reg = sel ? W.tab_on : (hov ? W.tab_hover : W.tab_off)
-      if (!txNineWScale(g, reg, bx, y, ow, TAB_H)) {
-        fillRect(g, bx, y, ow, TAB_H, sel ? TH.sage : TH.paperHi)
-        boxBorder(g, bx, y, ow, TAB_H, sel ? TH.sageDk : TH.paperEdge)
-      }
-      txIcon(g, tab.glyph, bx + Math.round((ow - 16) / 2), y + 1, 16)
-      drawCenterStr(g, font, fitText(font, tab.label, ow - 4), bx + Math.round(ow / 2), y + TAB_H - 10,
-        sel ? TH.offwhite : (hov ? TH.ink : TH.inkSoft), false)
-    }
-
-    function dockRectY(i, tabCount) {
-      var n = (tabCount && tabCount > 0) ? tabCount : sideTabsNow().length
-      if (i === n - 1) return WIN_H - DOCK_BOTTOM - TAB_H
-      return DOCK_TOP + i * TAB_STEP
-    }
-
-    function drawDock(g, font, mx, my) {
-      var dockX = -TAB_W
-      var i = 0
-      var hovIdx = -1
-      var rects = []
-      var tabs = sideTabsNow()
-      var n = tabs.length
-      for (i = 0; i < n; i++) {
-        var r = { x: dockX, y: dockRectY(i, n), w: TAB_W, h: TAB_H }
-        rects.push(r)
-        var sel = (tabs[i].id === 'character')
-        var hov = !sel && hit(mx, my, r.x, r.y, r.w, r.h)
-        if (hov) { hovIdx = i; continue }
-        drawTabOne(g, font, r.x, r.y, tabs[i], sel, false)
-      }
-      if (hovIdx >= 0) drawTabOne(g, font, rects[hovIdx].x, rects[hovIdx].y, tabs[hovIdx], false, true)
-      for (i = 0; i < n; i++) {
-        if (tabs[i].id === 'character') continue
-        var ar = rects[i]
-        clickAreas.push({ x: ar.x, y: ar.y, w: ar.w, h: ar.h, fn: makeTabSwitch(tabs[i].id) })
-      }
-    }
-
-    function makeTabSwitch(id) {
-      return function () { switchTab(id) }
-    }
-
-    function switchTab(id) {
-      var core = null
-      var cli = null
-      var ps = null
-      var pc = null
-      if (id === 'character') return true
-      try { core = global.MapCore; cli = core ? core.cli : null } catch (e0) { cli = null }
-      if (cli && typeof cli.tapTab === 'function') {
-        try { if (cli.tapTab(id)) return true } catch (e1) { }
-      }
-      // 폴백 — Life_Client_v18 이 없을 때도 탭이 동작하게 (Map_Client_v1 과 같은 순서)
-      if (id === 'shop') {
-        try { try { if (global.UiLoading) global.UiLoading.beforeChannel('shop:refresh') } catch (eUL) {}; mc.player.sendData('shop:refresh', {}); return true } catch (e3) { }
-        return runCmd('상점')
-      }
-      if (id === 'trade') return runCmd('경매')
-      if (id === 'mail') return runCmd('우편함')
-      if (id === 'life') {
-        try { try { if (global.UiLoading) global.UiLoading.beforeChannel('life:request_open') } catch (eUL) {}; mc.player.sendData('life:request_open', {}); return true } catch (e4) { }
-        return runCmd('생활')
-      }
-      if (id === 'stats' || id === 'skill' || id === 'codex' || id === 'menu') {
-        try {
-          var mc0 = global.MenuCore
-          if (mc0 && mc0.cli && typeof mc0.cli.openTab === 'function') { if (mc0.cli.openTab(id)) return true }
-        } catch (eM) { }
-        if (id === 'menu') return runCmd('메뉴')
-        return false
-      }
-      if (id === 'map') {
-        // 지도는 RRPG 대륙지도 하나로 통일 (2026-12-20)
-        try {
-          var rw = global.RRPGWorld
-          if (rw && rw.cli && typeof rw.cli.open === 'function') { if (rw.cli.open()) return true }
-        } catch (eR) { }
-        return runCmd('대륙지도')
-      }
-      if (id === 'party') {
-        try {
-          ps = global.PartyShared
-          pc = ps ? ps.cli : null
-          if (pc && typeof pc.requestOpen === 'function' && pc.requestOpen()) return true
-        } catch (e6) { }
-        return runCmd('파티')
-      }
-      if (id === 'attendance') return runCmd('출석')
-      if (id === 'ranking') return runCmd('랭킹')
-      return false
-    }
-
-    function drawBackdrop(g) {
-      try { txNineScale(g, 'frame', N9.shadow, -6, -5, WIN_W + 12, WIN_H + 14) } catch (e0) { }
-      drawPanel(g, 0, 0, WIN_W, WIN_H, 'win')
-      fillRect(g, 12, 3, WIN_W - 24, 1, (0x33FFF7E8 | 0))
     }
 
     function saveAndClose() {
@@ -2535,30 +3065,29 @@
       mc.setScreen(null)
     }
 
-    // ── 화면 ───────────────────────────────────────────────────
+    // ── 화면 ───────────────────────────────────────────────────────
     var screen = null
 
     function openProfileScreen() {
       return new JavaAdapter(McScreen, {
         init() {
           this.super$init()
-          var L = pLayout(this.width, this.height)
-          searchBox = new McEditBox(this.font, Math.round(L.ox + 431 * L.k), Math.round(L.oy + 111 * L.k), Math.max(20, Math.round(69 * L.k)), 12, Text.of(''))
+          var L = pfLayout(this.width, this.height)
+          searchBox = new McEditBox(this.font, Math.round(L.ox + 1330 * L.k), Math.round(L.oy + 342 * L.k), Math.max(20, Math.round(136 * L.k)), 12, Text.of(''))
           searchBox.setMaxLength(16)
           searchBox.setValue(String(state.search || ''))
           try { searchBox.setBordered(false) } catch (eB0) { }
           try { searchBox.setHint(Text.of('')) } catch (eH) { }
-          try { searchBox.setTextColor((0xFF2E2A22 | 0)) } catch (eT) { }
+          try { searchBox.setTextColor((0xFFE8ECF6 | 0)) } catch (eT) { }
           this.addRenderableWidget(searchBox)
 
-          // 닉네임 입력칸 — 연필 버튼을 누를 때 무대 자리로 옮겨 그린다
-          nickBox = new McEditBox(this.font, Math.round(L.ox + 24 * L.k), Math.round(L.oy + 58 * L.k), Math.max(40, Math.round(136 * L.k)), 12, Text.of(''))
+          nickBox = new McEditBox(this.font, Math.round(L.ox + 330 * L.k), Math.round(L.oy + 420 * L.k), Math.max(40, Math.round(232 * L.k)), 12, Text.of(''))
           nickBox.setMaxLength(16)
           nickBox.setValue(state.nick)
           nickBox.visible = false
           try { nickBox.setBordered(false) } catch (eB1) { }
           try { nickBox.setHint(Text.of('')) } catch (eH2) { }
-          try { nickBox.setTextColor((0xFF2E2A22 | 0)) } catch (eT2) { }
+          try { nickBox.setTextColor((0xFFE8ECF6 | 0)) } catch (eT2) { }
           this.addRenderableWidget(nickBox)
         },
 
@@ -2571,7 +3100,13 @@
 
         render(g, mx, my, partialTick) {
           this.super$renderBackground(g, mx, my, partialTick)
-          var L = pLayout(this.width, this.height)
+          var sw = 0
+          var sh = 0
+          try { sw = Number(this.width) } catch (eW) { sw = 0 }
+          try { sh = Number(this.height) } catch (eH) { sh = 0 }
+          if (!sw || !sh) { try { sw = mc.getWindow().getGuiScaledWidth(); sh = mc.getWindow().getGuiScaledHeight() } catch (eW2) { } }
+          if (!sw || !sh) return
+          var L = pfLayout(sw, sh)
           LZ.k = L.k
           LZ.ox = L.ox
           LZ.oy = L.oy
@@ -2586,7 +3121,6 @@
             searchBox.visible = !state.editing
           }
           if (nickBox) {
-            // 편집 중에는 입력한 글자가 말풍선 미리보기에 바로 보인다
             state.nick = state.editing ? String(nickBox.getValue() || '') : state.nick
             nickBox.visible = state.editing
           }
@@ -2600,22 +3134,27 @@
             pushed = false
           }
           try {
-            drawBackdrop(g)
-            drawHeader(g, this.font, vmx, vmy)
-            drawPanel(g, LC_X, LC_Y, LC_W, LC_H, 'card')
-            drawLeftPanel(g, this.font, vmx, vmy)
-            drawLifeCard(g, this.font, vmx, vmy)
-            drawTitleBook(g, this.font, vmx, vmy)
-            drawDock(g, this.font, vmx, vmy)
-            // 닉네임 편집판은 무대·카드 위에 올린다
-            if (state.editing && editSlot) drawNickEditor(g, this.font, editSlot, vmx, vmy)
-
+            pfBackdrop(g)
+            pfWindow(g)
+            pfBrand(g, this.font)
+            pfCloseBtn(g, vmx, vmy)
+            pfHeader(g, this.font, vmx, vmy)
+            pfDock(g, this.font, vmx, vmy)
+            pfNameCard(g, this.font, vmx, vmy)
+            pfSettingsStrip(g, this.font, vmx, vmy)
+            pfCodex(g, this.font, vmx, vmy)
+            pfDetail(g, this.font, vmx, vmy)
+            pfFooter(g, this.font)
+            if (state.editing && editSlot) pfNickEditor(g, this.font, editSlot, vmx, vmy)
             if (state.note && Date.now() - state.noteAt < 3600) {
-              var msg = fitText(this.font, state.note, Math.max(60, WIN_W - 40))
-              var mw = textWidth(this.font, msg) + 16
-              var mx0 = Math.floor((WIN_W - mw) / 2)
-              drawPill(g, this.font, mx0, WIN_H - 17, mw, 13, msg, 'dark', TH.inkRed)
+              var msg = pfFit(this.font, state.note, 700, 13)
+              var mw = pfW(this.font, msg, 13) + 28
+              var mx0 = Math.floor((PFG.W - mw) / 2)
+              pfRound(g, mx0, PFG.H - 44, mw, 26, 13, pfAlpha(pfCol(10, 12, 18), 0.90))
+              pfRing(g, mx0, PFG.H - 44, mw, 26, 13, 1, pfAlpha(PF_SOFT_RED, 0.45))
+              pfC(this.font, msg, mx0 + mw / 2, PFG.H - 31, 13, PF_SOFT_RED, false)
             }
+            if (hoverTip) pfTooltip(g, this.font, vmx, vmy, hoverTip)
           } catch (eD) {
             console.error('[Profile] 그리기 오류: ' + eD)
           }
@@ -2624,25 +3163,23 @@
           }
 
           this.super$render(g, mx, my, partialTick)
-
-          if (hoverTip) drawTooltip(g, this.font, mx, my, this.width, this.height, hoverTip)
         },
 
         mouseScrolled(mx, my, sx, sy) {
           if (state.editing) return true
-          var L = pLayout(this.width, this.height)
+          var L = pfLayout(this.width, this.height)
           var vx = (mx - L.ox) / L.k
           var vy = (my - L.oy) / L.k
-          if (!hit(vx, vy, GX, GY, GW, GH)) return false
+          if (!hit(vx, vy, PFG.GX, PFG.GY, PFG.GW, PFG.GH)) return false
           if (state.maxScroll <= 0) return false
-          state.scroll = Math.max(0, Math.min(state.maxScroll, state.scroll - Math.floor(sy * 22)))
+          state.scroll = Math.max(0, Math.min(state.maxScroll, state.scroll - Math.floor(sy * 26)))
           return true
         },
 
         mouseClicked(mx, my, button) {
           try { if (this.super$mouseClicked(mx, my, button)) return true } catch (eS) { }
           if (button !== 0) return false
-          var L = pLayout(this.width, this.height)
+          var L = pfLayout(this.width, this.height)
           var vx = (mx - L.ox) / L.k
           var vy = (my - L.oy) / L.k
           for (var i = clickAreas.length - 1; i >= 0; i--) {
@@ -2653,7 +3190,6 @@
             }
           }
           if (state.editing) {
-            // 편집칸 안쪽(버튼 사이 빈 곳)은 그대로 두고, 바깥을 누르면 편집을 닫는다
             if (editRect && hit(vx, vy, editRect.x, editRect.y, editRect.w, editRect.h)) return true
             closeNickEditor(true)
             return true

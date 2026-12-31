@@ -1142,9 +1142,10 @@
         var has = unl.has(t.name)
         if (t.hidden && !has) return '???|gray|locked|none|0||||1'
         // 10번째 칸 = 트래커 종류(cond · fish · admin), 11번째 칸 = 받은 안내 문구(fish)
+        // 12번째 칸 = color2 (2색 반짝임 보조 색 — 없으면 빈 값 · 예전 클라는 11칸까지만 읽는다)
         //   (예전 9칸 그대로 읽어도 되는 덧붙임 — 앞 9칸 의미는 v18 그대로)
         var tr = trackInfo(player, t, unl)
-        return `${t.name}|${t.color}|${t.mode}|${t.cond}|${has ? '1' : '0'}|${has ? '' : tr.progress}|${t.icon || ''}|${t.desc || ''}|${t.hidden ? '1' : '0'}|${tr.kind}|${tr.how}`
+        return `${t.name}|${t.color}|${t.mode}|${t.cond}|${has ? '1' : '0'}|${has ? '' : tr.progress}|${t.icon || ''}|${t.desc || ''}|${t.hidden ? '1' : '0'}|${tr.kind}|${tr.how}|${t.color2 || ''}`
       })
     })
   }
