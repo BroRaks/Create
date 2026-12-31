@@ -2116,13 +2116,16 @@
     var kind = (extra && extra.kind) ? String(extra.kind) : 'open'
     var tab = (extra && extra.tab) ? String(extra.tab) : (lastTabByUuid[u] || '')
     if (kind === 'admin') tab = 'admin'
+    if (kind === 'bulk') tab = 'bulk'
     // 섹션 선택: 열 때는 받은함만 보내고 사람/가방/관리자 명단은 해당 탭으로
     // 옮길 때(refresh+tab) 받는다. 처음부터 전부 보내면 열림이 느려진다.
     var full = kind === 'admin'
     var secPeople = full || tab === 'write'
     var secInv = full || tab === 'write' || tab === 'admin'
     var secAdmin = opFlag && (full || tab === 'admin')
-    var targets = secAdmin ? allTargets(server) : []
+    // 단체 발송(OP) 탭 — 템플릿 목록·대상 인원. 관리 발송 화면에서도 미리 채워 둔다.
+    var secBulk = opFlag && (full || tab === 'admin' || tab === 'bulk')
+    var targets = (secAdmin || secBulk) ? allTargets(server) : []
     var onlineN = 0
     var ti
     for (ti = 0; ti < targets.length; ti++) if (targets[ti].online) onlineN++
@@ -2149,6 +2152,13 @@
       adminCount: secAdmin ? targets.length : 0,
       adminOnline: secAdmin ? onlineN : 0,
       adminList: secAdmin ? encodeTargets(server, targets) : '',
+      secBulk: secBulk ? 1 : 0,
+      bulkAll: secBulk ? targets.length : 0,
+      bulkOnline: secBulk ? onlineN : 0,
+      bulkTpls: secBulk ? encodeBulkTpls(server) : '',
+      bulkOk: (extra && extra.bulkOk) ? 1 : 0,
+      bulkConfirm: Mail.esc((extra && extra.bulkConfirm) ? String(extra.bulkConfirm) : ''),
+      bulkSummary: Mail.esc((extra && extra.bulkSummary) ? String(extra.bulkSummary) : ''),
       claimResult: (extra && extra.claimResult) ? 1 : 0,
       claimOk: (extra && extra.claimOk) ? 1 : 0,
       claimDone: (extra && extra.claimDone) ? Math.floor(Mail.numOf(extra.claimDone, 0)) : 0,
@@ -2158,7 +2168,9 @@
     }
     var stateHash = Mail.hashStr(data.mails + '\n' + data.atts + '\n' + data.people + '\n' +
       data.inv + '\n' + data.adminList + '|' + data.balance + '|' + data.unread + '|' +
-      data.pending + '|' + data.msg + '|' + data.sentOk + '|' + data.adminOk + '|' + data.adminConfirm)
+      data.pending + '|' + data.msg + '|' + data.sentOk + '|' + data.adminOk + '|' + data.adminConfirm +
+      '|' + data.secBulk + '|' + data.bulkAll + '|' + data.bulkOnline + '|' + data.bulkTpls +
+      '|' + data.bulkOk + '|' + data.bulkConfirm + '|' + data.bulkSummary)
     if (extra && extra.refresh && lastStateHashByUuid[u] === stateHash) {
       // 바뀐 게 없으면 본문 목록을 생략한 lite 상태만 보낸다
       data.mails = ''
@@ -2166,9 +2178,11 @@
       data.people = ''
       data.inv = ''
       data.adminList = ''
+      data.bulkTpls = ''
       data.secPeople = 0
       data.secInv = 0
       data.secAdmin = 0
+      data.secBulk = 0
       data.lite = 1
     } else {
       data.lite = 0
@@ -2180,6 +2194,7 @@
     putChunked(data, 'people', data.people)
     putChunked(data, 'inv', data.inv)
     putChunked(data, 'adminList', data.adminList)
+    putChunked(data, 'bulkTpls', data.bulkTpls)
     try {
       p.sendData(CH.STATE, data)
     } catch (e) {
@@ -3167,12 +3182,289 @@
     auditLog({ kind: 'mail_send_admin', player: playerName(p), uuid: uuidOf(p), counterparty: sentList.length + '명',
       item: auditAdminItems.join(','), count: recs.length, amount: amt * sentList.length,
       balanceBefore: -1, balanceAfter: -1, ref: '',
-      note: '관리자 발송 · 1인당 동봉 ' + amt + '원 · 제목 ' + t })
+      note: (o.auditLabel ? String(o.auditLabel) : '관리자 발송') + ' · 1인당 동봉 ' + amt + '원 · 제목 ' + t })
     var why = (pick.all ? '전체 발송 완료' : '선택 발송 완료') + ' — ' + sentList.length + '명에게 보냈습니다.'
     if (plannedSkipped > 0) why = why + ' (우편함 가득 ' + plannedSkipped + '명 건너뜀)'
     console.info('[우편함] 관리 ' + (pick.all ? '전체' : '선택') + '발송 "' + t + '" → ' + sentList.length + '명 (' + label + ', ' +
       recs.length + '칸, ' + Mail.fmtMoney(amt) + '원, ' + playerName(p) + ')')
     return { ok: true, why: why, sent: sentList.length, skipped: plannedSkipped, items: recs.length, money: amt }
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 9-b. 공지·보상 우편 단체 발송 · 템플릿 (OP 전용)
+  //   · 기본 프리셋 3종(서버 점검 보상 / 이벤트 보상 / 버그 제보 사례)
+  //     + OP가 제목·본문·금액(원)을 템플릿으로 저장·삭제 (persistentData JSON)
+  //   · 발송 대상: 전체 유저(오프라인 포함) / 현재 접속자 전원 / 직접 지정(닉네임 쉼표)
+  //   · 실제 발송은 adminSend 파이프라인을 그대로 재사용한다(확인 토큰 2단계 ·
+  //     멱등 키 중복 방지 · 쿨다운/일일 한도 · 우편함 저장 · 즉시 알림 · 감사 로그).
+  //   · 모든 진입점에서 OP(권한 2)를 서버가 다시 검증한다.
+  // ══════════════════════════════════════════════════════════════
+  var BULK_KEY_TPL = 'mail_bulk_tpl'
+  var BULK_TPL_MAX = 20
+  var BULK_TPL_NAME_MAX = 20
+  var BULK_ACT_SEND = 'bulksend'
+  var BULK_ACT_TPL_SAVE = 'bulktplsave'
+  var BULK_ACT_TPL_DEL = 'bulktpldel'
+  var BULK_TAB = 'bulk'
+  var BULK_PRESETS = [
+    { id: 'p_maint', name: '서버 점검 보상', title: '서버 점검 보상',
+      body: '서버 점검으로 불편을 드려 죄송합니다.\n보상으로 50,000원을 보내드립니다.\n감사합니다.', money: 50000 },
+    { id: 'p_event', name: '이벤트 보상', title: '이벤트 보상',
+      body: '이벤트에 참여해 주셔서 감사합니다!\n보상으로 100,000원을 보내드립니다.', money: 100000 },
+    { id: 'p_bug', name: '버그 제보 사례', title: '버그 제보 사례',
+      body: '소중한 버그 제보 감사합니다!\n제보 보상으로 30,000원을 보내드립니다.', money: 30000 }
+  ]
+
+  function bulkPresetByName(name) {
+    var want = String(name || '').toLowerCase()
+    for (var i = 0; i < BULK_PRESETS.length; i++) {
+      if (String(BULK_PRESETS[i].name).toLowerCase() === want) return BULK_PRESETS[i]
+    }
+    return null
+  }
+
+  // persistentData 의 JSON 문자열에서 OP가 저장한 템플릿만 읽는다 (망가진 값은 빈 목록)
+  function bulkCustomRead(server) {
+    var raw = readKey(server, BULK_KEY_TPL)
+    if (!raw) return []
+    var arr = null
+    try { arr = JSON.parse(raw) } catch (eJ) { arr = null }
+    if (!arr || typeof arr.length !== 'number') return []
+    var out = []
+    for (var i = 0; i < arr.length && out.length < BULK_TPL_MAX; i++) {
+      var t = arr[i]
+      if (!t || !t.title) continue
+      var nm = Mail.trimStr(Mail.oneLine(t.name || t.title)).substring(0, BULK_TPL_NAME_MAX)
+      var tt = Mail.trimStr(Mail.oneLine(t.title)).substring(0, CFG.MAX_TITLE)
+      if (!tt) continue
+      var id = String(t.id || '').replace(/[^a-zA-Z0-9_]/g, '')
+      if (!id) id = 'c' + Mail.hashStr(nm + '|' + tt).substring(0, 12)
+      out.push({
+        id: id, name: nm || tt, title: tt,
+        body: String(t.body === undefined || t.body === null ? '' : t.body).substring(0, CFG.MAX_BODY),
+        money: Math.max(0, Math.min(CFG.ADMIN_MAX_MONEY_EACH, Math.floor(Mail.numOf(t.money, 0))))
+      })
+    }
+    return out
+  }
+
+  function bulkCustomWrite(server, list) {
+    var slim = []
+    for (var i = 0; i < list.length; i++) {
+      slim.push({
+        id: String(list[i].id), name: String(list[i].name), title: String(list[i].title),
+        body: String(list[i].body || ''), money: Math.floor(Mail.numOf(list[i].money, 0))
+      })
+    }
+    var text = ''
+    try { text = JSON.stringify(slim) } catch (eS) { return false }
+    return writeKey(server, BULK_KEY_TPL, text)
+  }
+
+  // 기본 프리셋 3종 + OP 저장 템플릿 (preset=true/false)
+  function bulkTemplates(server) {
+    var out = []
+    var i
+    for (i = 0; i < BULK_PRESETS.length; i++) {
+      var p = BULK_PRESETS[i]
+      out.push({ id: p.id, name: p.name, title: p.title, body: p.body, money: p.money, preset: true })
+    }
+    var custom = bulkCustomRead(server)
+    for (i = 0; i < custom.length; i++) {
+      out.push({ id: custom[i].id, name: custom[i].name, title: custom[i].title,
+        body: custom[i].body, money: custom[i].money, preset: false })
+    }
+    return out
+  }
+
+  // 'id|이름|제목|본문|금액|기본(1/0)' 줄 목록
+  function encodeBulkTpls(server) {
+    var list = bulkTemplates(server)
+    var out = []
+    for (var i = 0; i < list.length; i++) {
+      out.push(Mail.packRec([list[i].id, list[i].name, list[i].title, list[i].body,
+        Math.floor(Mail.numOf(list[i].money, 0)), list[i].preset ? 1 : 0]))
+    }
+    return out.join('\n')
+  }
+
+  function bulkNewTplId(list, name) {
+    var base = 'c' + Mail.hashStr(String(name) + '|' + nowMs() + '|' + Math.random()).substring(0, 12)
+    var id = base
+    var n = 1
+    while (true) {
+      var used = false
+      for (var i = 0; i < list.length; i++) if (list[i].id === id) used = true
+      if (!used) return id
+      id = base + n
+      n++
+    }
+  }
+
+  function bulkTemplateSave(server, p, nameRaw, titleRaw, bodyRaw, moneyRaw) {
+    if (!server || !p) return { ok: false, why: '저장할 수 없습니다.' }
+    if (!sourceIsOp(p) || !isOp(p)) return { ok: false, why: '관리자(OP) 전용입니다.' }
+    var t = Mail.trimStr(Mail.oneLine(titleRaw))
+    if (!t) return { ok: false, why: '제목을 적어 주세요.' }
+    if (t.length > CFG.MAX_TITLE) return { ok: false, why: '제목은 ' + CFG.MAX_TITLE + '자까지입니다.' }
+    var b = String(bodyRaw === undefined || bodyRaw === null ? '' : bodyRaw)
+    if (b.length > CFG.MAX_BODY) return { ok: false, why: '내용은 ' + CFG.MAX_BODY + '자까지입니다.' }
+    var amtRaw = Number(moneyRaw)
+    if (!isFinite(amtRaw) || amtRaw < 0 || amtRaw !== Math.floor(amtRaw)) {
+      return { ok: false, why: '금액이 올바르지 않습니다.' }
+    }
+    var amt = Math.floor(amtRaw)
+    if (amt > CFG.ADMIN_MAX_MONEY_EACH) {
+      return { ok: false, why: '1인당 금액은 ' + Mail.fmtMoney(CFG.ADMIN_MAX_MONEY_EACH) + '원까지입니다.' }
+    }
+    var nm = Mail.trimStr(Mail.oneLine(nameRaw))
+    if (!nm) nm = t
+    if (nm.length > BULK_TPL_NAME_MAX) nm = nm.substring(0, BULK_TPL_NAME_MAX)
+    if (bulkPresetByName(nm)) {
+      return { ok: false, why: '기본 프리셋과 같은 이름은 저장할 수 없습니다. 제목을 바꿔 주세요.' }
+    }
+    var list = bulkCustomRead(server)
+    var found = -1
+    var low = nm.toLowerCase()
+    for (var i = 0; i < list.length; i++) {
+      if (String(list[i].name).toLowerCase() === low) { found = i; break }
+    }
+    var id = ''
+    var overwrote = false
+    if (found >= 0) {
+      id = list[found].id
+      list[found].name = nm
+      list[found].title = t
+      list[found].body = b
+      list[found].money = amt
+      overwrote = true
+    } else {
+      if (list.length >= BULK_TPL_MAX) {
+        return { ok: false, why: '저장할 수 있는 템플릿은 ' + BULK_TPL_MAX + '개까지입니다.' }
+      }
+      id = bulkNewTplId(list, nm)
+      list.push({ id: id, name: nm, title: t, body: b, money: amt })
+    }
+    if (!bulkCustomWrite(server, list)) {
+      return { ok: false, why: '템플릿 저장에 실패했습니다. 잠시 뒤 다시 시도해 주세요.' }
+    }
+    return { ok: true, id: id, name: nm, overwrote: overwrote,
+      why: '템플릿 "' + nm + '" ' + (overwrote ? '덮어쓰기 저장 완료' : '저장 완료') }
+  }
+
+  function bulkTemplateDelete(server, p, idRaw) {
+    if (!server || !p) return { ok: false, why: '삭제할 수 없습니다.' }
+    if (!sourceIsOp(p) || !isOp(p)) return { ok: false, why: '관리자(OP) 전용입니다.' }
+    var id = String(idRaw || '')
+    if (!id) return { ok: false, why: '삭제할 템플릿을 골라 주세요.' }
+    if (id.indexOf('p_') === 0) return { ok: false, why: '기본 프리셋은 삭제할 수 없습니다.' }
+    var list = bulkCustomRead(server)
+    var keep = []
+    var removed = null
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].id === id) removed = list[i]
+      else keep.push(list[i])
+    }
+    if (!removed) return { ok: false, why: '템플릿을 찾지 못했습니다.' }
+    if (!bulkCustomWrite(server, keep)) {
+      return { ok: false, why: '템플릿 삭제를 저장하지 못했습니다. 잠시 뒤 다시 시도해 주세요.' }
+    }
+    return { ok: true, id: id, name: removed.name, why: '템플릿 "' + removed.name + '" 삭제 완료' }
+  }
+
+  // '닉, 닉 , 닉' — 쉼표(전각 포함)·줄바꿈으로 나누고 앞의 @ 와 중복을 정리한다
+  function bulkSplitNames(raw) {
+    var s = String(raw === undefined || raw === null ? '' : raw)
+    s = s.replace(/，/g, ',').replace(/\r/g, '\n')
+    var parts = s.split(/[,\n]/)
+    var out = []
+    var seen = {}
+    for (var i = 0; i < parts.length; i++) {
+      var w = Mail.trimStr(Mail.oneLine(parts[i]))
+      if (w.charAt(0) === '@') w = w.substring(1)
+      if (!w) continue
+      var key = w.toLowerCase()
+      if (seen[key]) continue
+      seen[key] = 1
+      out.push(w)
+    }
+    return out
+  }
+
+  // 발송 대상 방식 → adminSend 가 쓰는 targets 문자열('*' 또는 ref1,ref2…)
+  function bulkResolveTargets(server, mode, namesRaw) {
+    var m = String(mode || 'all')
+    var all = allTargets(server)
+    var i
+    if (m === 'all') {
+      if (all.length === 0) return { ok: false, why: '보낼 대상이 없습니다.' }
+      return { ok: true, whoRaw: Mail.PICK_ALL, count: all.length, mode: m }
+    }
+    if (m === 'online') {
+      var refs = []
+      for (i = 0; i < all.length; i++) {
+        if (all[i].online) refs.push(refFor(all[i].uuid))
+      }
+      if (refs.length === 0) return { ok: false, why: '현재 접속자가 없습니다.' }
+      return { ok: true, whoRaw: refs.join(','), count: refs.length, mode: m }
+    }
+    if (m === 'names') {
+      var names = bulkSplitNames(namesRaw)
+      if (names.length === 0) return { ok: false, why: '직접 지정할 닉네임을 쉼표로 구분해 적어 주세요.' }
+      if (names.length > CFG.ADMIN_MAX_TARGETS) {
+        return { ok: false, why: '한 번에 ' + CFG.ADMIN_MAX_TARGETS + '명까지 보낼 수 있습니다.' }
+      }
+      var refs2 = []
+      var missing = []
+      var seenU = {}
+      for (i = 0; i < names.length; i++) {
+        var r = findRecipient(server, names[i])
+        if (!r || !r.uuid) { missing.push(names[i]); continue }
+        if (seenU[r.uuid]) continue
+        seenU[r.uuid] = 1
+        refs2.push(refFor(r.uuid))
+      }
+      if (missing.length > 0) {
+        var shown = missing.slice(0, 5).join(', ')
+        if (missing.length > 5) shown = shown + ' 외 ' + (missing.length - 5) + '명'
+        return { ok: false, why: '닉네임을 찾지 못했습니다: ' + shown }
+      }
+      if (refs2.length === 0) return { ok: false, why: '고른 받는 사람을 찾지 못했습니다.' }
+      return { ok: true, whoRaw: refs2.join(','), count: refs2.length, mode: m }
+    }
+    return { ok: false, why: '발송 대상을 골라 주세요.' }
+  }
+
+  function bulkModeHead(mode) {
+    if (String(mode) === 'online') return '접속자 발송 완료'
+    if (String(mode) === 'names') return '지정 발송 완료'
+    return '전체 발송 완료'
+  }
+
+  function bulkSend(server, p, fromLabel, title, body, money, mode, namesRaw, opts) {
+    var o = opts || {}
+    if (!server || !p) return { ok: false, why: '보낼 수 없습니다.' }
+    if (!sourceIsOp(p) || !isOp(p)) return { ok: false, why: '관리자(OP) 전용입니다.' }
+    var res = bulkResolveTargets(server, mode, namesRaw)
+    if (!res || !res.ok) return res || { ok: false, why: '발송 대상을 골라 주세요.' }
+    var out = adminSend(server, p, fromLabel, title, body, '', money, res.whoRaw, {
+      idemKey: o.idemKey, confirm: o.confirm,
+      auditLabel: '단체 발송(' + (res.mode === 'online' ? '접속자' : (res.mode === 'names' ? '직접 지정' : '전체')) + ')'
+    })
+    if (!out) return { ok: false, why: '발송하지 못했습니다.' }
+    if (out.ok) {
+      if (out.duplicate) {
+        out.why = '이미 발송한 단체 우편입니다. (' + Math.floor(Mail.numOf(out.sent, 0)) + '명 · 중복 발송 차단)'
+        out.mode = res.mode
+        return out
+      }
+      var head = bulkModeHead(res.mode)
+      out.why = String(out.why || '').replace('전체 발송 완료', head).replace('선택 발송 완료', head)
+      out.mode = res.mode
+      return out
+    }
+    out.mode = res.mode
+    return out
   }
 
   // ══════════════════════════════════════════════════════════════
@@ -3965,11 +4257,12 @@
     var data = event.data
     var act = cappedStr(data, 'act', 32)
     if (!act) return
-    var known = [ACT.OPEN, ACT.REFRESH, ACT.READ, ACT.CLAIM, ACT.CLAIM_ALL, ACT.DELETE, ACT.SEND, ACT.ADMIN_OPEN, ACT.ADMIN_SEND]
+    var known = [ACT.OPEN, ACT.REFRESH, ACT.READ, ACT.CLAIM, ACT.CLAIM_ALL, ACT.DELETE, ACT.SEND,
+      ACT.ADMIN_OPEN, ACT.ADMIN_SEND, BULK_ACT_TPL_SAVE, BULK_ACT_TPL_DEL, BULK_ACT_SEND]
     if (known.indexOf(act) < 0) return
     if (!actRateOk(p, act)) { actRateWarn(p); return }
     var tab = cappedStr(data, 'tab', 16)
-    if (tab === 'inbox' || tab === 'write' || tab === 'admin') lastTabByUuid[uuidOf(p)] = tab
+    if (tab === 'inbox' || tab === 'write' || tab === 'admin' || tab === BULK_TAB) lastTabByUuid[uuidOf(p)] = tab
     if (act === ACT.OPEN || act === ACT.REFRESH) {
       openFor(server, p, '', act === ACT.REFRESH ? 'refresh' : '')
       return
@@ -4005,6 +4298,49 @@
         adminConfirm: (resAdmin && resAdmin.needConfirm) ? resAdmin.confirmToken : ''
       }
       sendStateTo(server, p, resAdmin && resAdmin.why ? resAdmin.why : '', adminExtra)
+      return
+    }
+    // ── 단체 발송 · 템플릿 (OP 전용 · 서버가 매번 다시 검증) ──
+    if (act === BULK_ACT_TPL_SAVE) {
+      if (!sourceIsOp(p) || !isOp(p)) {
+        tell(p, '[우편함] 관리자(OP) 전용입니다.')
+        sendStateTo(server, p, '[우편함] 관리자(OP) 전용입니다.', null)
+        return
+      }
+      var resTplS = bulkTemplateSave(server, p,
+        cappedStr(data, 'name', 64), cappedStr(data, 'title', 200),
+        cappedStr(data, 'body', 2000), nbtNum(data, 'money', 0))
+      sendStateTo(server, p, resTplS && resTplS.why ? resTplS.why : '', { kind: 'bulk' })
+      return
+    }
+    if (act === BULK_ACT_TPL_DEL) {
+      if (!sourceIsOp(p) || !isOp(p)) {
+        tell(p, '[우편함] 관리자(OP) 전용입니다.')
+        sendStateTo(server, p, '[우편함] 관리자(OP) 전용입니다.', null)
+        return
+      }
+      var resTplD = bulkTemplateDelete(server, p, cappedStr(data, 'id', 32))
+      sendStateTo(server, p, resTplD && resTplD.why ? resTplD.why : '', { kind: 'bulk' })
+      return
+    }
+    if (act === BULK_ACT_SEND) {
+      if (!sourceIsOp(p) || !isOp(p)) {
+        tell(p, '[우편함] 관리자(OP) 전용입니다.')
+        sendStateTo(server, p, '[우편함] 관리자(OP) 전용입니다.', null)
+        return
+      }
+      var resBulk = bulkSend(server, p,
+        cappedStr(data, 'from', 64), cappedStr(data, 'title', 200),
+        cappedStr(data, 'body', 2000), nbtNum(data, 'money', 0),
+        cappedStr(data, 'mode', 16), cappedStr(data, 'names', 4000),
+        { idemKey: cappedStr(data, 'idem', 64), confirm: cappedStr(data, 'confirm', 64) })
+      var bulkExtra = {
+        kind: 'bulk',
+        bulkOk: !!(resBulk && resBulk.ok),
+        bulkConfirm: (resBulk && resBulk.needConfirm) ? resBulk.confirmToken : '',
+        bulkSummary: (resBulk && resBulk.needConfirm) ? String(resBulk.why || '') : ''
+      }
+      sendStateTo(server, p, resBulk && resBulk.why ? resBulk.why : '', bulkExtra)
       return
     }
     if (act === ACT.READ) {
@@ -4142,6 +4478,12 @@
     claim: claimOne,
     claimAll: claimAll,
     delete: deleteMail,
+    // (OP) 공지·보상 단체 발송 · 템플릿 — 화면 없이도 같은 파이프라인을 쓴다
+    bulkSend: bulkSend,
+    bulkTemplateSave: bulkTemplateSave,
+    bulkTemplateDelete: bulkTemplateDelete,
+    bulkTemplates: bulkTemplates,
+    bulkSplitNames: bulkSplitNames,
     // 보관 현황
     stats: function (server) {
       var box = loadBox(server)

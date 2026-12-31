@@ -9,7 +9,7 @@
 | --- | --- |
 | `kubejs/startup_scripts/Mail_Shared_v1.js` | 상수(CFG)·패킷 채널·텍스처 표(TEX/TEX_SIZE/NINE)·색·코덱·아이템/NBT 도구. `global.Mail` 생성 |
 | `kubejs/server_scripts/Mail_Server_v1.js` | 저장소(`server.persistentData`)·발송·수령·삭제·오프라인·OP 명령·접속 알림·공용 API |
-| `kubejs/client_scripts/Mail_Client_v1.js` | `/우편함` 화면 — 받은 우편함 · 우편 쓰기 · (OP) 관리 발송 · 가방에서 첨부 고르기 |
+| `kubejs/client_scripts/Mail_Client_v1.js` | `/우편함` 화면 — 받은 우편함 · 우편 쓰기 · (OP) 관리 발송 · **단체 발송(공지·보상 템플릿)** · 가방에서 첨부 고르기 |
 | `assets/kubejs/textures/gui/mail_parchment/*.png` | 25장 세트(창·그림자·제목판·탭·양피지·편지지·목록줄·칸·단추·표찰·봉투·우표·밀랍 인장·수령 도장 등) — 다크 베이지 & 올리브 톤, 전부 설계 px × 2. 좌측 9탭 독은 `life_parchment/widgets.png`·`icons.png` 공유 |
 
 `startup` 파일이 바뀌면 게임을 **재시작**해야 한다. 서버/클라 파일만 바뀌면 `/reload`로 충분하다.
@@ -40,6 +40,30 @@
 - 발송 후 접속 중인 (고른) 유저에게는 즉시 채팅 알림 + 소리 패킷(`mail:news`)을 보내고, 오프라인 유저는 다음 접속 때 `/우편함`에서 받는다.
 - 패킷: `mail:act` 의 `adminopen` · `adminsend`(필드 `targets` = `*`(전체) 또는 `uuid1,uuid2`). 상태 패킷(`mail:state`)에 `isOp`·`adminCount`·`adminOnline`·`adminList`(`uuid|이름|온라인`)·`adminOk` 가 실린다(관리 항목은 OP에게만).
 
+### (OP) 공지·보상 단체 발송 · 템플릿 — `단체 발송` 탭
+
+관리 발송 탭 옆의 OP 전용 **`단체 발송`** 탭(새 명령어 없음 · `/우편함` → `단체 발송`). 서버·클라 모두 **권한 2(OP)를 매번 다시 검증**한다
+(비OP는 탭이 보이지 않고, `bulksend` · `bulktplsave` · `bulktpldel` 패킷을 직접 보내도 `[우편함] 관리자(OP) 전용입니다.` 로 거부하며 상태·우편을 내려주지 않는다).
+
+- **템플릿 목록** (왼쪽): 기본 프리셋 3종 + OP가 저장한 템플릿.
+
+  | 템플릿 | 제목 | 1인당 금액 |
+  | --- | --- | --- |
+  | `서버 점검 보상` | 서버 점검 보상 | 50,000원 |
+  | `이벤트 보상` | 이벤트 보상 | 100,000원 |
+  | `버그 제보 사례` | 버그 제보 사례 | 30,000원 |
+
+  줄을 누르면 제목·본문·금액(원)이 입력칸에 채워지고 편지지 미리보기에 바로 보인다. `템플릿 저장` 은 현재 제목(20자까지)을 이름으로 **persistentData `mail_bulk_tpl` 에 JSON 배열**로 저장하고, 같은 이름이면 덮어쓴다(최대 20개). `삭제` 는 OP 저장 템플릿만 가능하며 **두 번 눌러야** 지워진다(3초 안). 기본 프리셋은 삭제할 수 없다.
+- **발송 대상 3종** (오른쪽 칩): ① `전체 유저 (오프라인 포함)` — 기존 접속 이력 명부(`mail_people`)까지 / ② `현재 접속자 전원` — 지금 접속 중인 유저만 / ③ `직접 지정` — 닉네임을 쉼표로 구분(`형락, 민수`, 전각 쉼표·줄바꿈·앞의 `@`·중복 허용, 오프라인 닉네임도 명부에서 찾음). 찾지 못한 닉네임이 하나라도 있으면 **발송하지 않고** 이름을 알려 준다.
+- **내용** (가운데): 보낸 사람(`서버`/`관리자` 칩 또는 직접 입력, 최대 16자) · 제목(40자) · 내용(300자) + 편지지 미리보기. 첨부 아이템 없이 **동봉 `원` 금액만** 보낸다(가방·계좌 차감 없음 · 서버가 지급).
+- **안전 가드**:
+  1. 오른쪽 패널에 `대상 N명` · `총 지급액` 을 실시간 표시. 1인당 `CFG.ADMIN_MAX_MONEY_EACH`(1,000만 원) · 총액 `CFG.ADMIN_MAX_MONEY_TOTAL`(1억 원) 초과 시 버튼이 비활성되고 발송되지 않는다.
+  2. **2단계 확인**: `발송 확인` 을 누르면 실제로 보내지 않고 서버가 `확인: N명에게 "제목" · 1인당 X원 (총 Y원) — 한 번 더 누르면 발송됩니다.` 요약과 확인 토큰(60초)을 돌려준다. 버튼이 `확인 발송 (N명)` 으로 바뀌고 한 번 더 눌러야 발송된다. 제목·내용·금액·대상 방식·닉네임이 바뀌면 토큰은 즉시 무효(다시 1단계).
+  3. **중복 발송 방지**: 발송은 `adminSend` 파이프라인을 그대로 재사용한다 — 멱등 키(`idem`)로 같은 발송을 두 번 보내면 `이미 발송한 단체 우편입니다. (N명 · 중복 발송 차단)`, 관리 발송 쿨다운(`ADMIN_COOLDOWN_MS`) · 일일 한도(`ADMIN_DAILY_MAX`) 공유.
+  4. 우편함이 가득 찬 사람은 건너뛰고 결과에 `(우편함 가득 N명 건너뜀)` 을 붙인다.
+- **전달**: 기존 관리 우편과 같은 레코드(`FLAG_ADMIN=2`)로 `mail_box` 에 저장되므로 접속 중인 사람은 즉시 알림(`mail:news`)을 받고, 오프라인 유저는 다음 접속 때 우편함에서 받는다(미수령 · 수령 · 필터 · `모두 받기` · 빨간 수령 도장 그대로).
+- 패킷: `mail:act` 의 `bulksend`(필드 `from` · `title` · `body` · `money` · `mode`=`all|online|names` · `names` · `idem` · `confirm`) · `bulktplsave`(`name` · `title` · `body` · `money`) · `bulktpldel`(`id`). 상태 패킷(`mail:state`)에 `secBulk`·`bulkAll`(전체 인원) · `bulkOnline`(접속 인원) · `bulkTpls`(`id|이름|제목|본문|금액|기본(1/0)` 줄, 조각 전송) · `bulkOk`·`bulkConfirm`·`bulkSummary` 가 OP의 단체 발송 탭에만 실린다.
+
 ## 저장소 (`server.persistentData`)
 
 | 키 | 형식 | 내용 |
@@ -48,6 +72,7 @@
 | `mail_out` | `OB\|…` | **수령 중** 넘겨줄 목록(아이템/돈). 지급 후 한 줄씩 지운다 |
 | `mail_hold` | `HL\|…` | **발송 중** 가방에서 뺀 아이템·돈. 발송이 끝나면 지운다 |
 | `mail_people` | `P\|uuid\|이름\|마지막접속` | 오프라인에게도 보낼 수 있게 남기는 명부 |
+| `mail_bulk_tpl` | JSON 배열 `[{id,name,title,body,money}]` | (OP) 단체 발송 탭에 저장한 공지·보상 템플릿(기본 프리셋 3종은 코드 내장, 최대 20개) |
 
 레코드는 `Mail.packRec`(`%`·`|`·줄바꿈 이스케이프)로 직렬화한다. 아이템은 `id + data component`
 문자열을 그대로 옮기므로 인챈트·커스텀 이름·강화(`fsys_enh`)·각인(`fsys_grade`)이 보존된다.
@@ -249,3 +274,10 @@ KJ_PACK=work/Create_mail_9tab/pack/kubejs python3 audit_qa/run_all.py   # 게임
 
 일괄 수령 · 필터 탭(2026-12-31) 전용 QA: `mail_bulk_work/qa/run_qa_bulk.py` — QuickJS로 서버 102 + 클라 171 검사
 (부분 수령/증발 0 · 스택 누적 시뮬레이션 · 중복 차단 · 입금 실패 보류 회수 · 돈만 있는 우편 · flags/hadAttach decoder · 필터 4종 · 빈 필터 문구 · 토스트 · 배치 겹침 0 · 블렌드 가드).
+
+공지·보상 단체 발송 · 템플릿(2027-01-01) 전용 QA: `mail_bulk_template_work/qa/run_qa_bulk_tpl.py` — QuickJS로
+서버 216 + 클라 711×2(텍스처 유/무) + 기존 일괄 수령·필터 회귀 102 + 171 검사
+(OP 이중 차단 · 프리셋 3종 · 템플릿 저장/덮어쓰기/삭제/JSON 영속성/검증 · 전체(오프라인 포함)/접속자/직접 지정 발송 ·
+2단계 확인 토큰과 총액 안내 · 다음 접속 수령 · 중복/쿨다운/한도 · 0원 공지 · 우편함 가득 건너뜀 · 배치 겹침 0).
+미리보기: `mail_bulk_template_work/qa/preview_bulk_tpl.py` → `downloads/mail_bulk_template_preview.png`
+(`Mail_Shared_v1.js` 무변경 — 서버 `/reload` · 클라 `F3+T`/재접속만으로 적용).

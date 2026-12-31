@@ -48,6 +48,7 @@
   var CH = Mail.CH
   var ACT = Mail.ACT
   var TAB = Mail.TAB
+  var TAB_BULK = 'bulk'      // (OP 전용) 공지·보상 단체 발송 · 템플릿 탭
 
   // 텍스처 — 공유 파일의 TEX 를 그대로 복사하고, 탭 독·아이콘(life_parchment)만 더한다.
   var TEX = {}
@@ -967,6 +968,33 @@
       sendReqId: '',            // 발송 멱등 키 (더블 클릭 중복 방지)
       adminIdem: '',            // 관리 발송 멱등 키
       adminConfirm: '',         // 관리 발송 확인 토큰 (서버가 발급)
+      // (OP) 단체 발송 · 템플릿 탭
+      bulkTpls: [],             // [{id,name,title,body,money,preset}]
+      bulkTplSel: '',           // 고른 템플릿 id
+      bulkTplScroll: 0,
+      bulkMode: 'all',          // all(전체·오프라인 포함) / online(접속자) / names(직접 지정)
+      bulkNames: '',            // 직접 지정 닉네임 (쉼표 구분)
+      bulkFromText: '서버',
+      bulkTitleText: '',
+      bulkBodyText: '',
+      bulkMoneyText: '0',
+      bulkAll: 0,
+      bulkOnline: 0,
+      bulkConfirm: '',          // 발송 확인 토큰 (서버가 발급)
+      bulkConfirmAt: 0,
+      bulkConfirmFp: '',        // 토큰을 받은 입력 지문 (입력이 바뀌면 확인 무효)
+      bulkPendingFp: '',
+      bulkSummary: '',          // 서버가 돌려준 확인 요약 (N명 · 총 X원)
+      bulkIdem: '',             // 단체 발송 멱등 키
+      bulkOk: false,
+      bulkSavedName: '',        // 저장 직후 고를 템플릿 이름
+      bulkDelArm: '',           // 삭제 두 번 확인용 템플릿 id
+      bulkDelArmAt: 0,
+      boxBulkFrom: null,
+      boxBulkTitle: null,
+      boxBulkBody: null,
+      boxBulkMoney: null,
+      boxBulkNames: null,
       picker: false,
       pickScroll: 0,
       delArmId: '',
@@ -1083,6 +1111,26 @@
     return out
   }
 
+  // 단체 발송 템플릿 목록 — 'id|이름|제목|본문|금액|기본(1/0)' 줄
+  function decodeBulkTemplates(text) {
+    var out = []
+    var lines = Mail.splitLines(text)
+    var i
+    for (i = 0; i < lines.length; i++) {
+      var f = Mail.unpackRec(lines[i])
+      if (f.length < 6) continue
+      out.push({
+        id: String(f[0]),
+        name: String(f[1]),
+        title: String(f[2]),
+        body: String(f[3]),
+        money: Math.max(0, Math.floor(Mail.numOf(f[4], 0))),
+        preset: String(f[5]) === '1'
+      })
+    }
+    return out
+  }
+
   function decodeInv(text) {
     var out = []
     var lines = Mail.splitLines(text)
@@ -1180,6 +1228,47 @@
     // 확인 토큰은 새로 발급됐을 때만 바꾼다 (주기 새로고침이 지우지 않게)
     var confirmTok = Mail.unesc(dataStr(d, 'adminConfirm'))
     if (confirmTok) st.adminConfirm = confirmTok
+    // (OP) 단체 발송 · 템플릿 — 서버가 이 탭에 필요할 때만 보낸다(옛 서버는 필드 없음)
+    if (dataNum(d, 'secBulk', 0) > 0) {
+      st.bulkAll = Math.floor(dataNum(d, 'bulkAll', 0))
+      st.bulkOnline = Math.floor(dataNum(d, 'bulkOnline', 0))
+      st.bulkTpls = decodeBulkTemplates(joinedText(d, 'bulkTpls'))
+    }
+    st.bulkOk = dataNum(d, 'bulkOk', 0) > 0
+    var bulkTok = Mail.unesc(dataStr(d, 'bulkConfirm'))
+    if (bulkTok) {
+      st.bulkConfirm = bulkTok
+      st.bulkConfirmAt = nowMs()
+      st.bulkConfirmFp = st.bulkPendingFp || ''
+      st.bulkSummary = Mail.unesc(dataStr(d, 'bulkSummary'))
+    }
+    // 고른 템플릿이 목록에서 사라졌으면 선택을 푼다
+    if (st.bulkTplSel) {
+      var tplStill = false
+      for (var bti = 0; bti < st.bulkTpls.length; bti++) {
+        if (st.bulkTpls[bti].id === st.bulkTplSel) { tplStill = true; break }
+      }
+      if (!tplStill) st.bulkTplSel = ''
+    }
+    // 저장 직후 그 템플릿을 선택해 둔다
+    if (st.bulkSavedName) {
+      var wantNm = String(st.bulkSavedName).toLowerCase()
+      for (var bsj = 0; bsj < st.bulkTpls.length; bsj++) {
+        if (String(st.bulkTpls[bsj].name).toLowerCase() === wantNm) {
+          st.bulkTplSel = st.bulkTpls[bsj].id
+          break
+        }
+      }
+      st.bulkSavedName = ''
+    }
+    if (!st.isOp) {
+      st.bulkTpls = []
+      st.bulkTplSel = ''
+      st.bulkConfirm = ''
+      st.bulkSummary = ''
+      st.bulkConfirmFp = ''
+      st.bulkMode = 'all'
+    }
     // 고른 대상 유지 — 처음 연 화면은 전원 선택, 그 뒤에는 사라진 사람만 빼고 그대로
     var keepSel = []
     var haveUuid = {}
@@ -1476,6 +1565,69 @@
   }
 
   // ══════════════════════════════════════════════════════════════
+  // 5-c. (OP) 단체 발송 · 템플릿 도우미
+  // ══════════════════════════════════════════════════════════════
+  var BULK_MODES = [
+    { id: 'all', label: '① 전체 유저 (오프라인 포함)' },
+    { id: 'online', label: '② 현재 접속자 전원' },
+    { id: 'names', label: '③ 직접 지정 (닉네임 쉼표)' }
+  ]
+
+  // '닉, 닉 , 닉' — 쉼표(전각 포함)·줄바꿈으로 나눔 · 중복 제거 (서버 bulkSplitNames 와 같은 규칙)
+  function splitBulkNames(raw) {
+    var s = String(raw === undefined || raw === null ? '' : raw)
+    s = s.replace(/，/g, ',').replace(/\r/g, '\n')
+    var parts = s.split(/[,\n]/)
+    var out = []
+    var seen = {}
+    for (var i = 0; i < parts.length; i++) {
+      var w = Mail.trimStr(Mail.oneLine(parts[i]))
+      if (w.charAt(0) === '@') w = w.substring(1)
+      if (!w) continue
+      var key = w.toLowerCase()
+      if (seen[key]) continue
+      seen[key] = 1
+      out.push(w)
+    }
+    return out
+  }
+
+  // 발송 대상 방식별 인원 (전체 = 서버가 센 오프라인 포함 명부 수)
+  function bulkTargetCount(st, mode, namesRaw) {
+    var m = mode || (st && st.bulkMode) || 'all'
+    if (m === 'online') return Math.max(0, Math.floor(Number(st && st.bulkOnline) || 0))
+    if (m === 'names') {
+      var raw = namesRaw
+      if (raw === undefined || raw === null) raw = (st && st.bulkNames) || ''
+      return splitBulkNames(raw).length
+    }
+    return Math.max(0, Math.floor(Number(st && st.bulkAll) || 0))
+  }
+
+  function bulkFindTpl(st, id) {
+    var list = (st && st.bulkTpls) ? st.bulkTpls : []
+    for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i]
+    return null
+  }
+
+  // 현재 입력칸/상태의 단체 발송 값 + 확인 토큰용 입력 지문
+  function bulkLiveValues(st) {
+    var from = st.boxBulkFrom ? String(st.boxBulkFrom.getValue() || '') : String(st.bulkFromText || '')
+    var title = st.boxBulkTitle ? String(st.boxBulkTitle.getValue() || '') : String(st.bulkTitleText || '')
+    var body = st.boxBulkBody ? String(st.boxBulkBody.getValue() || '') : String(st.bulkBodyText || '')
+    var moneyRaw = st.boxBulkMoney ? String(st.boxBulkMoney.getValue() || '') : String(st.bulkMoneyText || '0')
+    var names = st.boxBulkNames ? String(st.boxBulkNames.getValue() || '') : String(st.bulkNames || '')
+    var mode = st.bulkMode || 'all'
+    var money = Mail.parseMoney(moneyRaw)
+    var cnt = bulkTargetCount(st, mode, names)
+    var total = (money > 0 && cnt > 0) ? money * cnt : 0
+    var fp = mode + '|' + names + '|' + Mail.trimStr(Mail.oneLine(from)) + '|' +
+      Mail.trimStr(Mail.oneLine(title)) + '|' + body + '|' + moneyRaw
+    return { from: from, title: title, body: body, moneyRaw: moneyRaw, names: names,
+      mode: mode, money: money, count: cnt, total: total, fp: fp }
+  }
+
+  // ══════════════════════════════════════════════════════════════
   // 6. 배치 — 설계 좌표 (GUI 논리 픽셀 1:1 · 인벤토리 9탭 일체형)
   //    블록 568 x 302 = [왼쪽 9탭 독 48] + [우편함 창 520 x 302]
   //    화면이 작으면 통째로 k 배율로 줄인다 (pose translate + scale)
@@ -1657,9 +1809,10 @@
       dock: { x: 0, y: DOCK_Y, w: TAB_W, h: TAB_STRIP_H },
       close: { x: HEAD.closeX, y: HEAD.closeY, w: HEAD.closeSize, h: HEAD.closeSize },
       tabs: [
-        { id: TAB.INBOX, label: '받은 우편함', x: 62, y: TROW.y, w: 98, h: TROW.h },
-        { id: TAB.WRITE, label: '우편 쓰기', x: 164, y: TROW.y, w: 86, h: TROW.h },
-        { id: TAB.ADMIN, label: '관리 발송', x: 254, y: TROW.y, w: 86, h: TROW.h }
+        { id: TAB.INBOX, label: '받은 우편함', x: 62, y: TROW.y, w: 94, h: TROW.h },
+        { id: TAB.WRITE, label: '우편 쓰기', x: 160, y: TROW.y, w: 82, h: TROW.h },
+        { id: TAB.ADMIN, label: '관리 발송', x: 246, y: TROW.y, w: 82, h: TROW.h },
+        { id: TAB_BULK, label: '단체 발송', x: 332, y: TROW.y, w: 66, h: TROW.h }
       ],
       tabChip: { x: 400, y: 43, w: 154, h: 17 },
       body: { x: AX0, y: BODY_Y, w: AW, h: BODY_H },
@@ -1721,6 +1874,27 @@
       aList: { x: ax + 4, y: aListTop, w: colA - 8, h: aListRows * aListRowH },
       aNote1Y: 206, aNote2Y: 217,
       aSend: { x: cx + 6, y: 240, w: colC - 12, h: 18 },
+      // ── 단체 발송 (OP) ──
+      bTplPanel: { x: 62, y: 66, w: 142, h: 198 },
+      bTplHeadY: 71, bTplSubY: 82, bTplLineY: 93,
+      bTplTop: 96, bTplRowH: 16, bTplRows: 9,
+      bTplList: { x: 65, y: 96, w: 136, h: 144 },
+      bTplSave: { x: 66, y: 243, w: 65, h: 17 },
+      bTplDel: { x: 135, y: 243, w: 65, h: 17 },
+      bLetter: { x: 210, y: 66, w: 184, h: 198 },
+      bFromBox: { x: 220, y: 82, w: 164, h: 14 },
+      bFromServer: { x: 220, y: 100, w: 79, h: 14 },
+      bFromAdmin: { x: 305, y: 100, w: 79, h: 14 },
+      bTitleBox: { x: 220, y: 129, w: 164, h: 14 },
+      bBodyBox: { x: 220, y: 158, w: 164, h: 14 },
+      bPreview: { x: 220, y: 189, w: 164, h: 68 },
+      bSide: { x: 400, y: 66, w: 154, h: 198 },
+      bModeAll: { x: 406, y: 84, w: 142, h: 15 },
+      bModeOnline: { x: 406, y: 101, w: 142, h: 15 },
+      bModeNames: { x: 406, y: 118, w: 142, h: 15 },
+      bNamesBox: { x: 406, y: 136, w: 142, h: 14 },
+      bMoneyBox: { x: 406, y: 178, w: 142, h: 14 },
+      bSend: { x: 404, y: 240, w: 146, h: 18 },
       // ── 아래줄 ──
       footY: FOOT_Y,
       claimAll: { x: AX0, y: FOOT_Y, w: 104, h: FOOT_H },
@@ -2050,6 +2224,11 @@
     placeBox(st2.boxAdminTitle, L, L.aTitleBox)
     placeBox(st2.boxAdminBody, L, L.aBodyBox)
     placeBox(st2.boxAdminMoney, L, L.wMoneyBox)
+    placeBox(st2.boxBulkFrom, L, L.bFromBox)
+    placeBox(st2.boxBulkTitle, L, L.bTitleBox)
+    placeBox(st2.boxBulkBody, L, L.bBodyBox)
+    placeBox(st2.boxBulkMoney, L, L.bMoneyBox)
+    placeBox(st2.boxBulkNames, L, L.bNamesBox)
   }
 
   function openMailScreen(st) {
@@ -2062,9 +2241,12 @@
 
     function switchTab(st2, tab) {
       if (!tab || st2.tab === tab) return
+      // OP 전용 탭은 일반 유저에게 열리지 않는다 (서버도 패킷에서 다시 막는다)
+      if (tab === TAB_BULK && !st2.isOp) return
       st2.tab = tab
       st2.picker = false
       st2.countPick = null
+      st2.bulkDelArm = ''
       playSfxSet('tab')
       syncBoxes(st2, scr)
       sendAct({ act: ACT.REFRESH })
@@ -2092,6 +2274,17 @@
         if (!showAdmin) {
           try { if (typeof ab.setFocused === 'function') ab.setFocused(false) } catch (e4a) {}
           try { if (screen && screen.getFocused && screen.getFocused() === ab) screen.setFocused(null) } catch (e4) {}
+        }
+      }
+      var bboxes = [st2.boxBulkFrom, st2.boxBulkTitle, st2.boxBulkBody, st2.boxBulkMoney, st2.boxBulkNames]
+      var showBulk = (st2.tab === TAB_BULK) && !st2.picker && !!st2.isOp
+      for (i = 0; i < bboxes.length; i++) {
+        var bb = bboxes[i]
+        if (!bb) continue
+        try { bb.setVisible(showBulk) } catch (e5) {}
+        if (!showBulk) {
+          try { if (typeof bb.setFocused === 'function') bb.setFocused(false) } catch (e6a) {}
+          try { if (screen && screen.getFocused && screen.getFocused() === bb) screen.setFocused(null) } catch (e6) {}
         }
       }
     }
@@ -2296,6 +2489,131 @@
       })
     }
 
+    // ── (OP) 단체 발송 · 템플릿 ────────────────────────────────
+    function clearBulkConfirm(st2) {
+      st2.bulkConfirm = ''
+      st2.bulkSummary = ''
+      st2.bulkConfirmFp = ''
+    }
+
+    function setBulkMsg(st2, text, isErr) {
+      st2.msg = text
+      st2.msgAt = nowMs()
+      st2.msgErr = !!isErr
+    }
+
+    function readBulkFields(st2) {
+      var from = Mail.trimStr(Mail.oneLine(st2.boxBulkFrom ? String(st2.boxBulkFrom.getValue() || '') : st2.bulkFromText))
+      if (!from) from = '서버'
+      var title = Mail.trimStr(Mail.oneLine(st2.boxBulkTitle ? String(st2.boxBulkTitle.getValue() || '') : st2.bulkTitleText))
+      var body = String(st2.boxBulkBody ? String(st2.boxBulkBody.getValue() || '') : st2.bulkBodyText)
+      var moneyRaw = String(st2.boxBulkMoney ? String(st2.boxBulkMoney.getValue() || '') : st2.bulkMoneyText)
+      var namesRaw = String(st2.boxBulkNames ? String(st2.boxBulkNames.getValue() || '') : st2.bulkNames)
+      var money = Mail.parseMoney(moneyRaw)
+      return { from: from, title: title, body: body, money: money, namesRaw: namesRaw }
+    }
+
+    function loadBulkTemplate(st2, id) {
+      var t = bulkFindTpl(st2, id)
+      if (!t) return
+      st2.bulkTplSel = t.id
+      st2.bulkTitleText = t.title
+      st2.bulkBodyText = t.body
+      st2.bulkMoneyText = String(Math.floor(Number(t.money) || 0))
+      if (st2.boxBulkTitle) { try { st2.boxBulkTitle.setValue(t.title) } catch (eT1) {} }
+      if (st2.boxBulkBody) { try { st2.boxBulkBody.setValue(t.body) } catch (eT2) {} }
+      if (st2.boxBulkMoney) { try { st2.boxBulkMoney.setValue(String(Math.floor(Number(t.money) || 0))) } catch (eT3) {} }
+      clearBulkConfirm(st2)
+      st2.bulkDelArm = ''
+      st2.msg = '템플릿 "' + t.name + '" 불러오기 완료'
+      st2.msgAt = nowMs()
+      st2.msgErr = false
+      playSfxSet('attach')
+    }
+
+    function doBulkTplSave(st2) {
+      if (!st2.isOp) { setBulkMsg(st2, '관리자(OP) 전용입니다.', true); playSfxSet('error'); return }
+      var f = readBulkFields(st2)
+      if (!f.title) { setBulkMsg(st2, '제목을 적어 주세요.', true); playSfxSet('error'); return }
+      if (f.money < 0) { setBulkMsg(st2, '금액은 숫자로 적어 주세요.', true); playSfxSet('error'); return }
+      if (f.money > CFG.ADMIN_MAX_MONEY_EACH) {
+        setBulkMsg(st2, '1인당 금액은 ' + Mail.fmtMoney(CFG.ADMIN_MAX_MONEY_EACH) + '원까지입니다.', true)
+        playSfxSet('error'); return
+      }
+      var nm = f.title.substring(0, 20)
+      st2.bulkSavedName = nm
+      setBulkMsg(st2, '템플릿 저장 중…', false)
+      playSfxSet('click')
+      sendAct({ act: 'bulktplsave', name: nm, title: f.title, body: f.body, money: f.money })
+    }
+
+    function doBulkTplDel(st2) {
+      if (!st2.isOp) { setBulkMsg(st2, '관리자(OP) 전용입니다.', true); playSfxSet('error'); return }
+      var t = bulkFindTpl(st2, st2.bulkTplSel)
+      if (!t) { setBulkMsg(st2, '삭제할 템플릿을 먼저 골라 주세요.', true); playSfxSet('error'); return }
+      if (t.preset) { setBulkMsg(st2, '기본 프리셋은 삭제할 수 없습니다.', true); playSfxSet('error'); return }
+      var now = nowMs()
+      var armed = (st2.bulkDelArm === t.id) && (now - st2.bulkDelArmAt) < 3000
+      if (!armed) {
+        st2.bulkDelArm = t.id
+        st2.bulkDelArmAt = now
+        setBulkMsg(st2, '한 번 더 누르면 템플릿 "' + t.name + '"이 삭제됩니다.', true)
+        playSfxSet('click')
+        return
+      }
+      st2.bulkDelArm = ''
+      if (st2.bulkTplSel === t.id) st2.bulkTplSel = ''
+      setBulkMsg(st2, '템플릿 삭제 중…', false)
+      playSfxSet('remove')
+      sendAct({ act: 'bulktpldel', id: t.id })
+    }
+
+    function doBulkSend(st2) {
+      if (!st2.isOp) { setBulkMsg(st2, '관리자(OP) 전용입니다.', true); playSfxSet('error'); return }
+      var f = readBulkFields(st2)
+      var mode = st2.bulkMode || 'all'
+      var names = splitBulkNames(f.namesRaw)
+      if (!f.title) { setBulkMsg(st2, '제목을 적어 주세요.', true); playSfxSet('error'); return }
+      if (f.money < 0) { setBulkMsg(st2, '1인당 금액은 숫자로 적어 주세요.', true); playSfxSet('error'); return }
+      if (f.money > CFG.ADMIN_MAX_MONEY_EACH) {
+        setBulkMsg(st2, '1인당 금액은 ' + Mail.fmtMoney(CFG.ADMIN_MAX_MONEY_EACH) + '원까지입니다.', true)
+        playSfxSet('error'); return
+      }
+      var cnt = bulkTargetCount(st2, mode, f.namesRaw)
+      if (mode === 'names' && names.length === 0) {
+        setBulkMsg(st2, '닉네임을 쉼표로 구분해 적어 주세요.', true); playSfxSet('error'); return
+      }
+      if (cnt <= 0) {
+        setBulkMsg(st2, mode === 'online' ? '현재 접속자가 없습니다.' : (mode === 'all' ? '보낼 대상이 없습니다.' : '받는 사람을 한 명 이상 적어 주세요.'), true)
+        playSfxSet('error'); return
+      }
+      if (f.money * cnt > CFG.ADMIN_MAX_MONEY_TOTAL) {
+        setBulkMsg(st2, '총 지급액이 ' + Mail.fmtMoney(CFG.ADMIN_MAX_MONEY_TOTAL) + '원을 넘습니다. (대상 ' + cnt + '명)', true)
+        playSfxSet('error'); return
+      }
+      var v = bulkLiveValues(st2)
+      // 입력이 바뀌었으면 이전 확인 토큰을 버리고 다시 1단계부터
+      if (st2.bulkConfirm && st2.bulkConfirmFp && st2.bulkConfirmFp !== v.fp) clearBulkConfirm(st2)
+      st2.bulkPendingFp = v.fp
+      if (!st2.bulkIdem) st2.bulkIdem = newReqId('b')
+      var armed = !!st2.bulkConfirm && st2.bulkConfirmFp === v.fp
+      setBulkMsg(st2, armed
+        ? ((mode === 'all' ? '전체' : (mode === 'online' ? '접속자' : '지정')) + ' ' + cnt + '명 발송 중…')
+        : ('발송 확인 중… ' + cnt + '명 · 총 ' + Mail.fmtMoney(v.total) + '원'), false)
+      playSfxSet('send')
+      sendAct({
+        act: 'bulksend',
+        from: f.from,
+        title: f.title,
+        body: f.body,
+        money: f.money,
+        mode: mode,
+        names: mode === 'names' ? names.join(',') : '',
+        idem: st2.bulkIdem,
+        confirm: (armed && st2.bulkConfirm) ? st2.bulkConfirm : ''
+      })
+    }
+
     function openPicker(st2, on) {
       try {
         if (!st2.inv) st2.inv = []
@@ -2385,6 +2703,47 @@
         try { boxAdminMoney.setTextShadow(false) } catch (e39s) {}
         st2.boxAdminMoney = boxAdminMoney
 
+        // (OP) 단체 발송 탭 입력칸
+        var boxBulkFrom = new McEditBox(this.font, 0, 0, 100, 12, Text.of('보낸 사람'))
+        try { boxBulkFrom.setMaxLength(CFG.NAME_MAX) } catch (e41) {}
+        try { boxBulkFrom.setValue(String(st2.bulkFromText || '서버')) } catch (e42) {}
+        try { boxBulkFrom.setBordered(false) } catch (e43) {}
+        try { boxBulkFrom.setTextColor((0xFF2E2A22 | 0)) } catch (e44) {}
+        try { boxBulkFrom.setTextShadow(false) } catch (e45) {}
+        st2.boxBulkFrom = boxBulkFrom
+
+        var boxBulkTitle = new McEditBox(this.font, 0, 0, 100, 12, Text.of('제목'))
+        try { boxBulkTitle.setMaxLength(CFG.MAX_TITLE) } catch (e46) {}
+        try { boxBulkTitle.setValue(String(st2.bulkTitleText || '')) } catch (e47) {}
+        try { boxBulkTitle.setBordered(false) } catch (e48) {}
+        try { boxBulkTitle.setTextColor((0xFF2E2A22 | 0)) } catch (e49) {}
+        try { boxBulkTitle.setTextShadow(false) } catch (e50) {}
+        st2.boxBulkTitle = boxBulkTitle
+
+        var boxBulkBody = new McEditBox(this.font, 0, 0, 100, 12, Text.of('내용'))
+        try { boxBulkBody.setMaxLength(CFG.MAX_BODY) } catch (e51) {}
+        try { boxBulkBody.setValue(String(st2.bulkBodyText || '')) } catch (e52) {}
+        try { boxBulkBody.setBordered(false) } catch (e53) {}
+        try { boxBulkBody.setTextColor((0xFF2E2A22 | 0)) } catch (e54) {}
+        try { boxBulkBody.setTextShadow(false) } catch (e55) {}
+        st2.boxBulkBody = boxBulkBody
+
+        var boxBulkMoney = new McEditBox(this.font, 0, 0, 100, 12, Text.of('1인당 금액'))
+        try { boxBulkMoney.setMaxLength(12) } catch (e56) {}
+        try { boxBulkMoney.setValue(String(st2.bulkMoneyText || '0')) } catch (e57) {}
+        try { boxBulkMoney.setBordered(false) } catch (e58) {}
+        try { boxBulkMoney.setTextColor((0xFF2E2A22 | 0)) } catch (e59) {}
+        try { boxBulkMoney.setTextShadow(false) } catch (e60) {}
+        st2.boxBulkMoney = boxBulkMoney
+
+        var boxBulkNames = new McEditBox(this.font, 0, 0, 100, 12, Text.of('닉네임1, 닉네임2'))
+        try { boxBulkNames.setMaxLength(200) } catch (e61) {}
+        try { boxBulkNames.setValue(String(st2.bulkNames || '')) } catch (e62) {}
+        try { boxBulkNames.setBordered(false) } catch (e63) {}
+        try { boxBulkNames.setTextColor((0xFF2E2A22 | 0)) } catch (e64) {}
+        try { boxBulkNames.setTextShadow(false) } catch (e65) {}
+        st2.boxBulkNames = boxBulkNames
+
         syncBoxes(st2, this)
       },
 
@@ -2428,6 +2787,12 @@
             drawWidgetAt(g, st2.boxAdminTitle, mx, my, partialTick, 0)
             drawWidgetAt(g, st2.boxAdminBody, mx, my, partialTick, 0)
             drawWidgetAt(g, st2.boxAdminMoney, mx, my, partialTick, 0)
+          } else if (st2.tab === TAB_BULK && st2.isOp && !st2.picker) {
+            drawWidgetAt(g, st2.boxBulkFrom, mx, my, partialTick, 0)
+            drawWidgetAt(g, st2.boxBulkTitle, mx, my, partialTick, 0)
+            drawWidgetAt(g, st2.boxBulkBody, mx, my, partialTick, 0)
+            drawWidgetAt(g, st2.boxBulkMoney, mx, my, partialTick, 0)
+            drawWidgetAt(g, st2.boxBulkNames, mx, my, partialTick, 0)
           }
         } catch (eBox) {
           try { console.error('[우편함] 입력칸 그리기 오류: ' + eBox) } catch (eLog3) {}
@@ -2444,9 +2809,10 @@
         // 입력칸은 위젯 목록에 없으므로(직접 그리기와 이중 표시 방지) 포커스를 수동 지정한다
         var boxes = [st2.boxTo, st2.boxTitle, st2.boxBody, st2.boxMoney]
         if (st2.tab === TAB.ADMIN) boxes = [st2.boxAdminFrom, st2.boxAdminTitle, st2.boxAdminBody, st2.boxAdminMoney]
+        else if (st2.tab === TAB_BULK) boxes = [st2.boxBulkFrom, st2.boxBulkTitle, st2.boxBulkBody, st2.boxBulkMoney, st2.boxBulkNames]
         var b = null
         var i
-        if (!st2.picker && (st2.tab === TAB.WRITE || (st2.tab === TAB.ADMIN && st2.isOp))) {
+        if (!st2.picker && (st2.tab === TAB.WRITE || ((st2.tab === TAB.ADMIN || st2.tab === TAB_BULK) && st2.isOp))) {
           for (i = 0; i < boxes.length; i++) {
             b = boxes[i]
             if (!b) continue
@@ -2541,6 +2907,27 @@
               playSfxSet('click')
               return true
             }
+            if (a.kind === 'bulksend') { doBulkSend(st2); return true }
+            if (a.kind === 'bulkmode') {
+              if (st2.bulkMode !== a.mode) {
+                st2.bulkMode = a.mode
+                clearBulkConfirm(st2)
+                playSfxSet('tab')
+              }
+              return true
+            }
+            if (a.kind === 'bulkfrom') {
+              var bFromLabel = (a.label === 'admin') ? '관리자' : '서버'
+              if (st2.boxBulkFrom) {
+                try { st2.boxBulkFrom.setValue(bFromLabel) } catch (eBF) {}
+              }
+              st2.bulkFromText = bFromLabel
+              playSfxSet('click')
+              return true
+            }
+            if (a.kind === 'bulktpl') { loadBulkTemplate(st2, a.id); return true }
+            if (a.kind === 'bulktplsave') { doBulkTplSave(st2); return true }
+            if (a.kind === 'bulktpldel') { doBulkTplDel(st2); return true }
             if (a.kind === 'countadj' || a.kind === 'countok' || a.kind === 'countcancel' || a.kind === 'countremove' || a.kind === 'countall') { countPickAction(st2, a.kind, a.amount); return true }
             if (a.kind === 'countblock') { return true }
             if (a.kind === 'pickopen') { openPicker(st2, true); return true }
@@ -2619,6 +3006,13 @@
             return true
           }
         }
+        if (st2.tab === TAB_BULK) {
+          if (hit(vx, vy, L.bTplList.x, L.bTplList.y, L.bTplList.w, L.bTplList.h)) {
+            var maxT = Math.max(0, st2.bulkTpls.length - L.bTplRows)
+            st2.bulkTplScroll = clampInt(st2.bulkTplScroll - (sy < 0 ? 1 : -1), 0, maxT)
+            return true
+          }
+        }
         return false
        } catch (eScroll) {
         try { console.error('[우편함] 스크롤 오류: ' + eScroll) } catch (eLog) {}
@@ -2644,6 +3038,7 @@
             var nextTab = TAB.INBOX
             if (st2.tab === TAB.INBOX) nextTab = TAB.WRITE
             else if (st2.tab === TAB.WRITE) nextTab = TAB.ADMIN
+            else if (st2.tab === TAB.ADMIN) nextTab = TAB_BULK
             switchTab(st2, nextTab)
           } else {
             switchTab(st2, st2.tab === TAB.INBOX ? TAB.WRITE : TAB.INBOX)
@@ -2741,6 +3136,7 @@
   function subTitleOf(st) {
     if (st.tab === TAB.WRITE) return '· 편지 쓰기'
     if (st.tab === TAB.ADMIN && st.isOp) return '· 관리 발송'
+    if (st.tab === TAB_BULK && st.isOp) return '· 공지·보상 단체 발송'
     return '· 받은 편지'
   }
 
@@ -2789,8 +3185,8 @@
     var i
     for (i = 0; i < LAY_TABS.length; i++) {
       var t = LAY_TABS[i]
-      // 관리 발송 탭은 OP에게만 보인다
-      if (t.id === TAB.ADMIN && !st.isOp) continue
+      // 관리 발송·단체 발송 탭은 OP에게만 보인다
+      if ((t.id === TAB.ADMIN || t.id === TAB_BULK) && !st.isOp) continue
       var on = (st.tab === t.id)
       var hov = hit(mx, my, t.x, t.y, t.w, t.h)
       var drew = on ? blitNine(g, 'tabOn', t.x, t.y, t.w, t.h, C9.tab)
@@ -2818,9 +3214,10 @@
 
   // 탭 배치 값 (레이아웃과 같은 값 — 그리기에서 바로 쓴다)
   var LAY_TABS = [
-    { id: TAB.INBOX, label: '받은 우편함', x: 62, y: TROW.y, w: 98, h: TROW.h },
-    { id: TAB.WRITE, label: '우편 쓰기', x: 164, y: TROW.y, w: 86, h: TROW.h },
-    { id: TAB.ADMIN, label: '관리 발송', x: 254, y: TROW.y, w: 86, h: TROW.h }
+    { id: TAB.INBOX, label: '받은 우편함', x: 62, y: TROW.y, w: 94, h: TROW.h },
+    { id: TAB.WRITE, label: '우편 쓰기', x: 160, y: TROW.y, w: 82, h: TROW.h },
+    { id: TAB.ADMIN, label: '관리 발송', x: 246, y: TROW.y, w: 82, h: TROW.h },
+    { id: TAB_BULK, label: '단체 발송', x: 332, y: TROW.y, w: 66, h: TROW.h }
   ]
   var LAY_TABCHIP = { x: 400, y: 43, w: 154, h: 17 }
 
@@ -2835,6 +3232,7 @@
     if (st.tab === TAB.INBOX) drawInbox(g, font, L, st, mx, my, clicks)
     else if (st.tab === TAB.WRITE) drawWrite(g, font, L, st, mx, my, clicks)
     else if (st.tab === TAB.ADMIN && st.isOp) drawAdmin(g, font, L, st, mx, my, clicks)
+    else if (st.tab === TAB_BULK && st.isOp) drawBulk(g, font, L, st, mx, my, clicks)
     else drawInbox(g, font, L, st, mx, my, clicks)
 
     drawFooter(g, font, L, st, mx, my, clicks)
@@ -2882,6 +3280,7 @@
     } else {
       var hint = 'TAB 탭 전환 · ESC 닫기'
       if (st.tab === TAB.ADMIN && st.isOp) hint = '전체 ' + st.adminList.length + '명 중 ' + pickCount(st) + '명 선택 · OP 전용'
+      else if (st.tab === TAB_BULK && st.isOp) hint = '템플릿 ' + st.bulkTpls.length + '개 · 대상 ' + bulkTargetCount(st) + '명 · OP 전용'
       drawStr(g, font, fit(font, hint, L.msgArea.w), L.msgArea.x, L.msgArea.y, C.inkFaint, false)
     }
 
@@ -3426,6 +3825,164 @@
   }
 
   // ══════════════════════════════════════════════════════════════
+  // 12-c. (OP) 공지·보상 단체 발송 · 템플릿
+  //   왼쪽: 템플릿(기본 프리셋 3종 + OP 저장) · 가운데: 편지지 · 오른쪽: 대상·금액·확인 발송
+  // ══════════════════════════════════════════════════════════════
+  function drawBulk(g, font, L, st, mx, my, clicks) {
+    var i
+    var v = bulkLiveValues(st)
+    // 확인 토큰은 입력이 바뀌거나 60초가 지나면 무효 (서버도 같은 내용일 때만 받는다)
+    if (st.bulkConfirm) {
+      if (!st.bulkConfirmFp || st.bulkConfirmFp !== v.fp || (nowMs() - st.bulkConfirmAt) > 60000) {
+        st.bulkConfirm = ''
+        st.bulkSummary = ''
+        st.bulkConfirmFp = ''
+      }
+    }
+    var armed = !!st.bulkConfirm && st.bulkConfirmFp === v.fp
+
+    // ── 템플릿 목록 ──────────────────────────────────────────────
+    var tp = L.bTplPanel
+    var tpOk = blitNine(g, 'panel', tp.x, tp.y, tp.w, tp.h, C9.panel)
+    if (!tpOk) {
+      vgrad(g, tp.x, tp.y, tp.w, tp.h, C.paperHi, C.paperDk)
+      box(g, tp.x, tp.y, tp.w, tp.h, C.line)
+    }
+    drawStr(g, font, '템플릿', tp.x + 8, L.bTplHeadY, C.goldHi, false)
+    drawRight(g, font, st.bulkTpls.length + '개', tp.x + tp.w - 8, L.bTplHeadY, C.inkSoft, false)
+    drawStr(g, font, '골라서 불러오기', tp.x + 8, L.bTplSubY, C.inkFaint, false)
+    fillRect(g, tp.x + 8, L.bTplLineY, tp.w - 16, 1, (0x776E6654 | 0))
+
+    var tpls = st.bulkTpls || []
+    var maxT = Math.max(0, tpls.length - L.bTplRows)
+    if (st.bulkTplScroll > maxT) st.bulkTplScroll = maxT
+    if (st.bulkTplScroll < 0) st.bulkTplScroll = 0
+    for (i = 0; i < L.bTplRows; i++) {
+      var tidx = i + st.bulkTplScroll
+      if (tidx >= tpls.length) break
+      var tt = tpls[tidx]
+      var ry = L.bTplTop + i * L.bTplRowH
+      var rx = L.bTplList.x
+      var rw = L.bTplList.w
+      var hh = L.bTplRowH - 1
+      var on = (tt.id === st.bulkTplSel)
+      var hov = hit(mx, my, rx, ry, rw, hh)
+      if (on) {
+        roundRect(g, rx, ry, rw, hh, 4, (0x44506B3E | 0), null)
+        fillRect(g, rx, ry + 1, 2, hh - 2, C.sage)
+      } else if (hov) {
+        fillRect(g, rx + 2, ry + 1, rw - 4, 1, (0x44FFF7E0 | 0))
+      }
+      gemDot(g, rx + 8, ry + 7, 2, tt.preset ? C.gold : C.sage)
+      drawStr(g, font, fit(font, tt.name, rw - 40), rx + 15, ry + 4, on ? C.ink : (tt.preset ? C.inkSoft : C.ink), false)
+      drawRight(g, font, tt.preset ? '기본' : '내 것', rx + rw - 6, ry + 4, tt.preset ? C.goldLo : C.sageDk, false)
+      clicks.push({ x: rx, y: ry, w: rw, h: hh, kind: 'bulktpl', id: String(tt.id) })
+    }
+    if (tpls.length === 0) {
+      drawStr(g, font, '템플릿이 없습니다', L.bTplList.x + 6, L.bTplTop + 6, C.inkFaint, false)
+      drawStr(g, font, 'OP 화면을 새로 열어 주세요', L.bTplList.x + 6, L.bTplTop + 18, C.inkFaint, false)
+    }
+    if (tpls.length > L.bTplRows) {
+      var trackT = L.bTplList.h
+      var thumbT = Math.max(10, Math.round(trackT * L.bTplRows / Math.max(1, tpls.length)))
+      var ratioT = maxT > 0 ? (st.bulkTplScroll / maxT) : 0
+      var thumbTY = L.bTplList.y + Math.round((trackT - thumbT) * ratioT)
+      var sbxT = L.bTplList.x + L.bTplList.w - 2
+      if (!blitTex(g, 'scroll', sbxT, thumbTY, 4, thumbT)) fillRect(g, sbxT, thumbTY, 3, thumbT, C.brass)
+    }
+
+    // 템플릿 저장 / 삭제
+    var selTpl = bulkFindTpl(st, st.bulkTplSel)
+    var canDelTpl = !!(selTpl && !selTpl.preset)
+    var hovSave = hit(mx, my, L.bTplSave.x, L.bTplSave.y, L.bTplSave.w, L.bTplSave.h)
+    drawButton(g, font, L.bTplSave, '템플릿 저장', 'gold', true, hovSave)
+    clicks.push({ x: L.bTplSave.x, y: L.bTplSave.y, w: L.bTplSave.w, h: L.bTplSave.h, kind: 'bulktplsave' })
+    var hovDel = hit(mx, my, L.bTplDel.x, L.bTplDel.y, L.bTplDel.w, L.bTplDel.h)
+    drawButton(g, font, L.bTplDel, '삭제', canDelTpl ? 'red' : 'off', canDelTpl, canDelTpl && hovDel)
+    clicks.push({ x: L.bTplDel.x, y: L.bTplDel.y, w: L.bTplDel.w, h: L.bTplDel.h, kind: 'bulktpldel' })
+
+    // ── 편지지 (보낸 사람 · 제목 · 내용 · 미리보기) ──────────────
+    var lt = L.bLetter
+    var lOk = blitNine(g, 'letter', lt.x, lt.y, lt.w, lt.h, C9.letter)
+    if (!lOk) {
+      vgrad(g, lt.x, lt.y, lt.w, lt.h, C.paperHi, C.paperDk)
+      box(g, lt.x, lt.y, lt.w, lt.h, C.line)
+    }
+    drawStr(g, font, '보낸 사람', lt.x + 10, 71, C.inkFaint, false)
+    drawField(g, L.bFromBox, false)
+    var curFrom = Mail.trimStr(Mail.oneLine(v.from)) || '서버'
+    var hovBS = hit(mx, my, L.bFromServer.x, L.bFromServer.y, L.bFromServer.w, L.bFromServer.h)
+    drawChip(g, font, L.bFromServer, '서버', curFrom === '서버', hovBS)
+    clicks.push({ x: L.bFromServer.x, y: L.bFromServer.y, w: L.bFromServer.w, h: L.bFromServer.h, kind: 'bulkfrom', label: 'server' })
+    var hovBA = hit(mx, my, L.bFromAdmin.x, L.bFromAdmin.y, L.bFromAdmin.w, L.bFromAdmin.h)
+    drawChip(g, font, L.bFromAdmin, '관리자', curFrom === '관리자', hovBA)
+    clicks.push({ x: L.bFromAdmin.x, y: L.bFromAdmin.y, w: L.bFromAdmin.w, h: L.bFromAdmin.h, kind: 'bulkfrom', label: 'admin' })
+    drawStr(g, font, '제목', lt.x + 10, 118, C.inkFaint, false)
+    drawField(g, L.bTitleBox, false)
+    drawStr(g, font, '내용', lt.x + 10, 147, C.inkFaint, false)
+    drawField(g, L.bBodyBox, false)
+    drawStr(g, font, '편지지 미리보기', lt.x + 10, 177, C.inkFaint, false)
+    fillRect(g, lt.x + 10, 187, lt.w - 20, 1, (0x556E6654 | 0))
+
+    var pv = L.bPreview
+    var pvRule = pv.y + 8
+    while (pvRule < pv.y + pv.h - 2) {
+      fillRect(g, pv.x, pvRule, pv.w, 1, (0x226E6654 | 0))
+      pvRule += 10
+    }
+    if (v.title) drawStr(g, font, fit(font, v.title, pv.w), pv.x, pv.y + 1, C.ink, false)
+    else drawStr(g, font, '제목을 적어 주세요', pv.x, pv.y + 1, C.inkFaint, false)
+    if (v.body) {
+      var lines = Mail.wrapText(v.body, pv.w, function (s) { return strW(font, s) })
+      var maxLines = Math.max(1, Math.floor(pv.h / 10)) - (v.title ? 1 : 0)
+      for (i = 0; i < lines.length && i < maxLines; i++) {
+        drawStr(g, font, String(lines[i]), pv.x, pv.y + 12 + i * 10, C.inkSoft, false)
+      }
+    } else if (v.title) {
+      drawStr(g, font, '내용을 적어 주세요', pv.x, pv.y + 12, C.inkFaint, false)
+    }
+
+    // ── 발송 대상 · 금액 · 확인 발송 ────────────────────────────
+    var sp = L.bSide
+    var spOk = blitNine(g, 'panel', sp.x, sp.y, sp.w, sp.h, C9.panel)
+    if (!spOk) {
+      vgrad(g, sp.x, sp.y, sp.w, sp.h, C.paperHi, C.paperDk)
+      box(g, sp.x, sp.y, sp.w, sp.h, C.line)
+    }
+    drawStr(g, font, '발송 대상', sp.x + 6, 71, C.goldHi, false)
+    var modeRects = [L.bModeAll, L.bModeOnline, L.bModeNames]
+    for (i = 0; i < BULK_MODES.length; i++) {
+      var mr = modeRects[i]
+      var mOn = (v.mode === BULK_MODES[i].id)
+      drawChip(g, font, mr, BULK_MODES[i].label, mOn, hit(mx, my, mr.x, mr.y, mr.w, mr.h))
+      clicks.push({ x: mr.x, y: mr.y, w: mr.w, h: mr.h, kind: 'bulkmode', mode: BULK_MODES[i].id })
+    }
+    drawField(g, L.bNamesBox, false)
+    if (!String(v.names || '').length) {
+      drawStr(g, font, '닉네임1, 닉네임2', L.bNamesBox.x + 4, L.bNamesBox.y + 3, C.inkFaint, false)
+    }
+    drawStr(g, font, '대상 ' + v.count + '명', sp.x + 6, 156, C.ink, false)
+    drawStr(g, font, '1인당 금액 (원)', sp.x + 6, 168, C.inkFaint, false)
+    drawField(g, L.bMoneyBox, false)
+    var overEach = (v.money > CFG.ADMIN_MAX_MONEY_EACH)
+    var overTotal = (v.money > 0 && v.count > 0 && v.money * v.count > CFG.ADMIN_MAX_MONEY_TOTAL)
+    var totCol = overTotal ? C.redHi : C.goldHi
+    drawStr(g, font, fit(font, '총 ' + Mail.fmtMoney(v.total) + '원', sp.w - 12), sp.x + 6, 196, totCol, false)
+    drawStr(g, font, '가방·계좌 차감 없음', sp.x + 6, 207, C.inkFaint, false)
+    if (overEach) drawStr(g, font, fit(font, '1인당 상한 초과', sp.w - 12), sp.x + 6, 218, C.redHi, false)
+    else if (overTotal) drawStr(g, font, fit(font, '총 상한 초과', sp.w - 12), sp.x + 6, 218, C.redHi, false)
+    else if (armed) drawStr(g, font, fit(font, '확인 대기 · 다시 누르면 발송', sp.w - 12), sp.x + 6, 218, C.waxHi, false)
+    else if (v.count <= 0) drawStr(g, font, fit(font, '대상 없음', sp.w - 12), sp.x + 6, 218, C.inkFaint, false)
+    else drawStr(g, font, fit(font, '2단계 확인 후 발송', sp.w - 12), sp.x + 6, 218, C.inkFaint, false)
+
+    var send = L.bSend
+    var canSend = (v.count > 0 && !overEach && !overTotal)
+    var sendLabel = armed ? ('확인 발송 (' + v.count + '명)') : '발송 확인'
+    drawButton(g, font, send, sendLabel, armed ? 'green' : 'gold', canSend, canSend && hit(mx, my, send.x, send.y, send.w, send.h))
+    clicks.push({ x: send.x, y: send.y, w: send.w, h: send.h, kind: 'bulksend', enabled: canSend ? 1 : 0 })
+  }
+
+  // ══════════════════════════════════════════════════════════════
   // 13. 가방에서 첨부 고르기 (모달)
   // ══════════════════════════════════════════════════════════════
   function drawPicker(g, font, L, st, mx, my, clicks) {
@@ -3637,7 +4194,7 @@
         st.tab = TAB.ADMIN
         st.picker = false
       }
-      if (!st.isOp && st.tab === TAB.ADMIN) st.tab = TAB.INBOX
+      if (!st.isOp && (st.tab === TAB.ADMIN || st.tab === TAB_BULK)) st.tab = TAB.INBOX
       // 수령 결과에 맞는 효과음 (성공/실패) — 일괄 수령 응답은 결과 플래그로 고른다
       if (st.claimJust) {
         st.claimJust = false
@@ -3661,6 +4218,24 @@
         if (st.boxAdminTitle) { try { st.boxAdminTitle.setValue('') } catch (eAT) {} }
         if (st.boxAdminBody) { try { st.boxAdminBody.setValue('') } catch (eAB) {} }
         if (st.boxAdminMoney) { try { st.boxAdminMoney.setValue('0') } catch (eAM) {} }
+        st.picker = false
+        playSfxSet('send')
+      }
+      if (st.bulkOk) {
+        st.bulkOk = false
+        st.bulkIdem = ''
+        st.bulkConfirm = ''
+        st.bulkSummary = ''
+        st.bulkConfirmFp = ''
+        st.bulkPendingFp = ''
+        st.bulkDelArm = ''
+        // 단체 발송 성공 — 보낸 사람·대상 방식은 남기고 제목·내용·금액을 비운다
+        st.bulkTitleText = ''
+        st.bulkBodyText = ''
+        st.bulkMoneyText = '0'
+        if (st.boxBulkTitle) { try { st.boxBulkTitle.setValue('') } catch (eBT) {} }
+        if (st.boxBulkBody) { try { st.boxBulkBody.setValue('') } catch (eBB) {} }
+        if (st.boxBulkMoney) { try { st.boxBulkMoney.setValue('0') } catch (eBM) {} }
         st.picker = false
         playSfxSet('send')
       }
@@ -3696,6 +4271,7 @@
     st2.openedAt = nowMs()
     st2.sentOk = false
     st2.adminOk = false
+    st2.bulkOk = false
     if (kind === 'admin' && st2.isOp) st2.tab = TAB.ADMIN
     openMail(st2)
   }))
@@ -3742,6 +4318,13 @@
   Mail.cli.claimableCount = claimableCount
   Mail.cli.hasAttachOf = hasAttachOf
   Mail.cli.isSystemMail = isSystemMail
+  // (OP) 단체 발송 · 템플릿 도우미
+  Mail.cli.TAB_BULK = TAB_BULK
+  Mail.cli.bulkModes = BULK_MODES
+  Mail.cli.splitBulkNames = splitBulkNames
+  Mail.cli.bulkTargetCount = bulkTargetCount
+  Mail.cli.bulkLiveValues = bulkLiveValues
+  Mail.cli.decodeBulkTemplates = decodeBulkTemplates
 
   console.info('[우편함] 클라이언트 v1 준비 완료 — 인벤토리 9탭 일체형 · 다크 베이지 & 올리브')
 })()
