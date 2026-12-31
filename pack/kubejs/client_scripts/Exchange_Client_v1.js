@@ -2,6 +2,12 @@
 // ══════════════════════════════════════════════════════════════════════
 //  📈 서버 거래소 — 화면 (클라이언트)
 //
+//  v2.1 (2026-12-31) — 15번: 거래소 툴팁에 [장착 중 비교] 블록 연결
+//    · 주문 카드·상세 슬롯·가방 슬롯·등록 검색 결과에서 장비(무기·방어구·보조손)에 호버하면
+//      기존 툴팁 끝에 [장착 중 비교] 블록(▲ 초록 / ▼ 빨강)을 붙인다.
+//    · 비교 계산은 EquipCompare_Client_v1.js 결과를 그대로 재사용 · 비장비는 기존 툴팁 그대로.
+//    · 화면이 짧으면 비교 줄부터 덜어 내고, 툴팁 상자 높이를 화면 안으로 자른다.
+//
 //  v2 리뉴얼 (2026-12-19) — 인벤토리 9탭 일체형 · 다크 베이지 & 올리브
 //    · 왼쪽에 Life_Client_v18 과 똑같은 세로 9탭(캐릭터·상점·거래소·우편함·생활·지도·파티·출석·랭킹)을
 //      거래소 창 왼쪽에 밀착 — '거래소' 탭이 세이지 올리브(#506B3E) 활성 + 오프화이트 글자.
@@ -2766,7 +2772,40 @@
   // ══════════════════════════════════════════════════════════════
   var TOOLTIP_Z = 400
 
-  function itemTip(it) {
+  // ⚖ [장착 중 비교] — 거래소 툴팁 줄 (15번 · 2026-12-31)
+  //   비교 계산은 EquipCompare_Client_v1.js 한 곳에만 있다 — 여기서는 그 결과를 거래소 툴팁 줄로 옮기기만 한다.
+  //   비장비·플레이어 없음이면 아무것도 붙이지 않는다 (기존 툴팁 그대로).
+  //   spacer(위 여백) 뒤에 헤더 '[장착 중 비교] · 부위 · vs 장착 장비', 그 아래 상승 ▲ 초록 / 하락 ▼ 빨강 줄.
+  function equipCompareBlockLines(it) {
+    var out = []
+    if (!it) return out
+    var G = (typeof global !== 'undefined' && global) ? global.RpgGearStats : null
+    if (!G || !G.cli || typeof G.cli.equipCompareBlock !== 'function') return out
+    var st = null
+    try { st = stackFor(it) } catch (eSt) { st = null }
+    if (!st) return out
+    var b = null
+    try { b = G.cli.equipCompareBlock(st) } catch (e0) { b = null }
+    if (!b) return out
+    out.push({ text: '', color: C.txtFaint, spacer: true })
+    out.push({ text: String(b.head) + ' · ' + String(b.right), color: C.goldHi, cmpHead: true })
+    var rows = b.rows || []
+    for (var i = 0; i < rows.length; i++) {
+      out.push({
+        text: String(rows[i].label) + '  ' + String(rows[i].text),
+        color: rows[i].dir > 0 ? C.green : C.red,
+        cmpRow: true
+      })
+    }
+    return out
+  }
+  function appendEquipCompareTip(out, it) {
+    var cmp = equipCompareBlockLines(it)
+    for (var i = 0; i < cmp.length; i++) out.push(cmp[i])
+    return out
+  }
+
+  function itemTipBase(it) {
     if (!it) return []
     var itemId = String(it.itemId || it.id || '')
     var key = itemId + '' + String(it.comps || '') + '' +
@@ -2801,13 +2840,56 @@
     return out
   }
 
+  // 아이템 설명 툴팁 끝에 [장착 중 비교] 블록을 붙인다 (비장비는 그대로)
+  function itemTip(it) {
+    return appendEquipCompareTip(itemTipBase(it), it)
+  }
+
   function orderTip(o, st) {
-    var out = itemTip(o)
+    var out = itemTipBase(o)
     out.push({ text: sideLabel(o) + ' 주문 · 개당 ' + TA.fmtMoney(o.price) + '원', color: sideColor(o) })
     out.push({ text: '잔량 ' + o.count + '/' + o.origCount + '개 · 총 ' + TA.fmtMoney(o.price * o.count) + '원', color: C.goldHi })
     out.push({ text: (o.side === 'buy' ? '구매자 ' : '판매자 ') + (o.mine ? '나' : o.owner), color: C.txtDim })
     var remain = remainOf(st, o)
     if (remain >= 0) out.push({ text: '만료까지 ' + TA.fmtDuration(remain), color: C.txtDim })
+    return appendEquipCompareTip(out, o)
+  }
+
+  // 툴팁 줄 높이 — 일반 10px · 구분 여백(spacer) 5px · 내구도 바 +5px · 위아래 여백 6px
+  function tipLineHeight(l) {
+    if (!l) return 0
+    var h = l.spacer ? 5 : 10
+    if (l.bar !== undefined) h += 5
+    return h
+  }
+  function tipBoxHeight(lines) {
+    var h = 6
+    for (var i = 0; i < lines.length; i++) h += tipLineHeight(lines[i])
+    return h
+  }
+  // 화면이 짧으면 [장착 중 비교] 줄부터 덜어 낸다 (기존 툴팁 내용은 그대로)
+  function fitTipLines(lines, maxH) {
+    if (tipBoxHeight(lines) <= maxH) return lines
+    var out = lines.slice()
+    var guard = 0
+    while (tipBoxHeight(out) > maxH && guard < 120) {
+      guard++
+      var cut = -1
+      var i
+      for (i = out.length - 1; i >= 0; i--) {
+        if (out[i] && out[i].cmpRow) { cut = i; break }
+      }
+      if (cut >= 0) { out.splice(cut, 1); continue }
+      for (i = out.length - 1; i >= 0; i--) {
+        if (out[i] && out[i].cmpHead) { cut = i; break }
+      }
+      if (cut >= 0) {
+        out.splice(cut, 1)
+        if (cut > 0 && out[cut - 1] && out[cut - 1].spacer) out.splice(cut - 1, 1)
+        continue
+      }
+      break
+    }
     return out
   }
 
@@ -2817,6 +2899,7 @@
     if (!isFinite(my)) my = 0
     if (!(sw > 0)) sw = 320
     if (!(sh > 0)) sh = 240
+    lines = fitTipLines(lines, sh - 4)
     var maxW = 0
     var boxH = 6
     var i
@@ -2825,8 +2908,7 @@
       var w = strW(font, String(lines[i].text || ''))
       if (lines[i].bar !== undefined && w < 96) w = 96
       if (w > maxW) maxW = w
-      boxH += lines[i].spacer ? 5 : 10
-      if (lines[i].bar !== undefined) boxH += 5
+      boxH += tipLineHeight(lines[i])
     }
     var boxW = Math.min(maxW + 10, sw - 4)
     if (boxH > sh - 4) boxH = sh - 4

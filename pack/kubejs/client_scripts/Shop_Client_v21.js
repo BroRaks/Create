@@ -1,4 +1,8 @@
 // kubejs/client_scripts/Shop_Client_v21.js
+// v23.1 (2026-12-31) — 15번: 상품 카드 툴팁에 [장착 중 비교] 블록 연결
+//   · 장비(무기·방어구·보조손) 위에 호버하면 기존 상품 정보 아래에 비교 블록(▲ 초록 / ▼ 빨강)을 붙인다.
+//   · 비교 계산은 EquipCompare_Client_v1.js 결과를 그대로 재사용 · 비장비는 기존 툴팁 그대로.
+//   · 툴팁 상자 폭·높이를 화면 안으로 자르고, 화면이 짧으면 비교 줄부터 덜어 낸다.
 // v23 (2026-12-31) — 15번: 상세 패널 시세 미니 그래프(스파크라인)
 //   · 서버가 shopText 13번째 필드로 내려준 최근 시세(%) 스냅샷(최대 24개)을 꺾은선으로 그린다.
 //   · 전시대 아래·이름 리본 위에 44px 칸: 제목 '시세 추이' + 직전 대비 ▲초록 / ▼빨강 / —회색,
@@ -1122,6 +1126,34 @@
     return out
   }
 
+  // ⚖ [장착 중 비교] — 상점 툴팁 줄 (15번 · 2026-12-31)
+  //   비교 계산은 EquipCompare_Client_v1.js 한 곳에만 있다 — 여기서는 그 결과를 상점 툴팁 줄로 옮기기만 한다.
+  //   비장비·플레이어 없음이면 빈 배열 → 기존 툴팁 그대로.
+  //   spacer(위 여백) 뒤에 헤더 '[장착 중 비교] · 부위 · vs 장착 장비', 그 아래 상승 ▲ 초록 / 하락 ▼ 빨강 줄.
+  function equipCompareLines(entry) {
+    var out = []
+    if (!entry) return out
+    var G = (typeof global !== 'undefined' && global) ? global.RpgGearStats : null
+    if (!G || !G.cli || typeof G.cli.equipCompareBlock !== 'function') return out
+    var st = null
+    try { st = entryStack(entry) } catch (eSt) { st = null }
+    if (!st) return out
+    var b = null
+    try { b = G.cli.equipCompareBlock(st) } catch (e0) { b = null }
+    if (!b) return out
+    out.push({ text: '', color: TH.inkFaint, spacer: true })
+    out.push({ text: String(b.head) + ' · ' + String(b.right), color: TH.inkGold, cmpHead: true })
+    var rows = b.rows || []
+    for (var i = 0; i < rows.length; i++) {
+      out.push({
+        text: String(rows[i].label) + '  ' + String(rows[i].text),
+        color: rows[i].dir > 0 ? TH.inkGreen : TH.inkRed,
+        cmpRow: true
+      })
+    }
+    return out
+  }
+
   function stockText(stock) {
     if (stock < 0) return '무제한'
     if (stock === 0) return '품절'
@@ -1804,15 +1836,61 @@
     return out
   }
 
+  // 툴팁 높이 — 일반 줄 11px · 구분 여백(spacer) 5px · 위아래 여백 10px
+  function shopTipHeight(lines) {
+    var h = 10
+    for (var i = 0; i < lines.length; i++) {
+      if (!lines[i]) continue
+      h += lines[i].spacer ? 5 : 11
+    }
+    return h
+  }
+  // 화면이 짧으면 [장착 중 비교] 줄부터 덜어 낸다 (기존 툴팁 내용은 그대로)
+  function fitShopTipLines(lines, maxH) {
+    if (shopTipHeight(lines) <= maxH) return lines
+    var out = lines.slice()
+    var guard = 0
+    while (shopTipHeight(out) > maxH && guard < 80) {
+      guard++
+      var cut = -1
+      var i
+      for (i = out.length - 1; i >= 0; i--) {
+        if (out[i] && out[i].cmpRow) { cut = i; break }
+      }
+      if (cut >= 0) { out.splice(cut, 1); continue }
+      for (i = out.length - 1; i >= 0; i--) {
+        if (out[i] && out[i].cmpHead) { cut = i; break }
+      }
+      if (cut >= 0) {
+        out.splice(cut, 1)
+        if (cut > 0 && out[cut - 1] && out[cut - 1].spacer) out.splice(cut - 1, 1)
+        continue
+      }
+      break
+    }
+    return out
+  }
+
   // 툴팁 (카드 톤 + 잉크 글씨) — 화면 좌표(스케일 밖)에서 그린다
   function drawTooltip(g, font, mx, my, sw, sh, lines) {
+    if (!lines || lines.length === 0) return
+    if (!isFinite(mx)) mx = 0
+    if (!isFinite(my)) my = 0
+    if (!(sw > 0)) sw = 320
+    if (!(sh > 0)) sh = 240
+    var maxH = sh - 8
+    var ls = fitShopTipLines(lines, maxH)
     var maxW = 0
-    for (var i = 0; i < lines.length; i++) {
-      var lw = font.width(String(lines[i].text))
+    for (var i = 0; i < ls.length; i++) {
+      if (!ls[i] || ls[i].spacer) continue
+      var lw = font.width(String(ls[i].text))
       if (lw > maxW) maxW = lw
     }
     var boxW = maxW + 14
-    var boxH = lines.length * 11 + 10
+    if (boxW > sw - 8) boxW = sw - 8     // 화면 오른쪽 경계 — 상자 폭을 먼저 자른다
+    if (boxW < 16) boxW = 16
+    var boxH = shopTipHeight(ls)
+    if (boxH > maxH) boxH = maxH
     var tx = mx + 10
     var ty = my - 10
     if (tx + boxW > sw - 4) tx = mx - boxW - 10
@@ -1827,8 +1905,15 @@
         vgrad(g, tx, ty, boxW, boxH, (0xFFD6CCB7 | 0), (0xFFC8BCA4 | 0))
         drawBoxBorder(g, tx - 1, ty - 1, boxW + 2, boxH + 2, TH.paperEdge)
       }
-      for (var j = 0; j < lines.length; j++) {
-        drawStr(g, font, String(lines[j].text), tx + 6, ty + 6 + j * 11, (lines[j].color | 0), false)
+      var ly = ty + 6
+      for (var j = 0; j < ls.length; j++) {
+        if (!ls[j]) continue
+        if (ls[j].spacer) { ly += 5; continue }
+        if (ly + 8 > ty + boxH - 2) break
+        var txt = String(ls[j].text)
+        if (font.width(txt) > boxW - 12) txt = fitText(font, txt, boxW - 12)
+        drawStr(g, font, txt, tx + 6, ly, (ls[j].color | 0), false)
+        ly += 11
       }
     } finally {
       g.pose().popPose()
@@ -2489,6 +2574,9 @@
         if (invDmg > 0 && obj.sellPrice > 0) lines.push({ text: '내구도 손상 ' + invDmg + '개 · 판매 불가', color: TH.inkRed })
         if (obj.buyPrice > 0 && obj.sellPrice <= 0) lines.push({ text: '구매전용 상품', color: TH.inkGoldHi })
         if (obj.buyPrice <= 0 && obj.sellPrice > 0) lines.push({ text: '판매전용 상품', color: TH.inkGreen })
+        // ⚖ [장착 중 비교] — 기존 상품 정보 아래 · 안내 꼬리말 바로 위. 비장비는 붙지 않는다.
+        var cmpLines = equipCompareLines(obj)
+        for (var cl2 = 0; cl2 < cmpLines.length; cl2++) lines.push(cmpLines[cl2])
         lines.push({ text: '클릭하여 선택 · 더블클릭하면 상세 창', color: TH.inkFaint })
         setTip(lines)
       }

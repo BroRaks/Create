@@ -20,6 +20,13 @@
 //             는 아이템에 실제로 붙은 속성 모디파이어(forEachModifier) 에서 읽는다. 실제로 값이 있는 것만.
 //   생활 월드 · RRPG 차원 어느 쪽이든 Tooltip 카드가 보여 주는 값과 같은 기준으로 비교한다.
 //
+// ── 상점·거래소 연결 (15번 · 2026-12-31) ─────────────────────────
+//   상점(Shop_Client_v21.js)·거래소(Exchange_Client_v1.js)는 바닐라 툴팁 대신 자체 텍스트 툴팁을 그린다.
+//   두 화면은 RpgGearStats.cli.equipCompareBlock(stack) 을 불러 같은 비교 결과를 [장착 중 비교] 블록으로 붙인다.
+//     돌려주는 값: { head:'[장착 중 비교]', right:'무기 · vs 철 검', status, slotLabel, equippedName,
+//                    rows:[{ key, label, dir, value, text:'▲ +1' }] } — 비장비·플레이어 없음이면 null
+//   비교 계산은 여기 compareInner 하나만 쓰므로 툴팁 카드·상점·거래소가 같은 수치를 보여 준다.
+//
 // ── Rhino 규칙: var 만 · 화살표 함수/템플릿 금지 · 새 global 키 만들지 않는다(RpgGearStats.cli 에만 붙인다) ──
 (function () {
   var GS = (typeof global !== 'undefined' && global) ? global.RpgGearStats : null
@@ -471,9 +478,43 @@
     return out
   }
 
+  // ── 상점·거래소용 비교 블록 (15번) ────────────────────────────────
+  //   Tooltip_Client_v1.js compareBlockOf 와 같은 문구·같은 rows 를 돌려준다.
+  //   화면(상점·거래소)이 자기 툴팁 색으로 그리기만 하면 된다 — 비교 계산은 다시 만들지 않는다.
+  function blockInner(st) {
+    var c = compareInner(st)
+    if (!c) return null
+    var stt = String(c.status || '')
+    var sl = String(c.slotLabel || '')
+    var right = ''
+    if (stt === 'same') right = sl + ' · 장착 중인 장비와 동일'
+    else if (stt === 'empty') right = sl + ' · 장착 중 없음'
+    else if (stt === 'noDiff') right = sl + ' · 변화 없음'
+    else right = sl + ' · vs ' + String(c.equippedName || '')
+    var rows = []
+    var src = c.rows || []
+    var i = 0
+    for (i = 0; i < src.length; i++) {
+      var dir = src[i].dir > 0 ? 1 : -1
+      var val = String(src[i].value)
+      rows.push({
+        key: (src[i].key === undefined || src[i].key === null) ? '' : String(src[i].key),
+        label: String(src[i].label),
+        dir: dir,
+        value: val,
+        text: (dir > 0 ? '▲ ' : '▼ ') + val
+      })
+    }
+    return {
+      head: '[장착 중 비교]', right: right, status: stt, slotLabel: sl,
+      equippedName: String(c.equippedName || ''), rows: rows
+    }
+  }
+
   // RpgGearStats.cli — 기존 객체에만 붙인다 (새 global 키 없음)
   try {
     GS.cli.equipCompare = function (stack) { return safe('equipCompare', function () { return compareInner(stack) }) }
+    GS.cli.equipCompareBlock = function (stack) { return safe('equipCompareBlock', function () { return blockInner(stack) }) }
     GS.cli.equipCompareDebug = {
       targetSlotOf: targetSlotOf,
       wornStackOf: wornStackOf,
@@ -482,7 +523,8 @@
       diffRows: diffRows,
       gainRows: gainRows,
       fmtDelta: fmtDelta,
-      attrPathOf: attrPathOf
+      attrPathOf: attrPathOf,
+      blockOf: blockInner
     }
   } catch (eExp) {}
 
