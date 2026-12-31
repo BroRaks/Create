@@ -1,0 +1,7 @@
+출석체크 AT-B v2 (attendance_v2) 텍스처 출처
+- 아이콘: Phosphor Icons 2.1.1 — MIT License (https://phosphoricons.com)
+  crown-fill · check-fill · check-circle-fill · fire-fill · star-fill · calendar-dots-fill ·
+  trophy-fill · arrow-right-fill · x-fill · calendar-check-fill
+- 타일·뱃지·CTA·링·글로우·배경 오버레이: 합성 제작 (확정 시안 build_atb_v2.py 의 수치 그대로)
+- 배경: 인게임 pack/kubejs/assets/kubejs/textures/gui/main_menu/bg_train_village.png 블러 합성
+- 전 파일 8-bit RGBA · 완전 검정(RGB 0,0,0 · A=255) 0픽셀
