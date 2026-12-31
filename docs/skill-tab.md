@@ -1,5 +1,8 @@
 # 🎯 스킬 탭 · 슬롯 · 단축키 지정 (SkillTab v1 · 2026-12-22)
 
+> **2026-12-31 SKL-C «RPG 직업 엠블럼 집중형» 반영** — 현재 스킬 탭 화면은 논리 1600×900 다크 글래스 디자인이다(아래 §1~§9 의 초기 베이지 608×316 · 사이드 독 설명은 2026-12-22 당시 기록). 현재 화면·빈 상태(회피만 노출)는 **§12** 참고.
+
+
 인벤토리 사이드바 `능력치` 아래에 전용 **`스킬` 탭**을 추가하고, 거기서 스킬 2종을
 슬롯 2칸에 끼우고 원하는 단축키를 직접 지정해 저장할 수 있게 했다.
 지정한 키는 **RRPG 차원(`kubejs:rrpg`)** 에서만 스킬을 즉시 발동한다.
@@ -188,3 +191,28 @@ KJ_PACK=work/Create_tier15/pack/kubejs python3 audit_qa/run_all.py
 - **미발동(무해 스킵)** — 생활 월드(overworld · nether · end 등) 완전 no-op · 구르기/스텝 미습득(Lv.0) 스킵(패킷 0회, 안내 남발 없음) · 사망/관전자/GUI·채팅 열림 미발동.
 - **기존 슬롯 키 경로 유지** — 다른 키로 지정한 스킬 슬롯 발동은 그대로. 왼쪽 Alt(342)는 회피 전용으로 슬롯 키 발동(`tryCastFromKey`)에서는 제외한다.
 - **QA** — `KJ_PACK=/workspace/repo/pack/kubejs python3 /workspace/audit_qa/run_all.py` → **9/9 ALL PASS** · `python3 /workspace/alt_evade_qa/run_qa.py` (QuickJS: dodge 해제 unknown · 모험 월드 Left Alt → `skilltab:cast` + `dir` · 생활 월드/GUI/Lv.0/연타/관전자/Alt+Tab 조합 미발동 · 기존 슬롯 키 회귀 — 64 클라 검사). 실기 확인은 게임 재시작 후.
+
+
+## 12. SKL-C «RPG 직업 엠블럼 집중형» 디자인 반영 (2026-12-31 · 회피만 유지)
+
+> 형락님: **[SKL-C 반영]** 버튼 → **"회피만남겨"** · `main` only · 릴리즈 태그·`PATCH_NOTES.txt` 무변경 · 새 명령어 없음.
+> `SKILL_WINDOW_EMPTY = true` 는 **그대로** — 12트리 격자(4티어 16스킬)는 그리지 않고 Lv.1 전 직업 공통 회피 선택(구르기 / 스텝 — 상호 배타 택1)만 노출한다.
+
+- **화면 (`SkillTab_Client_v1.js`)** — 설계 좌표 **논리 1600×900**(ESC-A·사운드 믹서·출석부 AT-B 와 같은 캔버스 · `layout()` 이 화면에 맞춰 k 배율). 좌측 9탭 사이드 독은 확정 시안대로 제거(ESC 닫기 · K/메뉴 탭 열기 유지).
+  - 상단: `● RAKS CREATE | 스킬` 브랜드 필 · 닫기 ✕(원형) / 하단: `ESC` 키캡 힌트(닫기 · 카드 클릭 = SP +1 미리 찍기 · [키 지정] 후 키를 누르면 단축키 등록).
+  - 왼쪽 엠블럼 패널(96..456): 금장 메달리온 링(24눈금 · r=94) 안에 직업별 금빛 글리프(전사 검 · 도적 단검 · 궁수 조준 · 법사 지팡이 · 전직 8종은 방패·표적 등) → 세리프 자간 **직업 이름**(46em) → `Lv.N · 전직 전/전직 · 역할` → 패시브(최대 3줄) → 마나 바 → **가용 SP 박스**(큰 숫자 · `/ 총 SP 사용 가능` · 투자 · 미리 찍음 안내 · 다이아몬드) → `[되돌리기]` `[적용]` → `[스킬 초기화] 초기화권 N장` → 안내 2줄 → **다음 전직**(`Lv.20 달성 + 1번째 보스 처치 후 해금` · 직업별 전직 갈래 `수호기사(검방) · 광전사(대검)` · 전직 완료 시 완료 정보).
+  - 오른쪽(496..1504): `1차 스킬`(금장 밑줄) · `2차 스킬 (Lv.20+ · 보스)` 잠금 · 우측 `전사 1차 스킬 · Lv.1 회피 2종` → **`Lv.1 회피 선택`**(금장 세리프) + `모든 직업 공통 · 하나만 배울 수 있어요` + `상호 배타 · 하나만 선택` 칩.
+  - **회피 카드 2장**(497×110): 선택 카드 = 금장 테 + 금빛 글로우 + 에메랄드 원형 아이콘 + `슬롯 N` 금 배지 + `[장착됨]` 금 버튼 · 호버 = 금장 테 · 기본 = 유리 · 잠김 = 어두운 카드 + 빨간 자물쇠 + `잠김 — 구르기 선택 중` + `Lv.5 …` 성장치. 이름 · 성격(`긴 거리 · 넉넉한 무적` / `짧은 거리 · 빠른 쿨타임`) · 현재 레벨 수치(`전방 N칸 · 무적 N초 · 쿨타임 N초 · 마나 N`) · `[−]` `[+]` `Lv.N / 5` · `Lv.5 …` 미리보기 · `[장착]`.
+  - **회피 안내 패널**: 선택 완료 / 미리 선택 / 고르기 머리말 + 안내 3줄(잠김 클릭·장착 안내는 4번째 줄에 3초 표시).
+  - **Lv.1~5 성장표**: 구르기·스텝 2열 × Lv.1~5 행 — 이동 거리 · 무적 · 쿨타임 · 마나(`atLevel` 실제 값). 현재 투자(또는 미리 찍은) 레벨 행을 에메랄드로, 확정 투자 레벨 행을 금색으로 강조. 잠긴 스킬 열은 흐리게 + `잠김 — … 선택 중`.
+  - **선택한 스킬 상세 스트립**(496..1504 · 72): 마지막으로 마우스를 올린 회피 카드(기본 구르기) — 아이콘 · 이름 `Lv.N / 5` · `직업 · 해금 Lv.1 · 스킬당 최대 Lv.5` · 현재 레벨 설명 + `쿨타임 N초 · 마나 N · 지정 키 발동` · `현재 Lv.N` 값 · `다음 Lv.N` 값(최대 레벨이면 `최대 성장 달성`).
+  - **스킬 단축키 5칸 가로 바**(778..850): `슬롯N` · 키 칸(없음/키 라벨 + `해제`) · `[키 지정]` · 아이콘 + 스킬명 + `비우기`(또는 `빈 칸`). 키 캡처 중에는 크림색 안내 필(`키를 누르세요 (ESC 취소 · 우클릭 해제)` / `1·2 는 포션 전용 키라 지정할 수 없어요`).
+  - **오버레이**(모두 SKL-C 다크 글래스로 재구성): 호버 툴팁 · 슬롯 장착 피커(4열 격자 + [비우기] [닫기]) · [적용] 2단계 확인 모달 · [스킬 초기화] 확인 모달.
+- **텍스처** `assets/kubejs/textures/gui/skill_sklc/` 19장 + `CREDITS.txt` — 모두 8bit RGBA · 완전 검정(RGB 0,0,0·A=255) 0픽셀 · rgb<4 0픽셀.
+  - `backdrop.png` 800×450(시안 `make_bg` 블러 배경 오버레이) · `glow.png` 128×128 · `emblem.png` 376×376(메달리온 링) · `icons.png` 18칸×128px (Phosphor Icons MIT: sword · knife · crosshair · magic-wand · shield · target · sparkle · lock · diamond · check · arrows-clockwise · footprints · plus · minus · caret-right · x · arrow-clockwise · info — 흰 글리프 → 셰이더 색 틴트).
+  - 9-slice 유리(코너 논리 px): `win9`(48 · r34 금장 창 + 8px 안쪽 금 링 + 네 모서리 다이아몬드) · `card_gold/card_hover/card_soft/card_lock`(24 · r18) · `panel_gold/panel_soft`(22 · r16) · `chip_on/chip_off`(18 · r14) · `btn_primary/btn_ghost/btn_dim`(20 · r20) · `btn_reset`(18 · r18) · `circle`·`circle_sel`(원형 아이콘 배경).
+  - 생성기: `skill_sklc_art/build_textures.py` (수치는 확정 시안 `skill_tab_ui_design_work/render_c.py` 그대로).
+- **검정 뭉개짐 방지**: 모든 blit 은 `rawBlit` 하나를 거쳐 `RenderSystem.enableBlend()` · `defaultBlendFunc()` · `setShaderColor(1,1,1,1)` → (틴트) → `g.blit` → finally 복원. 텍스처가 없으면 그 자리만 fill 폴백. `renderBackground` 호출 1회.
+- **기능 100% 유지**: Lv.1~5 성장표(`atLevel`) · 상호 배타 잠금 · 마나 30/15 · 카드 클릭/[+]/[−] 미리 찍기 · 되돌리기 · [적용] 2단계 → `skilltab:batch` · [스킬 초기화] 2단계 → `skilltab:reset` · 카드 [장착] → 첫 빈 슬롯 · 피커 · 키 지정/캡처/해제 · `raks_skill_keys.json` · 지정 키 발동(`skilltab:cast`) · **왼쪽 Alt 회피 발동**(342 · `L-Alt` · `dir` WASD) · 서버 `EpicFightAnimBridge` 경로 — 패킷 채널·필드명 무변경.
+- **제거**: 12트리 격자 그리기 함수(`drawTreeGrid`·`drawSkillTile`·`drawTreeTabs` 등)와 옛 베이지 창 틀·8탭 사이드 독 렌더 — 되살리려면 git 이력의 12-26 이전 화면 참고.
+- **QA** — `KJ_PACK=/workspace/sklc_work/repo/pack/kubejs python3 /workspace/skill_sklc_qa/qa.py` → **707/707 PASS** (텍스처 19장 규격 · 소스 규칙 · 11상태×8논리해상도 + 특수 3상태 렌더 — ops/텍스트 겹침 0 · 콘솔 에러 0 · 흐름/Alt 회귀) · `audit_qa/run_all.py` **9/9 ALL PASS** · `ALT_EVADE_REPO=… alt_evade_qa/run_qa.py` **64 클라 검사 PASS**. 미리보기: `downloads/skill_tab_sklc_applied_preview.png`.

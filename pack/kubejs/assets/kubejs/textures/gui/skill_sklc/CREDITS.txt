@@ -1,0 +1,9 @@
+스킬 탭 SKL-C (skill_sklc) 텍스처 출처
+- 아이콘: Phosphor Icons 2.1.1 — MIT License (https://phosphoricons.com)
+  sword-fill · knife-fill · crosshair-fill · magic-wand-fill · shield-fill · target-fill ·
+  sparkle-fill · lock-fill · diamond-fill · check-fill · arrows-clockwise-fill · footprints-fill ·
+  plus-fill · minus-fill · caret-right-fill · x-fill · arrow-clockwise-fill · info-fill
+- 메달리온 엠블럼 링 · 9-slice 유리 패널(win9 · card_* · panel_* · chip_* · btn_* · circle):
+  합성 제작 (확정 시안 skill_tab_ui_design_work/render_c.py 수치 그대로)
+- 배경 오버레이: 인게임 main_menu/bg_train_village.png 블러 합성 (시안 make_bg 값)
+- 전 파일 8-bit RGBA · 완전 검정(RGB 0,0,0 · A=255) 0픽셀 · rgb<4 0픽셀
