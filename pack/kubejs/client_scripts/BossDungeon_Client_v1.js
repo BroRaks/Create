@@ -53,6 +53,7 @@
   var B_PARTY = { x: 70, y: 204, w: 66, h: 24 }
   var B_ENTER = { x: 330, y: 200, w: 96, h: 32 }
   var B_REC = { x: 206, y: 174, w: 56, h: 14 }   // 🏆 보스 처치 기록판(5번 · 2027-01-01) — 히어로 아래 띠 오른쪽 [기록] 버튼
+  var B_BOARD = { x: 146, y: 174, w: 56, h: 14 } // 🤝 보스 파티 모집 게시판(2번 · 2027-01-01) — [기록] 왼쪽 [파티 모집] 버튼
   var FOOT = { y: 228 }
 
   // ══════════════════════════════════════════════════════════════
@@ -437,6 +438,15 @@
 
   function handleClick(kind, arg) {
     if (kind === 'close') { closeAll(); return }
+    if (kind === 'board') {
+      // 🤝 보스 파티 모집 게시판(2번 · 2027-01-01) — 보던 난이도 탭을 폼 기본값으로 이어서 연다 (보스는 균사체 포자 군주 = 'spore')
+      sound('UI_BUTTON_CLICK', 1.1)
+      try {
+        var pbApi = (S && S.partyBoard && typeof S.partyBoard.open === 'function') ? S.partyBoard : null
+        if (pbApi) { pbApi.open('spore', st.diff); return }
+      } catch (eBoard) {}
+      return
+    }
     if (kind === 'record') {
       // 🏆 보스 처치 기록판(5번) — 보던 난이도 탭을 그대로 이어서 연다 (보스는 균사체 포자 군주 = 'spore')
       sound('UI_BUTTON_CLICK', 1.1)
@@ -572,6 +582,11 @@
     roundRect(g, B_REC.x, B_REC.y, B_REC.w, B_REC.h, 3, recHov ? (0xF0332A12 | 0) : (0xCC140F0A | 0), recHov ? C.gold : C.goldDk)
     drawCenter(g, font, '기록', B_REC.x + B_REC.w / 2, B_REC.y + 4, 0.8, recHov ? C.cream : C.gold, false)
     clickPool.push({ x: B_REC.x, y: B_REC.y, w: B_REC.w, h: B_REC.h, kind: 'record' })
+    // 🤝 보스 파티 모집 게시판(추가 10종 중 2번 · 2027-01-01) — [기록] 왼쪽 [파티 모집] 버튼 → RpgBossPartyBoard_Client_v1.js 화면
+    var brdHov = hit(mx, my, B_BOARD.x, B_BOARD.y, B_BOARD.w, B_BOARD.h)
+    roundRect(g, B_BOARD.x, B_BOARD.y, B_BOARD.w, B_BOARD.h, 3, brdHov ? (0xF0332A12 | 0) : (0xCC140F0A | 0), brdHov ? C.gold : C.goldDk)
+    drawCenter(g, font, '파티 모집', B_BOARD.x + B_BOARD.w / 2, B_BOARD.y + 4, 0.8, brdHov ? C.cream : C.gold, false)
+    clickPool.push({ x: B_BOARD.x, y: B_BOARD.y, w: B_BOARD.w, h: B_BOARD.h, kind: 'board' })
   }
   function drawRewards(g, font, mx, my) {
     var rx = REW.x, ry = REW.y, rw = REW.w, rh = REW.h
@@ -803,7 +818,7 @@
       handleClick: handleClick,
       isOpen: function () { return !!(currentScreen && mc.screen === currentScreen) },
       clicks: function () { return clickPool.slice() },
-      boxes: { close: B_CLOSE, party: B_PARTY, enter: B_ENTER, tab: TAB, hero: HERO, rew: REW, lock: LOCK, record: B_REC },
+      boxes: { close: B_CLOSE, party: B_PARTY, enter: B_ENTER, tab: TAB, hero: HERO, rew: REW, lock: LOCK, record: B_REC, board: B_BOARD },
       design: { W: W, H: H }
     }
   }
