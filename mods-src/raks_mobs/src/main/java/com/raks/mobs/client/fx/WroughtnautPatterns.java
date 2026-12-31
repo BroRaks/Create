@@ -17,7 +17,8 @@ import java.util.List;
  *       tick 0~9(외침 예고) 동안에는 고리 3·4·5·6 전체 위험대(합집합)를 예고한다.
  *   · ATTACK_THRICE_ANIMATION (59틱) — tick 24 판정 r 5.2 (range+0.2) · 각도 검사 없음 = 360°.
  *       원작 콤보 3타 + RpgBossKnight_Server_v1.js 커스텀 차징 회전 패턴(같은 모션 재사용) 공용.
- *       tick 0~23 예비(차징 1.2초) → tick 24 발동 → tick 24~33 착탄 잔광.
+ *       **바닥 원형 장판 없음**(2026-12-31 형락님 선택: "KN-3 + 원작 360° 회전 모두 바닥 장판 제거 · 도끼 리본만")
+ *       → 판정·모션·사운드는 그대로, 시각 표현은 WroughtnautTrail 도끼 궤적 리본(styleAt 59: tick 21~33)만.
  *
  *  순수 Java — 단위 테스트에서 그대로 컴파일·실행한다.
  */
@@ -40,16 +41,16 @@ public final class WroughtnautPatterns {
     public static final int V_SLAM_IMPACT = 1;  // 수직 내려찍기 착탄 — 같은 부채꼴 섬광
     public static final int V_WEAK = 2;         // 등 뒤 140° 약점 — |rel| ≥ 110° · r 5.0 (에메랄드/시안)
     public static final int V_STOMP_RING = 3;   // 발구르기 확산 고리 d (inner=d · 상자 반폭 w=1.5)
-    public static final int V_SPIN_TELE = 4;    // 360° 회전 베기 차징 — r 5.2 원
-    public static final int V_SPIN_IMPACT = 5;  // 360° 회전 베기 착탄 — 같은 r 5.2 원 섬광
+    public static final int V_SPIN_TELE = 4;    // (미사용 · 2026-12-31 제거) 360° 회전 베기 차징 원형 장판 — 이제 도끼 궤적 리본만
+    public static final int V_SPIN_IMPACT = 5;  // (미사용 · 2026-12-31 제거) 360° 회전 베기 착탄 원형 섬광
     public static final int V_STOMP_TELE = 6;   // 발구르기 예고 — 고리 3·4·5·6 전체 위험대 합집합
     // ── 2026-12-31 전용 모션 4종 (보통·어려움 전용 · duration 72/84/96/58) ──
     public static final int V_RUSH_TELE = 7;     // KN-1 강철 돌진 예고 — 1×12 직선 회랑(기점 제외 12칸 · REGION_CORRIDOR)
     public static final int V_RUSH_IMPACT = 8;   // KN-1 돌진 베기 — 보스가 지나는 1칸 착탄 섬광(REGION_SQUARE r=0.5)
     public static final int V_LEAP_TELE = 9;     // KN-2 도약 내려찍기 예고 — 3×3 정사각 9칸(REGION_SQUARE r=1.5)
     public static final int V_LEAP_IMPACT = 10;  // KN-2 착탄 — 같은 3×3 9칸 섬광
-    public static final int V_CYCLONE_TELE = 11; // KN-3 2연속 360° 회전 예고 — r5.2 원 89칸
-    public static final int V_CYCLONE_IMPACT = 12; // KN-3 회전 착탄 — 같은 r5.2 원 89칸
+    public static final int V_CYCLONE_TELE = 11; // (미사용 · 2026-12-31 제거) KN-3 2연속 360° 회전 예고 원형 장판 — 이제 도끼 궤적 리본만
+    public static final int V_CYCLONE_IMPACT = 12; // (미사용 · 2026-12-31 제거) KN-3 회전 착탄 원형 섬광
     public static final int VARIANT_COUNT = 13;
 
     // ── 전용 모션 지속틱 (WroughtnautMotions.DURATIONS 와 동일 값 — 이 클래스는 MC 타입 0 순수 Java) ──
@@ -235,19 +236,10 @@ public final class WroughtnautPatterns {
             return out;
         }
 
-        if (animDuration == DUR_ATTACK_THRICE) {
-            // 360° 회전 베기 — r 5.2 원 (차징 0~23틱 → 발동 24틱)
-            if (animTick < THRICE_HIT_TICK) {
-                out.add(new Spec(V_SPIN_TELE, THRICE_RANGE, 0.0, 0.0,
-                        clamp01(animTick / (double) THRICE_HIT_TICK), "spin"));
-            } else if (animTick < THRICE_HIT_TICK + SPIN_IMPACT_TICKS) {
-                out.add(new Spec(V_SPIN_IMPACT, THRICE_RANGE, 0.0, 0.0,
-                        clamp01((animTick - THRICE_HIT_TICK) / (double) (SPIN_IMPACT_TICKS - 1)), "spin"));
-            }
-            return out;
-        }
+        // ATTACK_THRICE(59) — 2026-12-31 형락님 선택: 바닥 원형 장판(예고·착탄) 제거 → 도끼 궤적 리본만(WroughtnautTrail).
+        //   판정(tick 24 · r 5.2 · 360°)·모션·사운드는 원작 그대로다.
 
-        // ATTACK(50) · ATTACK_TWICE(36) · HURT · DIE · ACTIVATE · DEACTIVATE → 장판 없음
+        // ATTACK(50) · ATTACK_TWICE(36) · ATTACK_THRICE(59) · HURT · DIE · ACTIVATE · DEACTIVATE → 장판 없음
         // 전용 모션 4종(72/84/96/58)은 기준점이 필요해 evaluateMotion 을 쓴다(여기서는 빈 목록).
         return out;
     }
@@ -257,7 +249,7 @@ public final class WroughtnautPatterns {
      *  anchorX/anchorZ  = KN-1 보스 출발 칸 중심(격자 스냅) · KN-2 대상 예측 칸 중심(3×3 중심).
      *  cellX/cellZ      = KN-1 돌진 중 보스가 현재 지나는 칸 중심(1칸 착탄 섬광).
      *  · KN-4(58) 는 횡베기 원칙상 바닥 장판 0 — 약점(V_WEAK)만 표시.
-     *  · KN-3(96) 원은 보스 중심 기준이므로 anchor 에 보스 현재 위치를 넣는다(보스 정지).
+     *  · KN-3(96) 는 2026-12-31 바닥 원형 장판 제거 — 약점(V_WEAK, 66~89틱)만 표시하고 회전 궤적은 도끼 리본(WroughtnautTrail)만.
      */
     public static List<Spec> evaluateMotion(int animDuration, int animTick,
                                             double anchorX, double anchorZ, double cellX, double cellZ) {
@@ -295,19 +287,8 @@ public final class WroughtnautPatterns {
         }
 
         if (animDuration == DUR_CYCLONE) {
-            if (animTick < CYCLONE_HIT1_TICK) {
-                out.add(new Spec(V_CYCLONE_TELE, THRICE_RANGE, 0.0, 0.0,
-                        clamp01(animTick / (double) CYCLONE_HIT1_TICK), "cyclone", anchorX, anchorZ));
-            } else if (animTick < CYCLONE_HIT1_TICK + CYCLONE_IMPACT_TICKS) {
-                out.add(new Spec(V_CYCLONE_IMPACT, THRICE_RANGE, 0.0, 0.0,
-                        clamp01((animTick - CYCLONE_HIT1_TICK) / (double) (CYCLONE_IMPACT_TICKS - 1)), "cyclone", anchorX, anchorZ));
-            } else if (animTick >= CYCLONE_TELE2_FROM && animTick < CYCLONE_HIT2_TICK) {
-                out.add(new Spec(V_CYCLONE_TELE, THRICE_RANGE, 0.0, 0.0,
-                        clamp01((animTick - CYCLONE_TELE2_FROM) / (double) (CYCLONE_HIT2_TICK - CYCLONE_TELE2_FROM)), "cyclone", anchorX, anchorZ));
-            } else if (animTick >= CYCLONE_HIT2_TICK && animTick < CYCLONE_HIT2_TICK + CYCLONE_IMPACT_TICKS) {
-                out.add(new Spec(V_CYCLONE_IMPACT, THRICE_RANGE, 0.0, 0.0,
-                        clamp01((animTick - CYCLONE_HIT2_TICK) / (double) (CYCLONE_IMPACT_TICKS - 1)), "cyclone", anchorX, anchorZ));
-            }
+            // 2026-12-31 형락님 선택: KN-3 2연속 360° 회전의 바닥 원형 장판(r5.2 예고·착탄) 제거 → 도끼 궤적 리본만.
+            //   서버 판정(24틱·52틱 circlePlayers r5.2)·모션·사운드는 그대로. 약점 창(66~89틱)만 유지.
             if (animTick >= CYCLONE_WEAK_FROM && animTick <= CYCLONE_WEAK_TO) {
                 out.add(new Spec(V_WEAK, VERT_RANGE, 0.0, 0.0,
                         clamp01((animTick - CYCLONE_WEAK_FROM) / (double) (CYCLONE_WEAK_TO - CYCLONE_WEAK_FROM)), "weak"));

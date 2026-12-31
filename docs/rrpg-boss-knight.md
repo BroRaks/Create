@@ -73,7 +73,7 @@
 | 2연타 `ATTACK_TWICE_ANIMATION` 36틱 | tick 12 · r 4.7 · arc 100° | **없음** |
 | 수직 내려찍기 `VERTICAL_ATTACK_ANIMATION` 105틱 | tick 27 · 전방 arc 40°(±20°) · r 5.0 · dmg×1.5 | tick 0~26 전방 부채꼴 피격 칸 예고(백금→황금→앰버 램프 · 10칸) · tick 27~32 같은 칸 착탄 섬광 · tick 27~84 **등 뒤 140°(`|rel| ≥ 110°`) · r 5.0 약점 칸**(31칸 · 에메랄드/시안) |
 | 발 구르기 `STOMP_ATTACK_ANIMATION` 40틱 | tick 10/12/14/16 → `d = tick/2 − 2` = 3,4,5,6 고리 · 원 위 표본점 ±1.5 상자 | tick 0~9 고리 3·4·5·6 전체 위험대 예고(188칸) · tick 10 d=3(72칸) → 12 d=4(96) → 14 d=5(120) → 16 d=6(144) 실제 확산 고리만 · 각 고리 3틱 페이드 |
-| 360° 회전 베기 `ATTACK_THRICE_ANIMATION` 59틱 (원작 콤보 3타 + 커스텀 차징 패턴 공용) | tick 24 · r 5.2 · 각도 검사 없음 = 360° | tick 0~23 r 5.2 원 피격 칸 차징(1.2초 예고 · 89칸) · tick 24~33 같은 원 칸 착탄 섬광 |
+| 360° 회전 베기 `ATTACK_THRICE_ANIMATION` 59틱 (원작 콤보 3타 + 커스텀 차징 패턴 공용) | tick 24 · r 5.2 · 각도 검사 없음 = 360° | **없음** (2026-12-31 제거 — 바닥 원형 장판 대신 도끼 궤적 리본만 · tick 21~33) |
 
 - **정확한 칸 규칙**: 블록 1셀 = 1블록. 각 셀 **중심 `(ix+0.5, iz+0.5)`** 이 원작 판정 공식(dist ≤ r · |angleDiff| ≤ 반각 · 등 뒤 |rel| ≥ 110° · 직선 proj/perp)에 들어가는 칸만 칠한다. 부채꼴 꼭짓점(보스가 선 중심 칸)은 거리 0 이라 포함, 안 맞는 칸은 완전 투명.
 - **발 구르기 고리**: 원작이 원 위 표본점 ±1.5 AABB 로 판정하므로, 셀 중심 ±1.5 상자와 반지름 d 원의 교차(ExactTileGrid.ringHitsBox)로 정확히 계산한다.
@@ -81,9 +81,9 @@
 - **그리기 (2026-12-31 같은 패턴 통짜 묶음)**: 1×1 셀 격자선/체커보드 제거 — `ExactTileGrid.mergeRects` 로 셀 합집합을 병합 사각형(겹침 0)으로 채우고 `boundaryRuns` 로 합집합 외곽 0.05블록 경계선만 그린다. 전용 모션 4종은 통짜 1장 전용 렌더:
   - **KN-1 강철 돌진 예고** 1×12 → `drawKnightRushTele` 통짜 회랑 1장(백금 프레임 + 시작→끝 차징 스윕 · 9 quads) · 착탄 1×1 → `drawKnightRectImpact` 6 quads.
   - **KN-2 도약 3×3** → `drawKnightRectTele` 통짜 사각 1장(중심→바깥 차징 · 18 quads) · 착탄 `drawKnightRectImpact` 9 quads.
-  - **KN-3 2연속 회전 r5.2** → `drawKnightCircle` 부드러운 원형 단일 경계 1장(r=5.2 · 서버 `circlePlayers` 와 1:1 · 차징 → 착탄 섬광 · 88/42 quads) — 원작 `ATTACK_THRICE` 도 같은 원형.
+  - **KN-3 2연속 회전 r5.2 · 원작 `ATTACK_THRICE`** → **바닥 원형 장판 0** (2026-12-31 형락님 선택: *"KN-3 + 원작 360° 회전 모두 바닥 장판 제거 (도끼 리본만)"*). `WroughtnautPatterns.evaluate(59)` · `evaluateMotion(96)` 이 원형 예고/착탄 Spec(`V_SPIN_*` · `V_CYCLONE_*`)을 더 이상 내보내지 않는다(변형 상수·`drawKnightCircle` 코드는 미사용으로 잔존). KN-3 는 약점 창(66~89틱)만 표시하고, 회전 궤적은 `WroughtnautTrail` 도끼 궤적 리본(`axeBladeRight/Left` · KN-3 tick 18~30 style 0 / 46~58 style 1 · 원작 `ATTACK_THRICE` tick 21~33 style 0)만 보여 준다.
   - 정면 부채꼴 · 등 뒤 약점(31칸) · 발구르기 고리 = 셀 합집합 병합 채움 + 외곽 경계선만. **KN-4 횡베기 = 바닥 장판 0 유지**(약점만).
-  - 판정·틱·치수(`WroughtnautPatterns` · `ExactTileGrid.collect`)는 무변경 — QA `E1~E15` 89칸 · 12칸 · 9칸 실측 그대로.
+  - 판정·틱·치수(`WroughtnautPatterns` · `ExactTileGrid.collect`)는 무변경 — QA `E1~E15` 12칸 · 9칸 실측 그대로 (원형 89칸은 `ExactTileGrid` 능력치로만 측정, KN-3 방출 Spec 은 0).
 - **`rrpg_boss_knight` 태그 개체만**: RRPG 보스 차원 강철 성채 소환수에만 표시, 생활 월드 자연 Wroughtnaut·Mowzie 구조물은 원작 100% 그대로.
 
 ### 커스텀 패턴 — 차징 후 360° 회전 베기 (`SPIN` · `fireChargedSpin`)
@@ -92,7 +92,7 @@
 - 차징은 원작 모션의 **0~23틱 예비(24틱 = 1.2초)** 그대로다 — 원작 판정이 24틱에 들어오므로 계획서의 30틱은 실측 판정 틱 24 에 맞춰 24틱으로 확정했다. 모션 1·20·24틱의 원작 whoosh/grunt 사운드만 난다.
 - **발동 조건**: 전투 중 · 전투 시작 4초(80틱) 유예 후 · 보스 유휴(`getAnimation() == NO_ANIMATION` — 원작 AI 와 같은 가드) · 대상 8블록 이내.
 - **쿨타임**: 기본 12초(240틱) · 보스 체력 50% 이하 8초(160틱).
-- 원작 AI 의 콤보 3타(체력 60% 이하)로 같은 모션이 나와도 같은 r 5.2 원 칸이 그대로 뜬다(모션 기준 훅).
+- 원작 AI 의 콤보 3타(체력 60% 이하)로 같은 모션이 나와도 바닥 장판 없이 같은 도끼 궤적 리본(tick 21~33)만 뜬다(모션 기준 훅). 판정은 원작 그대로다.
 
 ## QA
 
