@@ -42,13 +42,13 @@
 - `server_scripts/RpgEpicMode_Server_v1.js` + `client_scripts/RpgEpicMode_Client_v1.js` — Epic Fight 플레이어 모드 강제/연동:
   - 생활 월드: 항상 `VANILLA`(Mining) — 0.5초 틱마다 재검사, `toVanillaMode(true)` 로 되돌림.
   - RRPG · 보스 차원: `` ` `` 토글(`RpgLevel.cli.vanillaHotbarMode()`)과 동기화 — **일반 모드(핫바 열림) = Mining**, **전투 모드(핫바 닫힘, 기본) = Epic Fight Battle**. `rpg:epic_mode {mining:0|1}` 패킷 → `EpicFightCapabilities.getServerPlayerPatch(p)` → `toEpicFightMode(true)` / `toVanillaMode(true)`.
-- `client_scripts/CombatAddonKeys_Client_v1.js` — 새 모드 키바인드 전부 `key.keyboard.unknown` (예외 `key.epicfight.dodge = key.keyboard.left.alt`).
+- `client_scripts/CombatAddonKeys_Client_v1.js` — 새 모드 키바인드 전부 `key.keyboard.unknown` (2026-12-31 부터 `key.epicfight.dodge` 의 왼쪽 Alt 예외도 제거 — 기존 옵션에 left.alt 로 저장돼 있으면 unknown 으로 풀고 저장).
 
 ### 수정 / 삭제
-- `pack/options.txt` — Epic Fight 15 · Invincible 4 · Sword Soaring 5 · FDLib 1 키매핑 추가(dodge 만 `key.keyboard.left.alt`, 나머지 unknown).
+- `pack/options.txt` — Epic Fight 15 · Invincible 4 · Sword Soaring 5 · FDLib 1 키매핑 추가(전부 `key.keyboard.unknown` · 2026-12-31 dodge 도 unknown).
 - `server_scripts/RpgModSpawnBlock_Server_v1.js` + `pack/config/incontrol/spawn.json` — 기본 월드 자연 스폰 차단에 `wom` 추가(InControl 규칙 2개 동반).
 - **삭제(자체 플레이어 전투 모션·평타 이펙트)**: `server_scripts/RpgCombatMotion_Server_v1.js`, `client_scripts/RpgCombatMotion_Client_v1.js`, `server_scripts/RpgWeaponFx_Server_v1.js`, `client_scripts/RpgWeaponFx_Client_v1.js`.
-- `client_scripts/RpgHud_Client_v1.js` — `combatMotionClient` 가 없으면 회피 아이콘을 그리지 않는다(RRPG 회피는 Epic Fight 왼쪽 Alt).
+- `client_scripts/RpgHud_Client_v1.js` — `combatMotionClient` 가 없으면 회피 아이콘을 그리지 않는다(2026-12-31 부터 RRPG 회피는 자체 구르기/스텝 스킬 + 왼쪽 Alt — §8).
 
 ## 5) `raks_mobs` (재빌드 4,193,785 B · class 55 · resource 239 · **+2 mixin**)
 
@@ -82,3 +82,19 @@
 - `pack/config/epicfight-common.toml` → `[default_gamerule] hasFallAnimation = false` (새 월드 기본값 · `config/*-client.toml` 이 아니므로 패처가 기존 유저 파일도 갱신).
 - `pack/kubejs/server_scripts/CombatAddonRuleBlock_Server_v1.js` RULES 에 `['hasFallAnimation', 'false']` 추가 → `ServerEvents.loaded` 마다 `/gamerule hasFallAnimation false` (**기존 월드는 level.dat 에 true 가 저장돼 있어도 서버 시작 때 다시 false**).
 - 전투 피격 스턴(`StunType.SHORT/LONG/KNOCKDOWN/HOLD/NEUTRALIZE`)·무기 공격 모션은 이 게임룰을 타지 않음 → **100% 유지**. 낙뎀 피해 수치 자체는 바닐라 그대로다.
+
+## 8) 2026-12-31 Epic Fight 자체 Alt 회피 OFF → 왼쪽 Alt = 자체 구르기/스텝 스킬 키
+
+> 형락님: **"EF 자체 Alt 회피는 끄고, 왼쪽 Alt를 우리 구르기/스텝 스킬 발동 키로 연결"** · `main` only · 릴리즈 태그/`PATCH_NOTES.txt` 무변경.
+
+- **`client_scripts/CombatAddonKeys_Client_v1.js` (v4)** — `key.epicfight.dodge` 의 `key.keyboard.left.alt` 예외를 없앴다. 다른 Epic Fight 키와 같이 `TARGETS` 에 `defaultKey: key.keyboard.left.alt` 로 들어가 `key.keyboard.unknown` 으로 해제된다. 기존 유저의 `options.txt` 에 `key.keyboard.left.alt` 로 저장돼 있어도 `applyOnce()` 가 unknown 으로 바꾸고 저장한다.
+- **`client_scripts/RpgEpicMode_Client_v1.js`** — 생활 월드에서만 회피 키를 막고 모험 차원에서 왼쪽 Alt 로 복원하던 로직 제거. 이제 EF 자체 회피 키는 복원하지 않는다(왼쪽 Alt 는 자체 회피 스킬 키).
+- **`pack/options.txt`** — 기본값 `key_key.epicfight.dodge` 를 `key.keyboard.unknown` 으로 변경(새 설치에도 Alt 회피 없음).
+- **`client_scripts/SkillTab_Client_v1.js`** — 왼쪽 Alt(`GLFW_KEY_LEFT_ALT` = 342)를 자체 **구르기(`evade_roll`) / 스텝(`evade_step`)** 발동 키로 연결.
+  - **조건**: 모험 월드(`kubejs:rrpg` · `kubejs:rrpg_boss`) 정확히, GUI/채팅 닫힘(`mc.screen == null`), 생존·비관전(`isAlive` · `isDeadOrDying` · `isSpectator` 가드), 기존 스킬 키와 같은 바닐라 핫바 모드(백틱 키 토글) 게이트.
+  - **발동**: 지금 투자(Lv.1 이상)한 회피 스킬을 기존 `skilltab:cast { skill, slot, key:'L-Alt', dir }` 로 보낸다. `dir` 은 누른 순간 눌린 WASD(`forward` · `backward` · `left` · `right`, 없으면 `''` = 바라보는 방향). 슬롯에 장착돼 있으면 그 슬롯 번호, 아니면 0.
+  - **엣지/안전**: `InputEvent$Key` 는 `GLFW_PRESS`(action=1)만 · 꾹 눌러도 `GLFW_REPEAT`/tick 폴링 유지 중에는 재발동 없음 · InputEvent 와 tick 폴백이 겹쳐도 150ms 디바운스로 1회 · Shift/Ctrl/Super 조합 키는 건너뜀 · 마우스 버튼은 무시 · GUI 열림 무시.
+  - **미발동**: 생활 월드(overworld 등) 완전 no-op · Lv.0(미습득) 무해 스킵 · 사망/관전자/GUI 열림 미발동.
+  - **기존 경로**: 지정 슬롯 키 발동은 그대로. 왼쪽 Alt(342)는 회피 전용으로 슬롯 키 발동에서 제외.
+  - 자세한 내용은 `docs/skill-tab.md` §11 · QA `alt_evade_qa/run_qa.py`.
+- **검증** — `KJ_PACK=/workspace/repo/pack/kubejs python3 /workspace/audit_qa/run_all.py` → **9/9 ALL PASS** · QuickJS 하네스 `alt_evade_qa/run_qa.py` (dodge 해제 unknown · 모험 월드 Left Alt → `skilltab:cast` + `dir` · 생활 월드/GUI/Lv.0/연타 미발동). 실기 게임 확인은 재시작 후 필요.
