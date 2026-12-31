@@ -2,8 +2,10 @@
 // 🌸 RRPG Lv.20 초반 보스 「공허의 꽃 (Void Blossom)」 클라이언트 (2026-12-28)
 //
 // 서버(RpgBossVoid_Server_v1.js)가 'rpg:boss_void' 패킷으로 알려 주면:
-//   · tele/impact (vb_circle · vb_line · vb_beam · vb_impact) → raks_mobs RaksFx 3D 렌더
+//   · tele/impact (vb_circle · vb_rect · vb_line · vb_beam · vb_impact · vb_rect_impact) → raks_mobs RaksFx 3D 렌더
 //        - vb_circle : S2-C 코어 플라즈마 버스트 사각 바닥 장판 (황금 크리스탈 프레임 + 가운데→바깥 위험도 게이지 노랑→주황→빨강)
+//        - vb_rect   : 같은 패턴 통짜 사각 장판 (r=반폭 X · w=반폭 Z — VB-2 3×5 · VB-3 3×3 · 1×1 타일 15/36장 → 통짜 1/4장 · 2026-12-31)
+//        - vb_rect_impact : 통짜 사각 착탄 충격파 (같은 경계 · 2026-12-31)
 //        - vb_line   : 꽃잎 칼날 직선 사각 밴드 (telegraph_line v3)
 //        - vb_beam   : 하늘→바닥 굵은 수직 빛기둥 (보라 광휘 + 황금 + 백열 코어)
 //        - vb_impact : 착탄 사각 충격파 (impact_square_wave v3 + ring 0.97 + 코어 plate)
@@ -106,17 +108,20 @@
     var shape = dStr(d, 'shape', 'vb_circle')
     var x = dNum(d, 'x', 0), y = dNum(d, 'y', 64), z = dNum(d, 'z', 0)
     var r = dNum(d, 'r', 1), inner = dNum(d, 'inner', 0)
+    var w = dNum(d, 'w', r)
     var dur = dNum(d, 'durMs', 1500), delay = dNum(d, 'delayMs', 0)
     var dirRad = dNum(d, 'dirRad', 0)
     var known = (kind === 'impact')
-      ? (shape === 'vb_impact' || shape === 'vb_wipe_blast')
-      : (shape === 'vb_circle' || shape === 'vb_line' || shape === 'vb_beam' || shape === 'vb_wipe' || shape === 'vb_safe')
+      ? (shape === 'vb_impact' || shape === 'vb_wipe_blast' || shape === 'vb_rect_impact')
+      : (shape === 'vb_circle' || shape === 'vb_line' || shape === 'vb_beam' || shape === 'vb_wipe' || shape === 'vb_safe' || shape === 'vb_rect')
     if (!known) return false
-    pushFxLog({ kind: kind, shape: shape, x: x, y: y, z: z, r: r, inner: inner, durMs: dur, delayMs: delay, dirRad: dirRad })
+    pushFxLog({ kind: kind, shape: shape, x: x, y: y, z: z, r: r, w: w, inner: inner, durMs: dur, delayMs: delay, dirRad: dirRad })
     if (!RaksFx) return false
     try {
       if (kind === 'impact') {
         if (shape === 'vb_impact' && typeof RaksFx.vbImpact === 'function') { RaksFx.vbImpact(x, y, z, r, dur, delay); return true }
+        // 2026-12-31 통짜 사각 착탄 충격파 — VB-2 3×5 · VB-3 3×3 (1×1 타일 15/36장 → 통짜 1/4장)
+        if (shape === 'vb_rect_impact' && typeof RaksFx.vbRectImpact === 'function') { RaksFx.vbRectImpact(x, y, z, r, w, dur, delay); return true }
         // 「공허의 개화」 폭발 — 아레나 중심(x,z) 기준 성소 오프셋(dx,dz) · 반폭(safeHalf) 바깥만 사각 쿼드로 그린다
         if (shape === 'vb_wipe_blast' && typeof RaksFx.vbWipeBlast === 'function') {
           RaksFx.vbWipeBlast(x, y, z, r, dNum(d, 'dx', 0), dNum(d, 'dz', 0), dNum(d, 'safeHalf', 3), dur, delay)
@@ -126,6 +131,11 @@
       }
       if (shape === 'vb_circle') {
         if (typeof RaksFx.vbCircle === 'function') { RaksFx.vbCircle(x, y, z, r, dur, delay); return true }
+        return false
+      }
+      // 2026-12-31 통짜 사각 장판 — VB-2 3×5 (반폭 X r · Z w) · VB-3 3×3 (r=w=1.5)
+      if (shape === 'vb_rect') {
+        if (typeof RaksFx.vbRect === 'function') { RaksFx.vbRect(x, y, z, r, w, dur, delay); return true }
         return false
       }
       if (shape === 'vb_line') {

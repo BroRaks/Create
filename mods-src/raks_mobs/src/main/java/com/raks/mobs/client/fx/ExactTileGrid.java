@@ -181,4 +181,121 @@ public final class ExactTileGrid {
         if (cells == null || cells.length == 0) return false;
         return java.util.Arrays.binarySearch(cells, pack(ix, iz)) >= 0;
     }
+
+    // ════════════════════════════════════════════════════════════════
+    //  2026-12-31 같은 패턴 통짜 묶음 — 셀 합집합 → 축 정렬 사각형 병합 · 바깥 경계선 병합
+    //    · 모양(1×N · 3×3 · 3×5 · 13칸 팔각 · 원 · 고리)이 무엇이든 셀 합집합은 그대로(1블록=1셀 경계 유지)
+    //    · 안쪽 1×1 격자선 0 — 병합 사각형 채움 + 합집합 외곽선만 그린다.
+    // ════════════════════════════════════════════════════════════════
+
+    /**
+     * 셀 목록(pack 정렬)을 겹침 없는 축 정렬 사각형으로 탐욕 병합한다.
+     *  @return int[]{ ix0, iz0, ix1, iz1, ... } — 셀 좌표 포함 범위([ix0..ix1]×[iz0..iz1] 셀)
+     */
+    public static int[] mergeRects(long[] cells) {
+        if (cells == null || cells.length == 0) return new int[0];
+        int n = cells.length;
+        java.util.HashMap<Long, Integer> idx = new java.util.HashMap<>(n * 2);
+        for (int i = 0; i < n; i++) idx.put(cells[i], i);
+        boolean[] used = new boolean[n];
+        int[] out = new int[n * 4];
+        int m = 0;
+        for (int i = 0; i < n; i++) {
+            if (used[i]) continue;
+            int ix0 = cellX(cells[i]), iz0 = cellZ(cells[i]);
+            // 1) +ix 로 최대 폭 (같은 iz 줄에서 미사용 연속 칸)
+            int w = 1;
+            while (true) {
+                Integer j = idx.get(pack(ix0 + w, iz0));
+                if (j == null || used[j]) break;
+                w++;
+            }
+            // 2) +iz 로 같은 폭이 전부 비어 있는 최대 높이
+            int h = 1;
+            outer:
+            while (true) {
+                for (int k = 0; k < w; k++) {
+                    Integer j = idx.get(pack(ix0 + k, iz0 + h));
+                    if (j == null || used[j]) break outer;
+                }
+                h++;
+            }
+            for (int dz = 0; dz < h; dz++) {
+                for (int dx = 0; dx < w; dx++) used[idx.get(pack(ix0 + dx, iz0 + dz))] = true;
+            }
+            out[m++] = ix0; out[m++] = iz0; out[m++] = ix0 + w - 1; out[m++] = iz0 + h - 1;
+        }
+        return java.util.Arrays.copyOf(out, m);
+    }
+
+    /**
+     * 셀 합집합의 바깥 경계선을 직선 구간으로 병합해 돌려준다 (안쪽 영역과 맞닿은 변은 제외).
+     *  @return int[]{ x0, z0, x1, z1, side, ... } — 셀 모서리 좌표(블록 경계 정수 · 셀 (ix,iz) 는 [ix,ix+1]×[iz,iz+1])
+     *          side 0 = 북(x0..x1, z=z0 · 안쪽 +z) · 1 = 남(z=z0 · 안쪽 −z) · 2 = 서(z0..z1, x=x0 · 안쪽 +x) · 3 = 동(x=x0 · 안쪽 −x)
+     */
+    public static int[] boundaryRuns(long[] cells) {
+        if (cells == null || cells.length == 0) return new int[0];
+        int n = cells.length;
+        java.util.HashSet<Long> set = new java.util.HashSet<>(n * 2);
+        for (int i = 0; i < n; i++) set.add(cells[i]);
+        // 북/남 = 수평 변(z 경계 고정, x 따라 연속) · 서/동 = 수직 변(x 경계 고정, z 따라 연속)
+        java.util.TreeMap<Integer, java.util.ArrayList<Integer>> north = new java.util.TreeMap<>();
+        java.util.TreeMap<Integer, java.util.ArrayList<Integer>> south = new java.util.TreeMap<>();
+        java.util.TreeMap<Integer, java.util.ArrayList<Integer>> west = new java.util.TreeMap<>();
+        java.util.TreeMap<Integer, java.util.ArrayList<Integer>> east = new java.util.TreeMap<>();
+        for (int i = 0; i < n; i++) {
+            int ix = cellX(cells[i]), iz = cellZ(cells[i]);
+            if (!set.contains(pack(ix, iz - 1))) addRun(north, iz, ix);
+            if (!set.contains(pack(ix, iz + 1))) addRun(south, iz + 1, ix);
+            if (!set.contains(pack(ix - 1, iz))) addRun(west, ix, iz);
+            if (!set.contains(pack(ix + 1, iz))) addRun(east, ix + 1, iz);
+        }
+        int[] out = new int[n * 20];
+        int m = 0;
+        m = emitHorizontal(out, m, north, 0);
+        m = emitHorizontal(out, m, south, 1);
+        m = emitVertical(out, m, west, 2);
+        m = emitVertical(out, m, east, 3);
+        return java.util.Arrays.copyOf(out, m);
+    }
+
+    private static void addRun(java.util.TreeMap<Integer, java.util.ArrayList<Integer>> map, int key, int along) {
+        java.util.ArrayList<Integer> list = map.get(key);
+        if (list == null) { list = new java.util.ArrayList<>(); map.put(key, list); }
+        list.add(along);
+    }
+
+    private static int emitHorizontal(int[] out, int m, java.util.TreeMap<Integer, java.util.ArrayList<Integer>> map, int side) {
+        for (java.util.Map.Entry<Integer, java.util.ArrayList<Integer>> e : map.entrySet()) {
+            int z = e.getKey();
+            java.util.ArrayList<Integer> xs = e.getValue();
+            java.util.Collections.sort(xs);
+            int start = xs.get(0), prev = start;
+            for (int k = 1; k < xs.size(); k++) {
+                int cur = xs.get(k);
+                if (cur == prev + 1) { prev = cur; continue; }
+                out[m++] = start; out[m++] = z; out[m++] = prev + 1; out[m++] = z; out[m++] = side;
+                start = cur; prev = cur;
+            }
+            out[m++] = start; out[m++] = z; out[m++] = prev + 1; out[m++] = z; out[m++] = side;
+        }
+        return m;
+    }
+
+    private static int emitVertical(int[] out, int m, java.util.TreeMap<Integer, java.util.ArrayList<Integer>> map, int side) {
+        for (java.util.Map.Entry<Integer, java.util.ArrayList<Integer>> e : map.entrySet()) {
+            int x = e.getKey();
+            java.util.ArrayList<Integer> zs = e.getValue();
+            java.util.Collections.sort(zs);
+            int start = zs.get(0), prev = start;
+            for (int k = 1; k < zs.size(); k++) {
+                int cur = zs.get(k);
+                if (cur == prev + 1) { prev = cur; continue; }
+                out[m++] = x; out[m++] = start; out[m++] = x; out[m++] = prev + 1; out[m++] = side;
+                start = cur; prev = cur;
+            }
+            out[m++] = x; out[m++] = start; out[m++] = x; out[m++] = prev + 1; out[m++] = side;
+        }
+        return m;
+    }
 }

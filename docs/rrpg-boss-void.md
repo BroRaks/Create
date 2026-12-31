@@ -95,6 +95,20 @@ RRPG 보스 차원(`kubejs:rrpg_boss`)의 **Lv.20 초반 보스**로 연결한�
   - `VoidBlossomPetalBladeRendererMixin`(client) — `PetalBladeRenderer.render(PetalBladeProjectile, …)` HEAD → `RaksFxRenderer.drawPetalBlade(poseStack, buffer, entity, partialTicks)` (비행 방향을 카메라 평면에 투영한 각도로 광휘 보라→크리스탈 검신→백열 코어→잔상 꼬리) 성공 시 `ci.cancel()`. 자매 렌더러 `PetalBladeParticleRenderer` 는 유지.
   - S2-C 가시 장판(`vbCircle`·`drawVbCircle`·`drawVbImpact`·`drawVbBeam`·`onSpikeBurst`)과 `RpgBossVoid_Server_v1.js` 서버 로직은 무변경. `build.py` 컴파일 클래스패스에 `BOMD-NeoForge-1.21-1.3.3.jar`·`CerbonsAPI-NeoForge-1.21-1.3.0.jar` 추가(믹신이 BOMD 타입을 직접 참조).
 
+### 2026-12-31 같은 패턴 통짜 묶음 — 1×1 타일 N장 → 통짜 1장 (형락님 "한칸한칸 네모 → 같은 패턴이면 묶어서 하나로")
+
+- **취지**: 바닥 장판이 블록 1칸마다 따로 그려져 한칸한칸 네모(체커보드)로 보이던 것을, 같은 패턴·같은 타이밍의 연속 칸을 **통짜 1장**(매끈한 그라데이션 채움 + 1:1 바깥 경계 + 차징 진행)으로 합친다. **판정(1블록=1셀 · 서버 피해 공식)은 100% 그대로** — 렌더링만 바뀐다.
+- **VB-2 꽃잎 앞강타 3×5**: `fxVbCircle(0.5)` 15장 → `fxVbRect(중심, 반폭 X 2.5 · Z 1.5, 1,450ms)` **통짜 1장**(`SHAPE_VB_RECT 29`) · 착탄도 15장 → `fxVbRectImpact` **1장**(`IMPACT_VB_RECT 31`). 경계 = 칸 합집합 그대로 3.0 × 5.0블록.
+- **VB-3 포자 난사 3×3 ×4곳**: `fxVbCircle(0.5)` 36장 → `fxVbRect(반폭 1.5, 반폭 1.5, 착탄 틱×50ms)` **4장** · 착탄 36장 → `fxVbRectImpact` 4장. 경계 각 3.0 × 3.0블록.
+- **원작 BOMD 인디케이터/착탄 군집**(`VoidBlossomFxHook`): 한 틱에 몰려오는 같은 종류·같은 높이 패킷을 **80ms 디바운스** 창에서 모아 `RaksFx.vbMergedTele / vbMergedImpact`(`SHAPE_VB_MERGED 32` / `IMPACT_VB_MERGED 33`)로 **셀 합집합 통짜 1장**.
+  - `SpikeAction` 가시 13패킷(block circle r2.0 · 3 placement 각각) → 13장 → **1장** · `SpikeS2CPacket → addSpike` 착탄 13겹 → **1장**.
+  - `SpikeWaveAction` 가시 파도 149 / 464 / 760패킷 → 각 단계 **1장** · 착탄 149/464/760겹 → **1장**.
+  - `spore_indicator` 창 밖 폴백 149패킷 → 통짜 1장 + 1,500ms 지연 통짜 충격파 1장. 창 안(SP-B 15×15 1장)은 예전처럼 `+` 숨김만.
+  - 원본 `+` 취소(`ci.cancel`) · `SpikeS2CPacket` 처리 · 데미지 틱·범위 무변경. `RaksFxRenderer.render()` 가 매 프레임 `VoidBlossomFxHook.flushPending(now)` 로 창이 지난 군집을 합쳐 띄운다(디바운스 80ms ≈ 1.6틱).
+- **렌더러**: `ExactTileGrid.mergeRects`(탐욕 사각형 병합 · 겹침 0) + `boundaryRuns`(합집합 외곽만 직선 구간 병합 · 내부 1×1 격자 0). `drawVbRect` = 어두운 판 → 황금 크리스탈 프레임(정확히 판정 경계) + 모서리 핀 → 가운데→바깥 위험도 그라데이션(`rampRisk`) → 진행 선단 밝은 프레임 → 중심 표식. `drawVbCluster` = 군집 중심 밝은 방사형 그라데이션 + 외곽선(황금→임박 백열).
+- **VB-1 공허의 개화**: 이미 66×66 통짜 격자(`SHAPE_VB_WIPE`) + 6×6 성소 1장(`SHAPE_VB_SAFE`) — 1×1 분할 없음 그대로. **BL-B** `vbLine`/`vbTrail` = 이미 라인 1장씩. **SP-B** `vbSpore` = 이미 15×15 1장.
+- **검증**: `boss_merged_aoe_qa/verify.py`(MergedProbe 36/36 · jar 보존 · JS 정적) · `raks_boss_motion_qa` 49/49 · `audit_qa/run_all.py` 9/9. Before/After 프리뷰 = `/workspace/downloads/boss_merged_aoe_preview.png`.
+
 ## 회복 패턴 차단(유지) · 커스텀 연속 포격 삭제 (2026-12-29)
 
 - 차단 ① `LivingHealEvent` 취소: `void_blossom`(태그 또는 클래스)에 대한 모든 회복을 `amount=0` + `canceled` → BOMD `CappedHeal`(전투 외 0.5/tick) 과 꽃봉오리 블록 회복(64틱마다 10) 모두 무효. **현 상태 유지(원복 안 함).**

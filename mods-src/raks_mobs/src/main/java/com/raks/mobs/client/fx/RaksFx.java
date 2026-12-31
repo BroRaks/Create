@@ -78,6 +78,12 @@ public final class RaksFx {
     //   강철 기사 전용(C안 백금 황금 기사단) — WroughtnautFxHook 이 매 클라 틱 키잉("wn:<key>")으로 민다.
     //   kind = WroughtnautPatterns.V_* (0 내려찍기 예고 · 1 내려찍기 착탄 · 2 등 뒤 약점 · 3 발구르기 고리 · 4 360°차징 · 5 360°착탄 · 6 발구르기 예고)
     public static final int SHAPE_KNIGHT_FX = 28;
+    // ── 2026-12-31 같은 패턴 통짜 묶음 (형락님 "한칸한칸 네모 → 같은 패턴이면 묶어서 하나로") ──
+    //   1×1 타일 N장 대신 같은 패턴 = 통짜 1장. 판정(1블록=1셀)은 서버 그대로 — 렌더링만 합친다.
+    public static final int SHAPE_VB_RECT = 29;     // 공허의 꽃 통짜 사각 장판 (r = 반폭 X · w = 반폭 Z — VB-2 3×5 · VB-3 3×3)
+    public static final int IMPACT_VB_RECT = 31;    // 공허의 꽃 통짜 사각 착탄 충격파 (r · w)
+    public static final int SHAPE_VB_MERGED = 32;   // 공허의 꽃 원작 인디케이터 군집 통짜 장판 (exactCells 합집합 — 가시 13칸 · 파도 고리 · 포자 폴백)
+    public static final int IMPACT_VB_MERGED = 33;  // 같은 군집 통짜 착탄 충격파
     public static final int SLAM_SPORE = 0;         // 균사체 포자 군주 — 독빛 청록/진홍 보라 대검 궤적
     public static final int SLAM_DRAGON = 1;        // 삼두 흑요석 드래곤 — 딥 퍼플/청백 양 날개 궤적
 
@@ -140,6 +146,9 @@ public final class RaksFx {
         public double safeDx = 0.0, safeDz = 0.0, safeHalf = 0.0;
         /** 1:1 정확한 피격 칸 셀 목록(ExactTileGrid.collect 결과 · 렌더러가 1회 계산해 캐시 · packed long 정렬). */
         public volatile long[] exactCells = null;
+        /** 통짜 묶음 캐시 — 셀 합집합을 병합 사각형(mergeRects)·바깥 경계선(boundaryRuns)으로 1회 계산해 둔다. */
+        public volatile int[] mergedRects = null;
+        public volatile int[] mergedRuns = null;
 
         Fx(int shape, String dim, double x, double y, double z, double r, double inner, double w,
            double halfRad, double dirRad, long startNanos, long durNanos, int color) {
@@ -419,8 +428,8 @@ public final class RaksFx {
     }
 
     // ── 2026-12-28 공허의 꽃(Void Blossom) 전용 고대비 예고 · 굵은 빔 (2026-12-29 S2-C 사각 장판) ─────
-    private static void addVb(int shape, double x, double y, double z, double r, double inner, double w,
-                              double dirRad, double durMs, double delayMs) {
+    private static Fx addVb(int shape, double x, double y, double z, double r, double inner, double w,
+                            double dirRad, double durMs, double delayMs) {
         long now = System.nanoTime();
         long delay = (long) (clampD(delayMs, 0.0, 10000.0, 0.0) * 1_000_000.0);
         long dur = (long) (clampD(durMs, 60.0, 8000.0, 1500.0) * 1_000_000.0);
@@ -428,6 +437,51 @@ public final class RaksFx {
                 0, 0, 0, 1, 0, 0xFFFFFF, 0, 0.0);
         EFFECTS.add(f);
         trimEffects();
+        return f;
+    }
+
+    /**
+     * 2026-12-31 공허의 꽃 통짜 사각 장판 — 1×1 타일 N장 대신 같은 패턴 통짜 1장 (VB-2 3×5 · VB-3 3×3).
+     *  반폭 (halfW, halfD) 를 블록 경계(정수)에 스냅 → 바깥 경계가 정확히 2*halfW × 2*halfD 블록.
+     */
+    public static void vbRect(double x, double y, double z, double halfW, double halfD, double durMs, double delayMs) {
+        double hw = clampD(halfW, 0.5, 32.0, 1.5);
+        double hd = clampD(halfD, 0.5, 32.0, 1.5);
+        double x0 = Math.round(x - hw), x1 = Math.round(x + hw);
+        double z0 = Math.round(z - hd), z1 = Math.round(z + hd);
+        if (x1 <= x0) x1 = x0 + Math.max(1.0, Math.round(hw * 2.0));
+        if (z1 <= z0) z1 = z0 + Math.max(1.0, Math.round(hd * 2.0));
+        addVb(SHAPE_VB_RECT, (x0 + x1) * 0.5, y, (z0 + z1) * 0.5, (x1 - x0) * 0.5, 0.0, (z1 - z0) * 0.5, 0.0, durMs, delayMs);
+    }
+
+    /** 공허의 꽃 통짜 사각 착탄 충격파 — vbRect 와 같은 경계 스냅 · 같은 반폭(r=halfW · w=halfD). */
+    public static void vbRectImpact(double x, double y, double z, double halfW, double halfD, double durMs, double delayMs) {
+        double hw = clampD(halfW, 0.5, 32.0, 1.5);
+        double hd = clampD(halfD, 0.5, 32.0, 1.5);
+        double x0 = Math.round(x - hw), x1 = Math.round(x + hw);
+        double z0 = Math.round(z - hd), z1 = Math.round(z + hd);
+        if (x1 <= x0) x1 = x0 + Math.max(1.0, Math.round(hw * 2.0));
+        if (z1 <= z0) z1 = z0 + Math.max(1.0, Math.round(hd * 2.0));
+        addVb(IMPACT_VB_RECT, (x0 + x1) * 0.5, y, (z0 + z1) * 0.5, (x1 - x0) * 0.5, 0.0, (z1 - z0) * 0.5, 0.0,
+                clampD(durMs, 180.0, 1600.0, 520.0), delayMs);
+    }
+
+    /**
+     * 공허의 꽃 원작 인디케이터 군집 통짜 장판 1장 — 1×1 타일 여러 장(가시 13칸 · 파도 고리 · 포자 폴백)을
+     *  셀 합집합 하나로 묶는다(렌더러가 병합 사각형 + 바깥 경계선으로 그린다 — 판정 셀 무변경).
+     *  x,z = 군집 중심(월드) · r = 최대 반지름(그라데이션용) · cells = packed 셀 좌표(정렬).
+     */
+    public static void vbMergedTele(double x, double y, double z, double maxR, double durMs, double delayMs, long[] cells) {
+        if (cells == null || cells.length == 0) return;
+        Fx f = addVb(SHAPE_VB_MERGED, x, y, z, maxR, 0.0, 0.0, 0.0, durMs, delayMs);
+        f.exactCells = cells;
+    }
+
+    /** 같은 군집 통짜 착탄 충격파 1장 (SpikeS2CPacket 착탄 13·149·464·760겹 → 1장). */
+    public static void vbMergedImpact(double x, double y, double z, double maxR, double durMs, double delayMs, long[] cells) {
+        if (cells == null || cells.length == 0) return;
+        Fx f = addVb(IMPACT_VB_MERGED, x, y, z, maxR, 0.0, 0.0, 0.0, clampD(durMs, 180.0, 1600.0, 520.0), delayMs);
+        f.exactCells = cells;
     }
 
     /** 공허의 꽃 사각 장판 예고 — 반폭 half(블록)를 블록 격자에 스냅해 정사각형 변이 정수 블록 선과 일치한다. */

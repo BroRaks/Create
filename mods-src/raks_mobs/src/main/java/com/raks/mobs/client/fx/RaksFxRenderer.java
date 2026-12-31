@@ -170,6 +170,8 @@ public final class RaksFxRenderer {
 
     private static void render(RenderLevelStageEvent event, Minecraft mc) {
         long now = System.nanoTime();
+        // 2026-12-31 같은 패턴 통짜 묶음 — 디바운스 창이 지난 원작 인디케이터/착탄 패킷 군집을 통짜 1장으로 합쳐 띄운다.
+        try { VoidBlossomFxHook.flushPending(now); } catch (Throwable ignored) {}
         RaksFx.prune(now);
         String dim = RaksFx.getDim();
         Collection<RaksFx.Portal> portals = RaksFx.portals();
@@ -1147,6 +1149,22 @@ public final class RaksFxRenderer {
                 drawVbCircle(bs, m, x, y, z, (float) f.r, t);
                 break;
             }
+            case RaksFx.SHAPE_VB_RECT: {
+                drawVbRect(bs, m, x, y, z, (float) f.r, (float) f.w, t);
+                break;
+            }
+            case RaksFx.IMPACT_VB_RECT: {
+                drawVbRectImpact(bs, m, x, y, z, (float) f.r, (float) f.w, t);
+                break;
+            }
+            case RaksFx.SHAPE_VB_MERGED: {
+                drawVbCluster(bs, m, f, t, x, y, z, false);
+                break;
+            }
+            case RaksFx.IMPACT_VB_MERGED: {
+                drawVbCluster(bs, m, f, t, x, y, z, true);
+                break;
+            }
             case RaksFx.SHAPE_VB_LINE: {
                 drawVbLine(bs, m, x, y, z, (float) f.r, (float) Math.max(1.0, f.inner), (float) f.dirRad, t);
                 break;
@@ -1293,6 +1311,253 @@ public final class RaksFxRenderer {
         // 5) 중심 표식
         float cw = Math.max(0.18F, S * 0.07F);
         flatQuad(vplate, m, x, y + 0.20F, z, cw, cw, tc > 0.86F ? 0xFFFFFF : VB_GOLD_HI, 235);
+    }
+
+    // ════════════════════════════════════════════════════════════════
+    //  2026-12-31 같은 패턴 통짜 묶음 — 1×1 타일 N장 → 같은 패턴 통짜 1장
+    //   형락님 "식물꺼 바닥장판보면 마크블럭 한칸한칸 다 네모로 되어있던데" → "같은 패턴이면 묶어서 하나로나오고"
+    //   · SHAPE_VB_RECT(29)  — 공허의 꽃 통짜 사각 장판 (VB-2 3×5 · VB-3 3×3)
+    //   · IMPACT_VB_RECT(31) — 같은 사각 착탄 충격파
+    //   · SHAPE_VB_MERGED(32) / IMPACT_VB_MERGED(33) — 원작 인디케이터 군집(가시 13칸 · 파도 고리 · 포자 폴백)
+    //   · 내부 1×1 격자선/체커보드 0 · 매끈한 그라데이션 채움 + 1:1 바깥 테두리 + 차징 진행 연출
+    // ════════════════════════════════════════════════════════════════
+
+    /** 단색 사각 채움 — [x0,x1]×[z0,z1] (카메라 상대 · TEX_VB_SOLID 흰색 텍스처 + 버텍스 틴트). */
+    private static void solidRect(VertexConsumer vc, Matrix4f m, float y, float x0, float z0, float x1, float z1, int color, int alpha) {
+        int a = Math.max(0, Math.min(255, alpha));
+        if (x1 - x0 <= 0.004F || z1 - z0 <= 0.004F || a <= 2) return;
+        v(vc, m, x0, y, z0, 0F, 0F, color, a);
+        v(vc, m, x1, y, z0, 1F, 0F, color, a);
+        v(vc, m, x1, y, z1, 1F, 1F, color, a);
+        v(vc, m, x0, y, z1, 0F, 1F, color, a);
+    }
+
+    /** 사각 테두리 띠 — 바깥 경계가 정확히 [cx±hw, cz±hd] · 안쪽으로 thickness 만큼 (4쿼드). */
+    private static void rectFrameSolid(VertexConsumer vc, Matrix4f m, float cx, float y, float cz,
+                                       float hw, float hd, float thickness, int color, int alpha) {
+        if (hw <= 0.01F || hd <= 0.01F || alpha <= 2) return;
+        float t = Math.min(thickness, Math.min(hw, hd) * 0.96F);
+        if (t <= 0.004F) return;
+        solidRect(vc, m, y, cx - hw, cz - hd, cx + hw, cz - hd + t, color, alpha);
+        solidRect(vc, m, y, cx - hw, cz + hd - t, cx + hw, cz + hd, color, alpha);
+        solidRect(vc, m, y, cx - hw, cz - hd + t, cx - hw + t, cz + hd - t, color, alpha);
+        solidRect(vc, m, y, cx + hw - t, cz - hd + t, cx + hw, cz + hd - t, color, alpha);
+    }
+
+    /** 사각 모서리 핀 — 정확히 [cx±hw, cz±hd] 모서리에 size×size 사각 4개. */
+    private static void rectCornerPins(VertexConsumer vc, Matrix4f m, float cx, float y, float cz,
+                                       float hw, float hd, float size, int color, int alpha) {
+        if (size <= 0.01F || alpha <= 2) return;
+        float s = Math.min(size, Math.min(hw, hd) * 1.4F);
+        solidRect(vc, m, y, cx - hw, cz - hd, cx - hw + s, cz - hd + s, color, alpha);
+        solidRect(vc, m, y, cx + hw - s, cz - hd, cx + hw, cz - hd + s, color, alpha);
+        solidRect(vc, m, y, cx - hw, cz + hd - s, cx - hw + s, cz + hd, color, alpha);
+        solidRect(vc, m, y, cx + hw - s, cz + hd - s, cx + hw, cz + hd, color, alpha);
+    }
+
+    /** 4모서리 색을 중심 거리(0..1)로 보간한 쿼드 1장 — 위치가 연속 함수라 이음매가 보이지 않는다. */
+    private static void gradQuad(VertexConsumer vc, Matrix4f m, float y,
+                                 float x0, float z0, float x1, float z1,
+                                 float cx, float cz, float invR,
+                                 int colIn, int colOut, int aIn, int aOut) {
+        float[] px = { x0, x1, x1, x0 };
+        float[] pz = { z0, z0, z1, z1 };
+        int[] cols = new int[4];
+        int[] als = new int[4];
+        for (int k = 0; k < 4; k++) {
+            float dx = px[k] - cx, dz = pz[k] - cz;
+            float d = (float) Math.sqrt(dx * dx + dz * dz) * invR;
+            if (d > 1F) d = 1F;
+            float wt = 1F - d;
+            cols[k] = mixCol(colOut, colIn, wt);
+            als[k] = (int) (aOut + (aIn - aOut) * wt);
+        }
+        int a0 = Math.max(0, Math.min(255, als[0])), a1 = Math.max(0, Math.min(255, als[1]));
+        int a2 = Math.max(0, Math.min(255, als[2])), a3 = Math.max(0, Math.min(255, als[3]));
+        if ((a0 | a1 | a2 | a3) <= 2) return;
+        v(vc, m, px[0], y, pz[0], 0F, 0F, cols[0], a0);
+        v(vc, m, px[1], y, pz[1], 1F, 0F, cols[1], a1);
+        v(vc, m, px[2], y, pz[2], 1F, 1F, cols[2], a2);
+        v(vc, m, px[3], y, pz[3], 0F, 1F, cols[3], a3);
+    }
+
+    /** 사각 영역을 작은 쿼드로 나눠 중심→바깥으로 매끈한 방사형 그라데이션 채움 (내부 격자선 없음 — 색만 연속). */
+    private static void fillRadial(VertexConsumer vc, Matrix4f m, float y,
+                                   float x0, float z0, float x1, float z1,
+                                   float cx, float cz, float maxR,
+                                   int colIn, int colOut, int aIn, int aOut) {
+        float w = x1 - x0, h = z1 - z0;
+        if (w <= 0.004F || h <= 0.004F) return;
+        int nx = Math.max(1, Math.min(8, (int) Math.ceil(w / 1.5F)));
+        int nz = Math.max(1, Math.min(8, (int) Math.ceil(h / 1.5F)));
+        float inv = 1F / Math.max(0.001F, maxR);
+        for (int ix = 0; ix < nx; ix++) {
+            float ax = x0 + w * ix / nx, bx = x0 + w * (ix + 1) / nx;
+            for (int iz = 0; iz < nz; iz++) {
+                float az = z0 + h * iz / nz, bz = z0 + h * (iz + 1) / nz;
+                gradQuad(vc, m, y, ax, az, bx, bz, cx, cz, inv, colIn, colOut, aIn, aOut);
+            }
+        }
+    }
+
+    /** 회전 로컬 좌표(또는 앵커 기준 lxC,lzC) → 월드 중심. c=cos(ang) · s=sin(ang) — 로컬 lz 축 = 방향. */
+    private static void rotRectSolid(VertexConsumer vc, Matrix4f m, float ax, float az, float y,
+                                     float lxC, float lzC, float hw, float hl, float c, float s, int color, int alpha) {
+        int a = Math.max(0, Math.min(255, alpha));
+        if (hw <= 0.004F || hl <= 0.004F || a <= 2) return;
+        float cx = ax + lxC * c - lzC * s;
+        float cz = az + lxC * s + lzC * c;
+        float x0 = cx - hw * c - hl * s, z0 = cz - hw * s + hl * c;
+        float x1 = cx + hw * c - hl * s, z1 = cz + hw * s + hl * c;
+        float x2 = cx + hw * c + hl * s, z2 = cz + hw * s - hl * c;
+        float x3 = cx - hw * c + hl * s, z3 = cz - hw * s - hl * c;
+        v(vc, m, x0, y, z0, 0F, 0F, color, a);
+        v(vc, m, x1, y, z1, 1F, 0F, color, a);
+        v(vc, m, x2, y, z2, 1F, 1F, color, a);
+        v(vc, m, x3, y, z3, 0F, 1F, color, a);
+    }
+
+    /** 진행 방향(lz0→lz1)으로 꼬리 색 → 선단 색 그라데이션 회전 사각 1장 (앵커 기준 · 폭 ±hw). */
+    private static void rotRectGrad(VertexConsumer vc, Matrix4f m, float ax, float az, float y,
+                                    float lz0, float lz1, float hw, float c, float s,
+                                    int col0, int a0, int col1, int a1) {
+        if (lz1 <= lz0 + 0.004F || hw <= 0.004F) return;
+        int aa0 = Math.max(0, Math.min(255, a0)), aa1 = Math.max(0, Math.min(255, a1));
+        if ((aa0 | aa1) <= 2) return;
+        float x0 = ax - hw * c - lz0 * s, z0 = az - hw * s + lz0 * c;
+        float x1 = ax + hw * c - lz0 * s, z1 = az + hw * s + lz0 * c;
+        float x2 = ax + hw * c - lz1 * s, z2 = az + hw * s + lz1 * c;
+        float x3 = ax - hw * c - lz1 * s, z3 = az - hw * s + lz1 * c;
+        v(vc, m, x0, y, z0, 0F, 0F, col0, aa0);
+        v(vc, m, x1, y, z1, 1F, 0F, col0, aa0);
+        v(vc, m, x2, y, z2, 1F, 1F, col1, aa1);
+        v(vc, m, x3, y, z3, 0F, 1F, col1, aa1);
+    }
+
+    /**
+     * 공허의 꽃 통짜 사각 장판 — VB-2 3×5 · VB-3 3×3 (1×1 타일 15/36장 → 통짜 1장).
+     *  S2-C「코어 플라즈마」 팔레트 그대로: 어두운 판 → 황금 프레임(정확히 판정 경계) → 가운데→바깥 위험도 그라데이션
+     *  → 진행 선단 밝은 프레임 → 중심 표식. 내부 1×1 격자/체커보드 0.
+     */
+    private static void drawVbRect(MultiBufferSource.BufferSource bs, Matrix4f m,
+                                   float x, float y, float z, float halfW, float halfD, float t) {
+        if (halfW <= 0.05F || halfD <= 0.05F) return;
+        float tc = clamp01(t);
+        int rc = rampRisk(tc);
+        float pulse = (tc > 0.78F) ? (0.74F + 0.26F * (float) Math.sin(tc * 60F)) : 1F;
+        VertexConsumer vs = bs.getBuffer(type(TEX_VB_SOLID));
+        VertexConsumer vplate = bs.getBuffer(type(TEX_VB_PLATE));
+        float bw = Math.max(0.07F, Math.min(0.22F, Math.min(halfW, halfD) * 0.10F));
+        // 1) 어두운 대비 판 (정확히 판정 히트박스)
+        flatQuad(vplate, m, x, y + 0.10F, z, halfW, halfD, 0x07040C, 195);
+        // 2) 고정 황금 프레임 (바깥 경계 = 판정 경계 1:1) + 안쪽 얇은 선 + 모서리 핀
+        rectFrameSolid(vs, m, x, y + 0.15F, z, halfW, halfD, bw, VB_GOLD, 252);
+        rectFrameSolid(vs, m, x, y + 0.155F, z, halfW - bw * 1.55F, halfD - bw * 1.55F, bw * 0.32F, VB_GOLD_HI, 170);
+        rectCornerPins(vs, m, x, y + 0.16F, z, halfW, halfD, bw * 1.6F, VB_GOLD_HI, 255);
+        // 3) 가운데→바깥 위험도 게이지 (매끈한 그라데이션 채움 — 격자 0)
+        float e = 1F - (1F - tc) * (1F - tc);
+        float fr = Math.max(0.06F, e);
+        float fw = halfW * 0.90F * fr, fd = halfD * 0.90F * fr;
+        float mr = (float) Math.sqrt(fw * fw + fd * fd);
+        fillRadial(vs, m, y + 0.17F, x - fw, z - fd, x + fw, z + fd, x, z, mr,
+                mixCol(rc, 0xFFFFFF, 0.30F), rc,
+                (int) ((0.80F + 0.18F * tc) * 255F * pulse), (int) ((0.52F + 0.24F * tc) * 255F * pulse));
+        // 4) 진행 선단 밝은 프레임
+        rectFrameSolid(vs, m, x, y + 0.18F, z, fw, fd, Math.max(0.05F, bw * 0.45F), mixCol(rc, 0xFFFFFF, 0.55F), (int) (225F * pulse));
+        // 5) 중심 표식
+        float cm = Math.max(0.12F, Math.min(halfW, halfD) * 0.11F);
+        flatQuad(vs, m, x, y + 0.20F, z, cm, cm, tc > 0.86F ? 0xFFFFFF : VB_GOLD_HI, 235);
+    }
+
+    /** 공허의 꽃 통짜 사각 착탄 충격파 — 판정 사각형 안에서만 번지고(바깥 경계 1:1) 페이드아웃. */
+    private static void drawVbRectImpact(MultiBufferSource.BufferSource bs, Matrix4f m,
+                                         float x, float y, float z, float halfW, float halfD, float t) {
+        if (halfW <= 0.05F || halfD <= 0.05F) return;
+        float tc = clamp01(t);
+        float eo = 1F - (1F - tc) * (1F - tc);
+        int a = (int) (Math.pow(1F - tc, 1.35F) * 240F);
+        if (a <= 3) return;
+        float rw = halfW * (0.42F + 0.58F * eo), rd = halfD * (0.42F + 0.58F * eo);
+        VertexConsumer vs = bs.getBuffer(type(TEX_VB_SOLID));
+        VertexConsumer vwave = bs.getBuffer(type(TEX_VB_WAVE));
+        VertexConsumer vplate = bs.getBuffer(type(TEX_VB_PLATE));
+        flatQuad(vwave, m, x, y + 0.12F, z, rw, rd, VB_VIOLET, (int) (a * 0.95F));
+        rectFrameSolid(vs, m, x, y + 0.16F, z, rw * 0.97F, rd * 0.97F, Math.max(0.07F, Math.min(rw, rd) * 0.09F), 0xFFF0C8, Math.min(255, (int) (a * 1.15F)));
+        float core = Math.max(0.2F, Math.min(rw, rd) * 0.14F);
+        flatQuad(vplate, m, x, y + 0.18F, z, core, core, 0xFFF3C4, (int) (a * 0.85F));
+    }
+
+    /** 통짜 묶음 캐시 — 셀 합집합을 1회만 병합 (Fx.mergedRects / mergedRuns). */
+    private static int[] mergedRectsOf(RaksFx.Fx f) {
+        int[] r = f.mergedRects;
+        if (r == null) { r = ExactTileGrid.mergeRects(f.exactCells); f.mergedRects = r; }
+        return r;
+    }
+
+    private static int[] mergedRunsOf(RaksFx.Fx f) {
+        int[] r = f.mergedRuns;
+        if (r == null) { r = ExactTileGrid.boundaryRuns(f.exactCells); f.mergedRuns = r; }
+        return r;
+    }
+
+    /** 셀 합집합 바깥 경계선 구간(runs)을 얇은 단색 띠로 — 합집합 외곽만 · 내부 격자 0. */
+    private static void drawEdgeRuns(VertexConsumer vc, Matrix4f m, float ox, float oz, float y,
+                                     int[] runs, float th, int color, int alpha) {
+        if (runs == null || alpha <= 2) return;
+        for (int i = 0; i + 4 < runs.length; i += 5) {
+            float x0 = runs[i] + ox, z0 = runs[i + 1] + oz, x1 = runs[i + 2] + ox, z1 = runs[i + 3] + oz;
+            int side = runs[i + 4];
+            switch (side) {
+                case 0: solidRect(vc, m, y, x0, z0, x1, z0 + th, color, alpha); break;          // 북 (안쪽 +z)
+                case 1: solidRect(vc, m, y, x0, z1 - th, x1, z1, color, alpha); break;         // 남 (안쪽 −z)
+                case 2: solidRect(vc, m, y, x0, z0, x0 + th, z1, color, alpha); break;         // 서 (안쪽 +x)
+                default: solidRect(vc, m, y, x1 - th, z0, x1, z1, color, alpha); break;       // 동 (안쪽 −x)
+            }
+        }
+    }
+
+    /**
+     * 공허의 꽃 원작 인디케이터 군집 통짜 1장 — 가시 13칸(5×5 − 모서리 4 = 팔각) · 가시 파도 고리(149/464/760칸) · 포자 폴백.
+     *  셀 합집합(1블록=1셀 경계 그대로)을 병합 사각형으로 매끈하게 채우고 바깥 경계선만 선명하게 그린다.
+     */
+    private static void drawVbCluster(MultiBufferSource.BufferSource bs, Matrix4f m, RaksFx.Fx f, float t,
+                                      float x, float y, float z, boolean impact) {
+        long[] cells = f.exactCells;
+        if (cells == null || cells.length == 0) return;
+        int[] rects = mergedRectsOf(f);
+        int[] runs = mergedRunsOf(f);
+        float ox = x - (float) f.x, oz = z - (float) f.z;
+        float tc = clamp01(t);
+        float maxR = Math.max(0.5F, (float) f.r);
+        VertexConsumer vs = bs.getBuffer(type(TEX_VB_SOLID));
+        if (!impact) {
+            int rc = rampRisk(tc);
+            float pulse = (tc > 0.78F) ? (0.76F + 0.24F * (float) Math.sin(tc * 56F)) : 1F;
+            int colIn = mixCol(rc, 0xFFFFFF, 0.26F + 0.10F * tc);
+            int aIn = (int) ((0.70F + 0.24F * tc) * 255F * pulse);
+            int aOut = (int) ((0.40F + 0.20F * tc) * 255F * pulse);
+            // 1) 어두운 대비 판 (병합 사각형)
+            for (int i = 0; i + 3 < rects.length; i += 4) {
+                solidRect(vs, m, y + 0.10F, rects[i] + ox, rects[i + 1] + oz, rects[i + 2] + 1F + ox, rects[i + 3] + 1F + oz, 0x07040C, 195);
+            }
+            // 2) 매끈한 위험도 채움 — 군집 중심 밝음 → 가장자리 위험색 (격자 0)
+            for (int i = 0; i + 3 < rects.length; i += 4) {
+                fillRadial(vs, m, y + 0.16F, rects[i] + ox, rects[i + 1] + oz, rects[i + 2] + 1F + ox, rects[i + 3] + 1F + oz,
+                        x, z, maxR, colIn, rc, aIn, aOut);
+            }
+            // 3) 1:1 바깥 경계선 (황금 → 임박 시 백열)
+            int edgeCol = mixCol(VB_GOLD, 0xFFFFFF, 0.15F + 0.55F * sstep(0.55F, 1F, tc));
+            drawEdgeRuns(vs, m, ox, oz, y + 0.18F, runs, 0.08F, edgeCol, (int) (248F * pulse));
+        } else {
+            float fade = (float) Math.pow(1F - tc, 1.35F);
+            int a = (int) (240F * fade);
+            if (a <= 3) return;
+            int fillCol = mixCol(VB_VIOLET, 0xFFFFFF, 0.30F + 0.45F * (1F - tc));
+            for (int i = 0; i + 3 < rects.length; i += 4) {
+                solidRect(vs, m, y + 0.12F, rects[i] + ox, rects[i + 1] + oz, rects[i + 2] + 1F + ox, rects[i + 3] + 1F + oz, fillCol, (int) (a * 0.72F));
+            }
+            drawEdgeRuns(vs, m, ox, oz, y + 0.16F, runs, 0.09F, 0xFFF0C8, Math.min(255, (int) (a * 1.10F)));
+        }
     }
 
     /** 회전 사각 쿼드 (로컬 ±hw, ±hl, ang 회전) — UV 0..1 매핑. */
@@ -1899,47 +2164,27 @@ public final class RaksFxRenderer {
     }
 
     /**
-     * 정확한 피격 칸 목록을 그린다 — fill(1블록 셀) · 격자(서·북 변 0.022) · 경계(이웃 셀이 없는 변 0.05).
+     * 정확한 피격 칸 목록을 그린다 — 2026-12-31 같은 패턴 통짜 묶음:
+     *  병합 사각형(mergeRects)으로 한번에 채우고 · 합집합 바운 경계선(boundaryRuns)만 0.05블록 띄로 그린다.
+     *   · 1×1 셀 내부 격자선/체커보드 0 · 셀 합집합 바운 경계는 그대로(1블록=1셀 1:1 유지 — 판정 영역 무변경).
      *  x,y,z = 카메라 상대 기준점 · worldX/worldZ = 셀 목록을 계산한 월드 기준점 (오프셋 = x − worldX).
      */
-    private static void drawExactCells(MultiBufferSource.BufferSource bs, Matrix4f m, float x, float y, float z,
-                                       float worldX, float worldZ, long[] cells,
-                                       int fillCol, int fillA, int edgeCol, int edgeA, int gridCol, int gridA) {
+    private static void drawExactCells(MultiBufferSource.BufferSource bs, Matrix4f m, RaksFx.Fx f,
+                                       float x, float y, float z, float worldX, float worldZ, long[] cells,
+                                       int fillCol, int fillA, int edgeCol, int edgeA) {
         if (cells == null || cells.length == 0) return;
         VertexConsumer vs = bs.getBuffer(type(TEX_VB_SOLID));
         float ox = x - worldX, oz = z - worldZ;
-        int n = cells.length;
         if (fillA > 2) {
+            int[] rects = mergedRectsOf(f);
             float fy = y + 0.10F;
-            for (int i = 0; i < n; i++) {
-                int ix = ExactTileGrid.cellX(cells[i]), iz = ExactTileGrid.cellZ(cells[i]);
-                float x0 = ix + ox, z0 = iz + oz;
-                wpaFill(vs, m, 0F, fy, 0F, x0, z0, x0 + 1F, z0 + 1F, fillCol, fillA);
-            }
-        }
-        if (gridA > 2) {
-            float gy = y + 0.115F;
-            for (int i = 0; i < n; i++) {
-                int ix = ExactTileGrid.cellX(cells[i]), iz = ExactTileGrid.cellZ(cells[i]);
-                float x0 = ix + ox, z0 = iz + oz;
-                wpaFill(vs, m, 0F, gy, 0F, x0, z0, x0 + EXACT_GRID_W, z0 + 1F, gridCol, gridA);
-                wpaFill(vs, m, 0F, gy, 0F, x0 + EXACT_GRID_W, z0, x0 + 1F, z0 + EXACT_GRID_W, gridCol, gridA);
+            for (int i = 0; i + 3 < rects.length; i += 4) {
+                solidRect(vs, m, fy, rects[i] + ox, rects[i + 1] + oz, rects[i + 2] + 1F + ox, rects[i + 3] + 1F + oz, fillCol, fillA);
             }
         }
         if (edgeA > 2) {
-            float by = y + 0.13F;
-            for (int i = 0; i < n; i++) {
-                int ix = ExactTileGrid.cellX(cells[i]), iz = ExactTileGrid.cellZ(cells[i]);
-                float x0 = ix + ox, z0 = iz + oz;
-                if (!ExactTileGrid.contains(cells, ix - 1, iz))
-                    wpaFill(vs, m, 0F, by, 0F, x0, z0, x0 + EXACT_EDGE_W, z0 + 1F, edgeCol, edgeA);
-                if (!ExactTileGrid.contains(cells, ix + 1, iz))
-                    wpaFill(vs, m, 0F, by, 0F, x0 + 1F - EXACT_EDGE_W, z0, x0 + 1F, z0 + 1F, edgeCol, edgeA);
-                if (!ExactTileGrid.contains(cells, ix, iz - 1))
-                    wpaFill(vs, m, 0F, by, 0F, x0, z0, x0 + 1F, z0 + EXACT_EDGE_W, edgeCol, edgeA);
-                if (!ExactTileGrid.contains(cells, ix, iz + 1))
-                    wpaFill(vs, m, 0F, by, 0F, x0, z0 + 1F - EXACT_EDGE_W, x0 + 1F, z0 + 1F, edgeCol, edgeA);
-            }
+            int[] runs = mergedRunsOf(f);
+            drawEdgeRuns(vs, m, ox, oz, y + 0.13F, runs, EXACT_EDGE_W, edgeCol, edgeA);
         }
     }
 
@@ -1959,18 +2204,14 @@ public final class RaksFxRenderer {
             int fillA = (int) ((0.24F + 0.34F * tc) * 255F * pulse);
             int edgeCol = mixCol(acc, 0xFFFFFF, 0.35F + 0.35F * k);
             int edgeA = (int) ((0.72F + 0.28F * tc) * 255F * pulse);
-            int gridCol = mixCol(base, 0xFFFFFF, 0.58F);
-            int gridA = (int) (72F * (0.65F + 0.35F * tc) * pulse);
-            drawExactCells(bs, m, x, y, z, (float) f.x, (float) f.z, cells, fillCol, fillA, edgeCol, edgeA, gridCol, gridA);
+            drawExactCells(bs, m, f, x, y, z, (float) f.x, (float) f.z, cells, fillCol, fillA, edgeCol, edgeA);
         } else {
             float fade = (float) Math.pow(1F - tc, 1.5F);
             int fillCol = mixCol(mixCol(base, acc, 0.45F), 0xFFFFFF, 0.45F + 0.30F * (1F - tc));
             int fillA = (int) (0.80F * 255F * fade);
             int edgeCol = mixCol(acc, 0xFFFFFF, 0.65F);
             int edgeA = (int) (245F * fade);
-            int gridCol = 0xFFFFFF;
-            int gridA = (int) (110F * fade);
-            drawExactCells(bs, m, x, y, z, (float) f.x, (float) f.z, cells, fillCol, fillA, edgeCol, edgeA, gridCol, gridA);
+            drawExactCells(bs, m, f, x, y, z, (float) f.x, (float) f.z, cells, fillCol, fillA, edgeCol, edgeA);
         }
     }
 
@@ -1982,37 +2223,61 @@ public final class RaksFxRenderer {
         return mixCol(KC_AMBER, KC_EMBER, (u - 0.70F) / 0.30F);
     }
 
-    /** 강철 기사 1:1 정확한 피격 칸 장판 — variant 별 C안 팔레트·진행도(aux). 훅이 끊기면 TTL 따라 자연 페이드. */
+    /**
+     * 강철 기사 1:1 피격 칸 장판 — 2026-12-31 같은 패턴 통짜 묶음 렌더 (variant 별 C안 팔레트 · 진행도 aux).
+     *  · KN-1 강철 돌진 예고 1×12 → 통짜 회랑 1장 + 시작→끝 차징 스윕
+     *  · KN-2 도약 예고 3×3 → 통짜 사각 1장 · KN-1/2 착탄 → 통짜 사각 섬광 1장
+     *  · KN-3 회전 r5.2 → 부드러운 원형 단일 경계 1장 (서버 circlePlayers r5.2 와 1:1)
+     *  · 그 외(정면 부채꼴 · 등 뒤 약점 · 발구르기 고리) → 피격 칸 합집합 통짜 채움 + 바운 경계선만 (내부 격자 0)
+     *  · KN-4 횡베기 = 바닥 장판 0 (약점 V_WEAK 만) · 훅이 끊기면 TTL 따라 자연 페이드.
+     */
     private static void drawKnightFx(MultiBufferSource.BufferSource bs, Matrix4f m, RaksFx.Fx f, float t,
                                      float x, float y, float z) {
         int region = exactRegionOf(f);
         if (region < 0) return;
-        long[] cells = exactCellsOf(f, region);
-        if (cells == null || cells.length == 0) return;
         float keep = 1F - 0.65F * clamp01(t);
         float p = clamp01((float) f.aux);
         int v = f.kind;
-        int fillCol, fillA, edgeCol, edgeA, gridCol, gridA;
-        if (v == WroughtnautPatterns.V_SLAM_TELE || v == WroughtnautPatterns.V_SPIN_TELE
-                || v == WroughtnautPatterns.V_RUSH_TELE || v == WroughtnautPatterns.V_LEAP_TELE
-                || v == WroughtnautPatterns.V_CYCLONE_TELE) {
+        // ── KN-1 강철 돌진 예고 — 1×12 통짜 회랑 1장 + 시작→끝 차징 스윕 ──
+        if (v == WroughtnautPatterns.V_RUSH_TELE) {
+            drawKnightRushTele(bs, m, f, p, keep, x, y, z);
+            return;
+        }
+        // ── KN-2 도약 내려찍기 예고 — 3×3 통짜 사각 1장 (중심→바깥 차징) ──
+        if (v == WroughtnautPatterns.V_LEAP_TELE) {
+            drawKnightRectTele(bs, m, x, y, z, (float) f.r, (float) f.r, p, keep);
+            return;
+        }
+        // ── KN-1 착탄 1칸(1×1) · KN-2 착탄 3×3 — 통짜 사각 섬광 1장 ──
+        if (v == WroughtnautPatterns.V_RUSH_IMPACT || v == WroughtnautPatterns.V_LEAP_IMPACT) {
+            drawKnightRectImpact(bs, m, x, y, z, (float) f.r, (float) f.r, p, keep);
+            return;
+        }
+        // ── KN-3 2연속 360° 회전(r5.2) · 원작 3연속 회전 베기(r5.2) — 부드러운 원형 단일 경계 1장 ──
+        if (v == WroughtnautPatterns.V_CYCLONE_TELE || v == WroughtnautPatterns.V_SPIN_TELE) {
+            drawKnightCircle(bs, m, x, y, z, (float) f.r, p, keep, false);
+            return;
+        }
+        if (v == WroughtnautPatterns.V_CYCLONE_IMPACT || v == WroughtnautPatterns.V_SPIN_IMPACT) {
+            drawKnightCircle(bs, m, x, y, z, (float) f.r, p, keep, true);
+            return;
+        }
+        // ── 그 외(정면 부채꼴 · 등 뒤 약점 · 발구르기 고리) — 1:1 피격 칸 합집합 통짜 채움 + 바운 경계선만 ──
+        long[] cells = exactCellsOf(f, region);
+        if (cells == null || cells.length == 0) return;
+        int fillCol, fillA, edgeCol, edgeA;
+        if (v == WroughtnautPatterns.V_SLAM_TELE || v == WroughtnautPatterns.V_STOMP_TELE) {
             float pulse = (p > 0.80F) ? (0.80F + 0.20F * (float) Math.sin(p * 40F)) : 1F;
             fillCol = knightChargeRamp(p);
             fillA = (int) ((0.24F + 0.36F * p) * 255F * pulse * keep);
             edgeCol = mixCol(KC_PLATINUM, 0xFFFFFF, 0.25F + 0.45F * p);
             edgeA = (int) ((0.78F + 0.22F * p) * 255F * pulse * keep);
-            gridCol = mixCol(KC_PLATINUM, KC_GOLD, 0.35F);
-            gridA = (int) (64F * (0.60F + 0.40F * p) * pulse * keep);
-        } else if (v == WroughtnautPatterns.V_SLAM_IMPACT || v == WroughtnautPatterns.V_SPIN_IMPACT
-                || v == WroughtnautPatterns.V_RUSH_IMPACT || v == WroughtnautPatterns.V_LEAP_IMPACT
-                || v == WroughtnautPatterns.V_CYCLONE_IMPACT) {
+        } else if (v == WroughtnautPatterns.V_SLAM_IMPACT) {
             float fade = (float) Math.pow(1F - p, 1.4F) * keep;
             fillCol = mixCol(KC_GOLD_HI, 0xFFFFFF, 0.65F * (1F - p));
             fillA = (int) (0.86F * 255F * fade);
             edgeCol = 0xFFFFFF;
             edgeA = (int) (250F * fade);
-            gridCol = 0xFFFFFF;
-            gridA = (int) (120F * fade);
         } else if (v == WroughtnautPatterns.V_WEAK) {
             float win = 1F;
             if (p < 0.06F) win = p / 0.06F;
@@ -2022,28 +2287,140 @@ public final class RaksFxRenderer {
             fillA = (int) ((0.26F + 0.10F * pulse) * 255F * win * keep);
             edgeCol = mixCol(KC_WEAK_B, KC_WEAK_HI, 0.50F);
             edgeA = (int) ((0.85F + 0.15F * pulse) * 255F * win * keep);
-            gridCol = KC_WEAK_HI;
-            gridA = (int) (84F * pulse * win * keep);
         } else if (v == WroughtnautPatterns.V_STOMP_RING) {
             float fade = (float) Math.pow(1F - p, 1.3F) * keep;
             fillCol = mixCol(KC_AMBER, KC_GOLD_HI, 0.55F * (1F - p));
             fillA = (int) (0.80F * 255F * fade);
             edgeCol = 0xFFF6DC;
             edgeA = (int) (248F * fade);
-            gridCol = 0xFFFFFF;
-            gridA = (int) (100F * fade);
-        } else if (v == WroughtnautPatterns.V_STOMP_TELE) {
-            float pulse = (p > 0.80F) ? (0.82F + 0.18F * (float) Math.sin(p * 30F)) : 1F;
-            fillCol = knightChargeRamp(p);
-            fillA = (int) ((0.20F + 0.28F * p) * 255F * pulse * keep);
-            edgeCol = mixCol(KC_PLATINUM, 0xFFFFFF, 0.30F + 0.35F * p);
-            edgeA = (int) ((0.68F + 0.26F * p) * 255F * pulse * keep);
-            gridCol = mixCol(KC_PLATINUM, KC_GOLD, 0.35F);
-            gridA = (int) (58F * (0.60F + 0.40F * p) * pulse * keep);
         } else {
             return;
         }
-        drawExactCells(bs, m, x, y, z, (float) f.x, (float) f.z, cells, fillCol, fillA, edgeCol, edgeA, gridCol, gridA);
+        drawExactCells(bs, m, f, x, y, z, (float) f.x, (float) f.z, cells, fillCol, fillA, edgeCol, edgeA);
+    }
+
+    // ── 2026-12-31 강철 기사 통짜 묶음 헬퍼 — 1×12 스윕 회랑 · 3×3 통짜 사각 · r5.2 부드러운 원형 ──────────
+    /** KN-1 강철 돌진 예고 — 앙커(출발 칸 중심) + dirRad 방향 0.5..12.5 구간 · 폭 1블록 통짜 회랑 1장 + 차징 스윕. */
+    private static void drawKnightRushTele(MultiBufferSource.BufferSource bs, Matrix4f m, RaksFx.Fx f,
+                                           float p, float keep, float x, float y, float z) {
+        float dir = (float) f.dirRad;
+        float ang = dir - (float) (Math.PI * 0.5);         // 로컬 lz 축 = 진행 방향
+        float c = (float) Math.cos(ang), s = (float) Math.sin(ang);
+        VertexConsumer vs = bs.getBuffer(type(TEX_VB_SOLID));
+        float pulse = (p > 0.80F) ? (0.80F + 0.20F * (float) Math.sin(p * 40F)) : 1F;
+        int fillCol = knightChargeRamp(p);
+        int edgeCol = mixCol(KC_PLATINUM, 0xFFFFFF, 0.25F + 0.45F * p);
+        int edgeA = (int) ((0.78F + 0.22F * p) * 255F * pulse * keep);
+        float colHw = 0.5F - 0.04F;     // 프레임 안쪽 채움 반폭
+        float th = 0.09F;
+        // 1) 어두운 대비 판 — 회랑 전체 12×1 (앙커 기준 lz 0.5..12.5 · 중심 6.5 · 반길이 6.0)
+        rotRectSolid(vs, m, x, z, y + 0.10F, 0F, 6.5F, 0.5F, 6.0F, c, s, 0x120A06, (int) (150F * keep));
+        // 2) 백금 외곽 프레임 (바운 경계 = 판정 회랑 1:1) — 양 옆 + 양 끝 4띄
+        rotRectSolid(vs, m, x, z, y + 0.14F, -(0.5F - th * 0.5F), 6.5F, th * 0.5F, 6.0F, c, s, edgeCol, edgeA);
+        rotRectSolid(vs, m, x, z, y + 0.14F, +(0.5F - th * 0.5F), 6.5F, th * 0.5F, 6.0F, c, s, edgeCol, edgeA);
+        rotRectSolid(vs, m, x, z, y + 0.14F, 0F, 0.5F + th * 0.5F, 0.5F - th, th * 0.5F, c, s, edgeCol, edgeA);
+        rotRectSolid(vs, m, x, z, y + 0.14F, 0F, 12.5F - th * 0.5F, 0.5F - th, th * 0.5F, c, s, edgeCol, edgeA);
+        // 3) 차징 진행 스윕 — lz 0.5 → 12.5 로 찬다 (꼬리 어둡게 → 선단 백열)
+        float e = 1F - (1F - p) * (1F - p);
+        float lz1 = 0.5F + 12.0F * Math.max(0.02F, e);
+        rotRectGrad(vs, m, x, z, y + 0.16F, 0.5F, lz1, colHw, c, s,
+                knightChargeRamp(p * 0.55F), (int) ((0.30F + 0.22F * p) * 255F * pulse * keep),
+                mixCol(fillCol, 0xFFFFFF, 0.35F), (int) ((0.62F + 0.30F * p) * 255F * pulse * keep));
+        // 4) 진행 선단 밝은 바 + 출발 칸 표식 + 머리 화살표
+        rotRectSolid(vs, m, x, z, y + 0.18F, 0F, lz1 - 0.06F, colHw * 0.92F, 0.07F, c, s,
+                mixCol(fillCol, 0xFFFFFF, 0.65F), (int) (240F * pulse * keep));
+        rotRectSolid(vs, m, x, z, y + 0.18F, 0F, 0.5F + 0.10F, 0.16F, 0.10F, c, s, KC_GOLD_HI, (int) (225F * keep));
+        rotRectSolid(vs, m, x, z, y + 0.17F, 0F, 12.5F - 0.26F, 0.26F, 0.05F, c, s, 0xFFFFFF, (int) (210F * pulse * keep));
+    }
+
+    /** KN-2 도약 예고 — 3×3 통짜 사각 1장 (어두운 판 → 백금 프레임 → 중심→바깥 차징 → 진행 선단 프레임). */
+    private static void drawKnightRectTele(MultiBufferSource.BufferSource bs, Matrix4f m,
+                                           float x, float y, float z, float hw, float hd, float p, float keep) {
+        if (hw <= 0.05F || hd <= 0.05F) return;
+        VertexConsumer vs = bs.getBuffer(type(TEX_VB_SOLID));
+        float pulse = (p > 0.80F) ? (0.80F + 0.20F * (float) Math.sin(p * 40F)) : 1F;
+        float bw = Math.max(0.08F, Math.min(0.24F, Math.min(hw, hd) * 0.10F));
+        int fillCol = knightChargeRamp(p);
+        int edgeCol = mixCol(KC_PLATINUM, 0xFFFFFF, 0.25F + 0.45F * p);
+        // 1) 어두운 대비 판 (정확히 판정 히트박스)
+        solidRect(vs, m, y + 0.10F, x - hw, z - hd, x + hw, z + hd, 0x120A06, (int) (150F * keep));
+        // 2) 백금 프레임 (바운 경계 1:1) + 모서리 핀
+        rectFrameSolid(vs, m, x, y + 0.14F, z, hw, hd, bw, edgeCol, (int) ((0.78F + 0.22F * p) * 255F * pulse * keep));
+        rectCornerPins(vs, m, x, y + 0.15F, z, hw, hd, bw * 1.5F, KC_PLATINUM, (int) (240F * pulse * keep));
+        // 3) 중심→바깥 차징 게이지 (매끈한 그라데이션 — 격자 0)
+        float e = 1F - (1F - p) * (1F - p);
+        float fr = Math.max(0.08F, e);
+        float fw = hw * 0.88F * fr, fd = hd * 0.88F * fr;
+        float mr = (float) Math.sqrt(fw * fw + fd * fd);
+        fillRadial(vs, m, y + 0.16F, x - fw, z - fd, x + fw, z + fd, x, z, mr,
+                mixCol(fillCol, 0xFFFFFF, 0.28F), fillCol,
+                (int) ((0.72F + 0.22F * p) * 255F * pulse * keep), (int) ((0.44F + 0.24F * p) * 255F * pulse * keep));
+        // 4) 진행 선단 밝은 프레임 + 중심 표식
+        rectFrameSolid(vs, m, x, y + 0.17F, z, fw, fd, Math.max(0.05F, bw * 0.45F), mixCol(fillCol, 0xFFFFFF, 0.55F), (int) (225F * pulse * keep));
+        float cm = Math.max(0.12F, Math.min(hw, hd) * 0.12F);
+        solidRect(vs, m, y + 0.18F, x - cm, z - cm, x + cm, z + cm, p > 0.86F ? 0xFFFFFF : KC_GOLD_HI, (int) (235F * keep));
+    }
+
+    /** KN-1 착탄 1×1 · KN-2 착탄 3×3 — 판정 사각형 안에서만 번지는 통짜 사각 섬광 1장. */
+    private static void drawKnightRectImpact(MultiBufferSource.BufferSource bs, Matrix4f m,
+                                             float x, float y, float z, float hw, float hd, float p, float keep) {
+        if (hw <= 0.05F || hd <= 0.05F) return;
+        float fade = (float) Math.pow(1F - p, 1.4F) * keep;
+        int a = (int) (250F * fade);
+        if (a <= 3) return;
+        VertexConsumer vs = bs.getBuffer(type(TEX_VB_SOLID));
+        float eo = 1F - (1F - p) * (1F - p);
+        float k = 0.45F + 0.55F * eo;
+        float rw = hw * k, rd = hd * k;
+        float mr = (float) Math.sqrt(rw * rw + rd * rd);
+        int fillCol = mixCol(KC_GOLD_HI, 0xFFFFFF, 0.65F * (1F - p));
+        fillRadial(vs, m, y + 0.12F, x - rw, z - rd, x + rw, z + rd, x, z, mr,
+                mixCol(fillCol, 0xFFFFFF, 0.35F), fillCol, (int) (a * 0.92F), (int) (a * 0.62F));
+        rectFrameSolid(vs, m, x, y + 0.16F, z, rw, rd, Math.max(0.07F, Math.min(rw, rd) * 0.09F), 0xFFFFFF, a);
+        float core = Math.max(0.14F, Math.min(rw, rd) * 0.28F);
+        solidRect(vs, m, y + 0.17F, x - core, z - core, x + core, z + core, 0xFFFFFF, a);
+    }
+
+    /** 강철 기사 원형(반지름 5.2) — 2π/32~64 구간이면 호 오차 < 0.02블록 (통짜 원형 1장 쿼드 수 절감). */
+    private static int knightCircleSegs(float R) {
+        return Math.max(32, Math.min(64, (int) (R * 10F)));
+    }
+
+    /** KN-3 2연속 회전(r5.2) — 정확히 r=R 원형 단일 경계 1장 (서버 circlePlayers r5.2 와 1:1 · 내부 격자 0). */
+    private static void drawKnightCircle(MultiBufferSource.BufferSource bs, Matrix4f m,
+                                         float x, float y, float z, float R, float p, float keep, boolean impact) {
+        if (R <= 0.05F) return;
+        VertexConsumer vc = bs.getBuffer(type(TEX_CIRCLE));
+        VertexConsumer vr = bs.getBuffer(type(TEX_RING));
+        if (!impact) {
+            float pulse = (p > 0.80F) ? (0.80F + 0.20F * (float) Math.sin(p * 40F)) : 1F;
+            int fillCol = knightChargeRamp(p);
+            int edgeCol = mixCol(KC_PLATINUM, 0xFFFFFF, 0.25F + 0.45F * p);
+            float rim = Math.max(0.10F, Math.min(0.30F, R * 0.045F));
+            // 1) 어두운 대비 원판
+            discRot(vc, m, x, y + 0.10F, z, R, 0F, 0x120A06, (int) (150F * keep));
+            // 2) 정확히 r=R 인 바운 테두리
+            ringBand(vr, m, x, y + 0.13F, z, Math.max(0.02F, R - rim), R, knightCircleSegs(R), edgeCol, (int) ((0.80F + 0.20F * p) * 255F * pulse * keep), 0F);
+            // 3) 중심→바깥 차징 게이지 (매끈한 원판 그라데이션)
+            float e = 1F - (1F - p) * (1F - p);
+            float fr = R * Math.max(0.06F, e);
+            discRot(vc, m, x, y + 0.16F, z, fr, 0F, fillCol, (int) ((0.42F + 0.30F * p) * 255F * pulse * keep));
+            discRot(vc, m, x, y + 0.17F, z, fr * 0.94F, 0F, mixCol(fillCol, 0xFFFFFF, 0.22F), (int) ((0.30F + 0.26F * p) * 255F * pulse * keep));
+            // 4) 진행 선단 밝은 링
+            ringBand(vr, m, x, y + 0.18F, z, Math.max(0.0F, fr - Math.max(0.10F, R * 0.055F)), fr, knightCircleSegs(fr), mixCol(fillCol, 0xFFFFFF, 0.60F), (int) (225F * pulse * keep), 0F);
+            // 5) 중심 표식
+            discRot(vc, m, x, y + 0.19F, z, Math.max(0.18F, R * 0.09F), 0F, p > 0.86F ? 0xFFFFFF : KC_GOLD_HI, (int) (235F * keep));
+        } else {
+            float fade = (float) Math.pow(1F - p, 1.4F) * keep;
+            int a = (int) (250F * fade);
+            if (a <= 3) return;
+            float eo = 1F - (1F - p) * (1F - p);
+            float rr = R * (0.55F + 0.45F * eo);          // r5.2 밖으로 넘치지 않는다
+            int fillCol = mixCol(KC_GOLD_HI, 0xFFFFFF, 0.65F * (1F - p));
+            discRot(vc, m, x, y + 0.12F, z, rr, 0F, fillCol, (int) (a * 0.72F));
+            ringBand(vr, m, x, y + 0.15F, z, Math.max(0F, rr - 0.20F), rr, knightCircleSegs(rr), 0xFFFFFF, a, 0F);
+            discRot(vc, m, x, y + 0.17F, z, Math.max(0.22F, rr * 0.28F), 0F, 0xFFFFFF, a);
+        }
     }
 
     // ════════════════════════════════════════════════════════════════

@@ -78,7 +78,12 @@
 - **정확한 칸 규칙**: 블록 1셀 = 1블록. 각 셀 **중심 `(ix+0.5, iz+0.5)`** 이 원작 판정 공식(dist ≤ r · |angleDiff| ≤ 반각 · 등 뒤 |rel| ≥ 110° · 직선 proj/perp)에 들어가는 칸만 칠한다. 부채꼴 꼭짓점(보스가 선 중심 칸)은 거리 0 이라 포함, 안 맞는 칸은 완전 투명.
 - **발 구르기 고리**: 원작이 원 위 표본점 ±1.5 AABB 로 판정하므로, 셀 중심 ±1.5 상자와 반지름 d 원의 교차(ExactTileGrid.ringHitsBox)로 정확히 계산한다.
 - **C안 팔레트**: 예고 백금 `#FFF3D0`→황금 `#FFF8E8`→골드 `#FFE07A`→앰버 `#FFB14A`→잔불 `#FF7A2E` · 경계 백금/화이트 · 약점 에메랄드 `#4DFFB4` → 시안 `#7DF3FF` → 하이라이트 `#CFFBFF`.
-- **그리기**: 셀 채움(1블록 정확) + 옅은 1×1 셀 격자(서·북 변 0.022블록) + 지역 경계에 맞닿은 변에만 얇은 경계선(0.05블록) — 바깥 큰 사각 장식 테두리 없음.
+- **그리기 (2026-12-31 같은 패턴 통짜 묶음)**: 1×1 셀 격자선/체커보드 제거 — `ExactTileGrid.mergeRects` 로 셀 합집합을 병합 사각형(겹침 0)으로 채우고 `boundaryRuns` 로 합집합 외곽 0.05블록 경계선만 그린다. 전용 모션 4종은 통짜 1장 전용 렌더:
+  - **KN-1 강철 돌진 예고** 1×12 → `drawKnightRushTele` 통짜 회랑 1장(백금 프레임 + 시작→끝 차징 스윕 · 9 quads) · 착탄 1×1 → `drawKnightRectImpact` 6 quads.
+  - **KN-2 도약 3×3** → `drawKnightRectTele` 통짜 사각 1장(중심→바깥 차징 · 18 quads) · 착탄 `drawKnightRectImpact` 9 quads.
+  - **KN-3 2연속 회전 r5.2** → `drawKnightCircle` 부드러운 원형 단일 경계 1장(r=5.2 · 서버 `circlePlayers` 와 1:1 · 차징 → 착탄 섬광 · 88/42 quads) — 원작 `ATTACK_THRICE` 도 같은 원형.
+  - 정면 부채꼴 · 등 뒤 약점(31칸) · 발구르기 고리 = 셀 합집합 병합 채움 + 외곽 경계선만. **KN-4 횡베기 = 바닥 장판 0 유지**(약점만).
+  - 판정·틱·치수(`WroughtnautPatterns` · `ExactTileGrid.collect`)는 무변경 — QA `E1~E15` 89칸 · 12칸 · 9칸 실측 그대로.
 - **`rrpg_boss_knight` 태그 개체만**: RRPG 보스 차원 강철 성채 소환수에만 표시, 생활 월드 자연 Wroughtnaut·Mowzie 구조물은 원작 100% 그대로.
 
 ### 커스텀 패턴 — 차징 후 360° 회전 베기 (`SPIN` · `fireChargedSpin`)

@@ -462,6 +462,15 @@
   function fxVbImpact(server, x, z, radius, delayMs, durMs) {
     teleCastArena(server, { act: 'impact', shape: 'vb_impact', x: x, y: FX_FLOOR_Y, z: z, r: radius, durMs: durMs || 520, delayMs: delayMs || 0 })
   }
+  // 2026-12-31 같은 패턴 통짜 묶음 (형락님 "한칸한칸 네모 → 같은 패턴이면 묶어서 하나로")
+  //   · VB-2 꽃잎 앞강타 3×5 = 1×1 타일 15장 → 통짜 사각 1장 (반폭 X r · 반폭 Z w)
+  //   · VB-3 포자 난사 3×3 ×4곳 = 36장 → 통짜 사각 4장 · 착탄도 칸마다 1장씩 → 통짜 1장
+  function fxVbRect(server, x, z, halfW, halfD, durMs, delayMs) {
+    teleCastArena(server, { act: 'tele', shape: 'vb_rect', x: x, y: FX_FLOOR_Y, z: z, r: halfW, w: halfD, durMs: durMs, delayMs: delayMs || 0 })
+  }
+  function fxVbRectImpact(server, x, z, halfW, halfD, delayMs, durMs) {
+    teleCastArena(server, { act: 'impact', shape: 'vb_rect_impact', x: x, y: FX_FLOOR_Y, z: z, r: halfW, w: halfD, durMs: durMs || 520, delayMs: delayMs || 0 })
+  }
   function sendShake(server, power, ms) {
     fxArena(server, { act: 'shake', power: power, ms: ms }, 6)
   }
@@ -2611,7 +2620,7 @@
   //   VB-3 포자 난사 반동(raks_spore_recoil 80틱) — 4곳 × 3×3 = 36칸 · 발사 20/32/44/56 · 착탄 40/52/64/76 · ATK ×0.9
   //   · 모션 재생 = VoidBlossomMotionBridge.play(boss, 90/91/92) → Level.broadcastEntityEvent → 클라 GeckoLib 새 클립.
   //   · 원작 BOMD 공격(hitbox 1..6)과 겹치지 않게 hitbox 0(유휴)일 때만 시작. 판정 셀은 서버가 직접 계산(floor(x),floor(z)).
-  //   · 예고·착탄 타일 = 기존 S2-C 1×1 vb_circle / vb_impact 를 칸 중심마다 1장씩(신규 렌더러 0 · 1블록=1셀).
+  //   · 예고·착탄 타일 = 같은 패턴 통짜 1장(2026-12-31) — VB-2 3×5 · VB-3 3×3 ×4곳 을 fxVbRect / fxVbRectImpact 1장씩으로 띄운다(판정 셀은 그대로 1블록=1셀).
   //   · 사운드 = bosses_of_mass_destruction:* 원본 사운드 이벤트만(합성음 0).
   //   · 종료 틱에 반드시 원작 stopAttackByte(6) 를 브로드캐스트해 idle 로 복귀시킨다.
   // ══════════════════════════════════════════════════════════════
@@ -2771,6 +2780,11 @@
       data.cells = cells
       data.cx = bx
       data.cz = bz
+      // 통짜 3×5 사각 중심·반폭 (칸 합집합 ix+ax*k ± l · k=1..5 · l=-1..1 과 정확히 같은 경계)
+      data.rx = ix + ax * 3 + 0.5
+      data.rz = iz + az * 3 + 0.5
+      data.rw = ax !== 0 ? 2.5 : 1.5
+      data.rd = az !== 0 ? 2.5 : 1.5
       if (!vbMotionPlay(boss, 91)) return false
     } else if (key === 'spore') {
       var pls = arenaPlayers(server, 2)
@@ -2807,21 +2821,13 @@
     f.motionCooldowns[key] = TICK + cd
     if (!f.motionCounts) f.motionCounts = { petal: 0, spore: 0, bloom: 0 }
     f.motionCounts[key] = Number(f.motionCounts[key] || 0) + 1
-    // 0틱 예고 타일 — 1블록=1셀 vb_circle(반폭 0.5) 1장씩
+    // 0틱 예고 — 같은 패턴 통짜 1장 (VB-2 3×5 · VB-3 3×3 ×4곳) — 1×1 타일 15/36장 → 통짜 1/4장
     if (key === 'petal') {
-      cells = data.cells
-      for (i = 0; i < cells.length; i++) {
-        c = cells[i]
-        fxVbCircle(server, c.ix + 0.5, c.iz + 0.5, 0.5, VM.petalHitTick * 50, 0)
-      }
+      fxVbRect(server, data.rx, data.rz, data.rw, data.rd, VM.petalHitTick * 50, 0)
     } else {
-      var sq = data.squares
-      for (i = 0; i < sq.length; i++) {
-        var sc = sq[i].cells
-        for (var j = 0; j < sc.length; j++) {
-          c = sc[j]
-          fxVbCircle(server, c.ix + 0.5, c.iz + 0.5, 0.5, VM.sporeImpactTicks[i] * 50, 0)
-        }
+      var sqr = data.squares
+      for (i = 0; i < sqr.length; i++) {
+        fxVbRect(server, sqr[i].ix + 0.5, sqr[i].iz + 0.5, 1.5, 1.5, VM.sporeImpactTicks[i] * 50, 0)
       }
     }
     tickVoidMotion(server, f)
@@ -2843,7 +2849,7 @@
         vbSound(server, 'void_blossom_spike', 1.0, 1.0, data.cx, AY + 4, data.cz)
         vbSound(server, 'spike', 0.9, 1.0, data.cx, AY + 2, data.cz)
         cells = data.cells
-        for (i = 0; i < cells.length; i++) { c = cells[i]; fxVbImpact(server, c.ix + 0.5, c.iz + 0.5, 0.5, 0, 520) }
+        fxVbRectImpact(server, data.rx, data.rz, data.rw, data.rd, 0, 520)
         list = vbPlayersInCells(server, cells)
         for (i = 0; i < list.length; i++) {
           p = list[i]
@@ -2876,7 +2882,7 @@
         if (t === hitT) {
           vbSound(server, 'spore_impact', 0.9, 1.0, sx, AY + 2, sz)
           cells = sq[i].cells
-          for (var j = 0; j < cells.length; j++) { c = cells[j]; fxVbImpact(server, c.ix + 0.5, c.iz + 0.5, 0.5, 0, 480) }
+          fxVbRectImpact(server, sx, sz, 1.5, 1.5, 0, 480)
           list = vbPlayersInCells(server, cells)
           for (var k = 0; k < list.length; k++) {
             p = list[k]

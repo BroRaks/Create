@@ -30,6 +30,13 @@ import net.minecraft.resources.ResourceLocation;
  *  좌표 높이: RaksFx 바닥 쿼드는 f.y + 0.10 에 그려진다. BOMD 인디케이터 y 는 up.y + 0.1 이므로
  *  f.y = floor(packet.y) = up.y 를 넘기면 원본 파티클과 정확히 같은 높이(바닥 윗면 + 0.1)에 깔린다.
  *
+ *  ★ 2026-12-31 같은 패턴 통짜 묶음 (형락님 "한칸한칸 네모 → 같은 패턴이면 묶어서 하나로"):
+ *    원작은 인디케이터를 블록 1칸마다 따로 보낸다 — SpikeAction 13패킷(×3 placement) · SpikeWave 149/464/760패킷 · spore 149패킷 ·
+ *    착탄 SpikeS2CPacket 도 가시 1칸마다 addSpike. 한 틱에 몰려오는 같은 종류·같은 높이의 패킷을 80ms 디바운스 창 안에서
+ *    한 군집으로 모았다가(flushPending) 1×1 타일 13/149/464/760장 대신 셀 합집합 "통짜 1장"(RaksFx.vbMergedTele / vbMergedImpact)으로 띄운다.
+ *    → 원본 `+` 취소(ci.cancel) 100% 그대로 · 판정(서버 피해 AABB = 1×1 블록) 무변경 · 렌더 모양만 군집 1장.
+ *    창 안 spore_indicator(SP-B 15×15 1장이 이미 떠 있음)는 예전처럼 `+` 숨김만 한다.
+ *
  *  클라이언트 전용 · 실패해도 예외를 밖으로 던지지 않는다(원본 동작 보호).
  */
 public final class VoidBlossomFxHook {
@@ -49,9 +56,119 @@ public final class VoidBlossomFxHook {
 
     /** 사각 타일 반폭(블록) — BOMD 가시 피해 AABB 와 같은 1×1 블록. 원본 + 십자가 파티클(최대 1.0 블록)과 같은 발자국. */
     private static final double TILE_HALF = 0.5;
-    /** 착탄 충격파 반폭 — 기존 fxVbImpact 관례(half + 0.6). */
+    /** 착탄 충격파 반폭 — 기존 fxVbImpact 관례(half + 0.6). (포자탄 SP-B 15×15 착탄이 사용) */
     private static final double IMPACT_RADIUS = TILE_HALF + 0.6;
     private static final double IMPACT_MS = 520.0;
+
+    // ── 2026-12-31 원작 인디케이터/착탄 군집 통짜 1장 묶음 ───────────────────────────────────
+    /** 같은 패킷 군집을 모으는 디바운스 창 — 한 틱에 몰려오는 패킷(13·149·464·760장)을 기다렸다가 1장으로 합친다. */
+    private static final long CLUSTER_DEBOUNCE_NS = 80_000_000L;
+    private static final int KIND_SPIKE = 1;
+    private static final int KIND_WAVE = 2;
+    private static final int KIND_SPORE = 3;
+    private static final int KIND_IMPACT = 4;
+
+    /** 모으는 중인 패킷 군집 1개 — 같은 kind · 같은 높이(fy) 패킷을 창 안에서 합친다. */
+    private static final class Batch {
+        final int kind;
+        final int fy;
+        final String dim;
+        final long firstNs;
+        final java.util.HashSet<Long> cells = new java.util.HashSet<>();
+        Batch(int kind, int fy, String dim, long firstNs) {
+            this.kind = kind; this.fy = fy; this.dim = dim; this.firstNs = firstNs;
+        }
+    }
+
+    private static final Object LOCK = new Object();
+    private static final java.util.ArrayList<Batch> PENDING = new java.util.ArrayList<>();
+
+    /** 패킷 1장(셀 1칸)을 해당 kind·높이 군집에 넣는다 — 창이 지난 옛 군집은 먼저 합쳐 띄운다. */
+    private static void enqueue(int kind, int ix, int iz, int fy) {
+        synchronized (LOCK) {
+            long now = System.nanoTime();
+            Batch b = null;
+            for (int i = 0; i < PENDING.size(); i++) {
+                Batch c = PENDING.get(i);
+                if (c.kind != kind || c.fy != fy) continue;
+                if (now - c.firstNs > CLUSTER_DEBOUNCE_NS) { PENDING.remove(i); flushOne(c, now); i--; continue; }
+                b = c;
+                break;
+            }
+            if (b == null) {
+                b = new Batch(kind, fy, RaksFx.getDim(), now);
+                PENDING.add(b);
+            }
+            b.cells.add(ExactTileGrid.pack(ix, iz));
+        }
+    }
+
+    /** 군집 1개를 셀 합집합 통짜 1장으로 띄운다 (호출자가 LOCK 보유). */
+    private static void flushOne(Batch b, long now) {
+        try {
+            if (b == null || b.cells.isEmpty()) return;
+            if (b.dim == null || !b.dim.equals(RaksFx.getDim())) return;   // 차원이 바뀌었으면 버린다
+            long[] cells = new long[b.cells.size()];
+            int n = 0;
+            for (Long c : b.cells) { if (c != null && n < cells.length) cells[n++] = c; }
+            if (n != cells.length) cells = java.util.Arrays.copyOf(cells, n);
+            if (n == 0) return;
+            java.util.Arrays.sort(cells);
+            int minIx = Integer.MAX_VALUE, maxIx = Integer.MIN_VALUE, minIz = Integer.MAX_VALUE, maxIz = Integer.MIN_VALUE;
+            for (int i = 0; i < n; i++) {
+                int ix = ExactTileGrid.cellX(cells[i]), iz = ExactTileGrid.cellZ(cells[i]);
+                if (ix < minIx) minIx = ix;
+                if (ix > maxIx) maxIx = ix;
+                if (iz < minIz) minIz = iz;
+                if (iz > maxIz) maxIz = iz;
+            }
+            double cx = (minIx + maxIx + 1) * 0.5, cz = (minIz + maxIz + 1) * 0.5;
+            double hx = (maxIx - minIx + 1) * 0.5, hz = (maxIz - minIz + 1) * 0.5;
+            double maxR = Math.sqrt(hx * hx + hz * hz);
+            double fy = b.fy;
+            if (b.kind == KIND_SPIKE) {
+                RaksFx.vbMergedTele(cx, fy, cz, maxR, SPIKE_FUSE_MS, 0.0, cells);
+            } else if (b.kind == KIND_WAVE) {
+                RaksFx.vbMergedTele(cx, fy, cz, maxR, WAVE_FUSE_MS, 0.0, cells);
+            } else if (b.kind == KIND_SPORE) {
+                // 창 밖 폴백 — 포자탄 15×15 1장이 없을 때만: 통짜 군집 1장 + 1,500ms 지연 통짜 충격파 1장
+                RaksFx.vbMergedTele(cx, fy, cz, maxR, SPORE_FUSE_MS, 0.0, cells);
+                RaksFx.vbMergedImpact(cx, fy, cz, maxR, IMPACT_MS, SPORE_FUSE_MS, cells);
+            } else if (b.kind == KIND_IMPACT) {
+                RaksFx.vbMergedImpact(cx, fy, cz, maxR, IMPACT_MS, 0.0, cells);
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    /** 디바운스 창이 지난 군집을 합쳐 띄운다 — RaksFxRenderer 가 매 프레임 호출. */
+    public static void flushPending(long now) {
+        synchronized (LOCK) {
+            if (PENDING.isEmpty()) return;
+            for (int i = 0; i < PENDING.size(); i++) {
+                Batch b = PENDING.get(i);
+                if (now - b.firstNs >= CLUSTER_DEBOUNCE_NS) {
+                    PENDING.remove(i);
+                    flushOne(b, now);
+                    i--;
+                }
+            }
+        }
+    }
+
+    /** QA·정리용 — 대기 중인 군집을 기다리지 않고 지금 모두 합쳐 띄운다. */
+    public static void flushPendingNow() {
+        synchronized (LOCK) {
+            if (PENDING.isEmpty()) return;
+            long now = System.nanoTime();
+            for (int i = 0; i < PENDING.size(); i++) flushOne(PENDING.get(i), now);
+            PENDING.clear();
+        }
+    }
+
+    /** 접속 종료·차원 이탈 정리 — 아직 합치지 않은 패킷 군집 버리기. */
+    public static void clearPending() {
+        synchronized (LOCK) { PENDING.clear(); }
+    }
 
     // ── 2026-12-30 포자탄 SP-B「독성 균사 격자 타일」 (15×15 1장 · 독 해골 웅덩이) ─────────
     /** SP-B 장판 반폭 7.5 블록 = 15×15 (BOMD 반경 7 원 149칸 외접 정사각). */
@@ -159,33 +276,27 @@ public final class VoidBlossomFxHook {
     }
 
     /**
-     * 공허의 꽃 인디케이터 id + 브로드캐스트된 정확한 좌표 → S2-C 사각 장판(+ 포자 폭발은 riftTime 뒤 충격파).
+     * 공허의 꽃 인디케이터 id + 브로드캐스트된 정확한 좌표 → 디바운스 창 안에서 같은 패턴군을 모아 통짜 1장으로 띄운다.
      * true = 공허의 꽃 인디케이터(원본 + 십자 파티클 숨김 대상).
      */
     public static boolean applyIndicator(String id, double x, double y, double z) {
         try {
-            if (id == null) return false;
-            double fuse;
-            boolean delayedImpact;
+            int kind;
             if (ID_SPIKE.equals(id)) {
-                fuse = SPIKE_FUSE_MS;
-                delayedImpact = false;      // 착탄은 실제 가시 생성(SpikeS2CPacket → addSpike)에서
+                kind = KIND_SPIKE;          // 착탄은 실제 가시 생성(SpikeS2CPacket → addSpike)에서
             } else if (ID_WAVE.equals(id)) {
-                fuse = WAVE_FUSE_MS;
-                delayedImpact = false;
+                kind = KIND_WAVE;
             } else if (ID_SPORE.equals(id)) {
                 // 2026-12-30 SP-B — 포자탄 착탄 창(1.5초) 안의 spore_indicator 149패킷은 원본 `+` 숨김만.
                 //   단일 15×15 장판(vbSpore) + 지연 독 폭발(vbSporeImpact)은 onSporeBallBurst 가 1번만 띄운다.
                 if (inSporeWindow(x, z)) return true;
-                fuse = SPORE_FUSE_MS;
-                delayedImpact = true;       // 포자 폭발은 SpikeS2CPacket 이 없고 RiftBurst 가 riftTime 뒤 기둥 파티클을 띄운다
+                kind = KIND_SPORE;
             } else {
                 return false;
             }
             if (!Double.isFinite(x) || !Double.isFinite(y) || !Double.isFinite(z)) return true; // 좌표 불량 — 원본 +만 숨김
-            double fy = Math.floor(y);      // up 블록 y (파티클 y = up.y + 0.1)
-            RaksFx.vbCircle(x, fy, z, TILE_HALF, fuse, 0.0);
-            if (delayedImpact) RaksFx.vbImpact(x, fy, z, IMPACT_RADIUS, IMPACT_MS, fuse);
+            int ix = (int) Math.floor(x), iz = (int) Math.floor(z), fy = (int) Math.floor(y);
+            enqueue(kind, ix, iz, fy);
             return true;
         } catch (Throwable ignored) {
             return false;
@@ -195,12 +306,12 @@ public final class VoidBlossomFxHook {
     /**
      * 실제 가시 생성 좌표(SpikeS2CPacket → VoidBlossomClientSpikeHandler.addSpike(BlockPos groundPos)) 순간 착탄 충격파.
      * 패킷의 BlockPos 는 인디케이터가 떴던 up 블록의 '바닥'(groundPos = up.below()) 이므로 높이는 groundPos.y + 1.
+     * 같은 틱에 몰려오는 13·149·464·760개 addSpike 는 한 군집으로 모아 통짜 충격파 1장으로 띄운다.
      */
     public static void onSpikeBurst(BlockPos groundPos) {
         if (groundPos == null) return;
         try {
-            RaksFx.vbImpact(groundPos.getX() + 0.5, groundPos.getY() + 1.0, groundPos.getZ() + 0.5,
-                    IMPACT_RADIUS, IMPACT_MS, 0.0);
+            enqueue(KIND_IMPACT, groundPos.getX(), groundPos.getZ(), groundPos.getY() + 1);
         } catch (Throwable ignored) {}
     }
 
