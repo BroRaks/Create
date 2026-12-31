@@ -2,6 +2,14 @@
 // 생활 수첩 + 인벤토리 확장 창 + 왼쪽 사이드 독 + 장신구(Curios) 칸 + 위치 공유 HUD
 // 필요: kubejs/startup_scripts/Life_Shared_v4.js + kubejs/server_scripts/Life_Server_v6.js
 //
+// v19.2 — 인벤토리 장비 등급·레벨순 원클릭 정렬 바 (2027-01-01 · 17번)
+//   · 인벤토리 위 띠(머리띠 아래·소지품 판 위)에 정렬 칩 3개 — [기본정렬] [등급순] [레벨순] 원클릭.
+//     클릭하면 life:sort_inv { mode: 'default' | 'grade' | 'level' } 를 보내 메인 가방(9~35)만 정렬한다.
+//     (서버: 등급순 = 실제 등급·강화 → 종류 → 레벨, 레벨순 = 필요 레벨 → 등급·강화 → 종류, 기본정렬 = 종류·이름 기본)
+//   · 칩은 왼쪽 색 띠(기본=브론즈 · 등급=골드 · 레벨=블루) + 이름, 호버 시 민트 칩 + 양피지 툴팁(기존 정렬 툴팁과 같은 최상단 z=500).
+//   · 프레임 위 띠를 49 → 67 px 로 18px 늘려 정렬 바 한 줄을 넣는다 (프레임 아래끝·제작 패널·돈 명판·기존 정렬 아이콘 4버튼은 그대로).
+//   · 작은 화면에서 위 띠가 56px 미만으로 줄면 정렬 바는 숨긴다 (기존 UI 와 겹치지 않게).
+//
 // v19.1 — 승급 심사 제거 · 분야별 획득량 밸런스 (2026-12-29 형락님 "생활 승급심사 지워버려" · "광질·낚시가 안 오른다")
 //   · 카드 오른쪽의 '심사' 표시 · 등급 노선의 심사 루비 표식 · 오른쪽 상세의 납품 재료 목록과
 //     [승급 심사] 버튼 · 툴팁 · life:promote 패킷 전송을 모두 없앴다.
@@ -2017,11 +2025,11 @@
 
   // ══════════════════════════════════════════════
   // 인벤토리 확장 창 — 바닐라 176x166 슬롯은 바깥 4면만 감싼다.
-  //   좌우 +6 · 위 +49 · 아래 +53 → 창 188 x 268 (v17.7 사이드 탭 줄 268 과 높이 일치).
+  //   좌우 +6 · 위 +67 · 아래 +53 → 창 188 x 286 (v19.2: 정렬 바 18px 추가 · 아래끝은 예전 그대로 219)
   //   슬롯 이동이 실패한 폴백에서는 옛 위 +38 · 아래 +14 (창 188 x 218) 그대로 둔다.
-  //   왼쪽 큰 탭 줄(268)을 이 프레임에 맞춰 붙인다 (invDock — 높이가 같아 위끝이 일치).
+  //   왼쪽 큰 탭 줄을 이 프레임에 맞춰 붙인다 (invDock — 프레임 위끝에 맞춰 시작).
   var INV_SIDE = 6
-  var INV_TOP = 49
+  var INV_TOP = 67
   var INV_BOT = 53
 
   function invFrameGeom(geo) {
@@ -2056,7 +2064,9 @@
     var total = barInfo ? (Number(barInfo.total) || 0) : 0
     var maxLv = S.SKILLS.length * S.MAX_LEVEL
     var pct = maxLv > 0 ? Math.round(total * 100 / maxLv) : 0
-    var hy = Math.max(0, Math.round((f.topPad - 36) / 2))
+    // v19.2 — 정렬 바(아래 18px)를 뺀 나머지 위 띠 안에서 머리띠를 가운데 정렬한다
+    var headPad = (f.topPad >= 56) ? (f.topPad - 20) : f.topPad
+    var hy = Math.max(0, Math.round((headPad - 36) / 2))
     var right = '프로필 >'
     var rx = f.x + f.w - 12 - font.width(right)
     txIcon(g, 'crest', f.x + 12, f.y + hy + 4, 16)
@@ -2186,6 +2196,62 @@
     }
   }
 
+  // ── 장비 정렬 칩 (v19.2) — 머리띠 아래·소지품 판 위 전폭 한 줄 ──
+  //   [기본정렬] [등급순] [레벨순] 원클릭 → life:sort_inv { mode } (서버가 메인 가방 9~35만 정렬)
+  //   칩 안: 왼쪽 색 띠(모드 구분) + 이름. 호버 시 민트 칩 + 최상단 툴팁(기존 정렬 버튼과 같은 방식).
+  var SORT_CHIPS = [
+    { mode: 'default', label: '기본정렬', tip: '기본정렬 — 종류·이름 순으로 정리',
+      accent: (0xFF7A6A48 | 0), accentHi: (0xFF5E5238 | 0) },
+    { mode: 'grade', label: '등급순', tip: '등급순 — 장비 등급·강화 높은 순',
+      accent: (0xFFD9A441 | 0), accentHi: (0xFFB5821E | 0) },
+    { mode: 'level', label: '레벨순', tip: '레벨순 — 필요 레벨(Lv.N) 높은 순',
+      accent: (0xFF4F8FD6 | 0), accentHi: (0xFF3570B5 | 0) }
+  ]
+  var SORTBAR_X = 8
+  var SORTBAR_W = 162
+  var SORTBAR_H = 16
+  var SORTBAR_GAP = 2
+  var SORTBAR_MIN_TOP = 56
+
+  function sortBarShown(f) {
+    return Boolean(f && f.topPad >= SORTBAR_MIN_TOP)
+  }
+
+  // 정렬 바 위치 — 소지품 판 위 2px (바닐라 좌표 기준 geo.top - 18 .. geo.top - 2)
+  function sortChipRects(geo, f) {
+    var out = []
+    if (!sortBarShown(f)) return out
+    var n = SORT_CHIPS.length
+    var w = Math.floor((SORTBAR_W - SORTBAR_GAP * (n - 1)) / n)
+    var totalW = w * n + SORTBAR_GAP * (n - 1)
+    var x0 = geo.left + SORTBAR_X + Math.floor((SORTBAR_W - totalW) / 2)
+    var y0 = geo.top - SORTBAR_H - 2
+    for (var i = 0; i < n; i++) {
+      out.push({ x: x0 + i * (w + SORTBAR_GAP), y: y0, w: w, h: SORTBAR_H })
+    }
+    return out
+  }
+
+  function drawSortChips(g, font, geo, f, mx, my, areas) {
+    var rects = sortChipRects(geo, f)
+    for (var i = 0; i < rects.length; i++) {
+      var r = rects[i]
+      var ch = SORT_CHIPS[i]
+      var hov = hit(mx, my, r.x, r.y, r.w, r.h)
+      if (!txNineWScale(g, hov ? W.chipMint : W.chipDark, r.x, r.y, r.w, r.h)) {
+        fillRect(g, r.x, r.y, r.w, r.h, hov ? TH.paperHi : TH.paper)
+        boxBorder(g, r.x, r.y, r.w, r.h, TH.paperEdge)
+      }
+      // 왼쪽 색 띠 — 기본(브론즈) · 등급(골드) · 레벨(블루)
+      fillRect(g, r.x + 4, r.y + 4, 3, r.h - 8, hov ? ch.accentHi : ch.accent)
+      fillRect(g, r.x + 5, r.y + 4, 1, r.h - 8, (0x66FFF7E8 | 0))
+      var tw = font.width(ch.label)
+      var tx = r.x + 8 + Math.max(0, Math.floor((r.w - 10 - tw) / 2))
+      drawStr(g, font, ch.label, tx, r.y + 4, hov ? TH.inkGold : TH.ink, false)
+      if (areas) areas.push({ x: r.x, y: r.y, w: r.w, h: r.h, fn: makeSortClick(ch.mode) })
+    }
+  }
+
   // 정렬 설명 — 양피지 한 줄 박스. 버튼 위쪽에 오른쪽 정렬로 그린다.
   //   v18.6 — 예전에는 Post 단계에서 z=0 그대로 그려, 캐릭터 미리보기(깊이 버퍼 z≈100~150)와
   //   겹치는 부분이 깊이 테스트에 져 가려졌다(2026-12-18 제보 사진). 이제는 pendingTip 에
@@ -2226,6 +2292,42 @@
       pendingTip = { kind: 'sort', geo: geo, mx: mx, my: my, at: Date.now() }
       return
     }
+    var f = invFrameGeom(geo)
+    var rects = sortChipRects(geo, f)
+    for (var ci = 0; ci < rects.length; ci++) {
+      var cr = rects[ci]
+      if (!hit(mx, my, cr.x, cr.y, cr.w, cr.h)) continue
+      pendingTip = { kind: 'sortchip', geo: geo, mx: mx, my: my, idx: ci, at: Date.now() }
+      return
+    }
+  }
+
+  // 정렬 칩 툴팁 — 칩 위쪽에 오른쪽 맞춤(화면 밖으로 나가면 왼쪽으로 당김)
+  function drawSortChipTooltipBox(g, font, geo, idx) {
+    var ch = SORT_CHIPS[idx]
+    if (!ch) return
+    var f = invFrameGeom(geo)
+    var rects = sortChipRects(geo, f)
+    var r = rects[idx]
+    if (!r) return
+    var label = ch.tip
+    var tw = font.width(label) + 10
+    // 프레임 안쪽에 맞춘다 — 툴팁이 왼쪽 사이드 탭 줄까지 덮지 않게 (넘치면 프레임 왼쪽 정렬)
+    var boxLeft = geo.left + 4
+    var boxRight = geo.left + geo.w - 2
+    var tx = r.x + r.w - tw
+    if (tw <= (boxRight - boxLeft)) {
+      if (tx < boxLeft) tx = boxLeft
+      if (tx + tw > boxRight) tx = boxRight - tw
+    } else {
+      tx = boxLeft
+    }
+    if (geo.sw > 0 && tx + tw > geo.sw - 2) tx = Math.max(2, geo.sw - 2 - tw)
+    if (tx < 2) tx = 2
+    var ty = r.y - 20
+    if (ty < 2) ty = r.y + r.h + 4
+    txNineScale(g, 'frame', N9.cardHi, tx, ty, tw, 14)
+    drawStr(g, font, label, tx + 5, ty + 3, TH.ink, false)
   }
 
   // ScreenEvent$Render$Post 끝에서 대기 중인 툴팁 하나를 최상단에 그리고 비운다
@@ -2238,6 +2340,7 @@
     var st = beginTopTip(g)
     try {
       if (tip.kind === 'sort') drawSortTooltipBox(g, font, tip.geo, tip.mx, tip.my)
+      else if (tip.kind === 'sortchip') drawSortChipTooltipBox(g, font, tip.geo, tip.idx)
       else drawTooltipBox(g, font, tip.mx, tip.my, tip.sw, tip.sh, tip.lines)
     } finally {
       endTopTip(g, st)
@@ -2335,6 +2438,8 @@
     // 보유 금액 — 인벤토리 위 행 왼쪽 / 정렬 버튼 — 명판 오른쪽 같은 행
     drawInventoryMoney(g, font, geo)
     drawSortButtons(g, font, geo, mx, my, areas)
+    // 장비 정렬 칩 3개 — 머리띠 아래·소지품 판 위 전폭 한 줄 (v19.2)
+    drawSortChips(g, font, geo, f, mx, my, areas)
 
     // 제작 날개 — 창 오른쪽 바깥 아래
     drawCraftPanel(g, font, geo, craft)
@@ -2472,6 +2577,11 @@
       for (var si2 = 0; si2 < SORT_BTNS.length; si2++) {
         var sr = sortBtnRect(geo, si2)
         out.push({ x: sr.x, y: sr.y, w: sr.w, h: sr.h, fn: makeSortClick(SORT_BTNS[si2].mode) })
+      }
+      var chipsA = sortChipRects(geo, f)
+      for (var ci2 = 0; ci2 < chipsA.length; ci2++) {
+        var cra = chipsA[ci2]
+        out.push({ x: cra.x, y: cra.y, w: cra.w, h: cra.h, fn: makeSortClick(SORT_CHIPS[ci2].mode) })
       }
     }
     if (!isCuriosScreen(scr)) {

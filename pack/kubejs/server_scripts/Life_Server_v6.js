@@ -2,6 +2,13 @@
 // 생활 숙련 서버 로직 — 인게임 행동으로 숙련치를 쌓고, 단계를 올리고, 저장한다.
 // 필요: kubejs/startup_scripts/Life_Shared_v4.js (표/공용 함수) + kubejs/client_scripts/Life_Client_v19.js (화면)
 //
+// v6.2 — 인벤토리 장비 등급·레벨순 원클릭 정렬 (2027-01-01 · 17번)
+//   · life:sort_inv 에 기본정렬(default) · 등급순(grade) · 레벨순(level) 모드 추가 (기존 name/count/type/merge 그대로)
+//   · 등급순: 실제 장비 등급(fsys_grade 7단계) 내림차순 → 강화(+N · fsys_enh) 내림차순 → 장비 종류 → 필요 레벨 내림차순 → 일반 아이템
+//   · 레벨순: 실제 필요 레벨(Lv.N) 내림차순 → 등급 → 강화 → 장비 종류 → 일반 아이템
+//   · 장비 분류·등급·강화·필요 레벨은 실제 데이터(ForgeCore.stateOf · ForgeShared · RpgJob/RpgGearStats/RpgWeapon 표)만 읽는다
+//   · 대상은 메인 가방 9~35번만 — 핫바(0~8) · 갑옷 · 보조손 · Curios 는 건드리지 않는다
+//
 // v6.1 — v4.2 승급 심사 제거 + 분야별 획득량 밸런스 (2026-12-29 · 형락님 "광질·낚시 안 오르고 걷기는 엄청 오른다")
 //   · 승급 심사(life:promote · 재료 납품 · /생활관리 재료) 제거 — 필요 숙련치를 채우면 바로 다음 단계
 //   · 10분 기준 체감 획득량을 ~120~180 으로 맞춤: 채광 2배(석탄 4·일반 6·다이아/에메랄드 12·석영 6·고대 잔해 20),
@@ -3449,13 +3456,230 @@
   }))
 
   // ══════════════════════════════════════════════
-  // 인벤토리 정렬 (life:sort_inv) — 메인 인벤토리(9~35)만, 핫바·갑옷·보조손은 건드리지 않는다.
-  //   같은 아이템+컴포넌트는 먼저 합치고, 모드에 따라 이름/개수/종류순으로 재배열한다.
+  // 인벤토리 정렬 (life:sort_inv) — 메인 인벤토리(9~35)만, 핫바·갖옷·보조손은 건드리지 않는다.
+  //   같은 아이템+컴포넌트는 먼저 합치고, 모드에 따라 재배열한다.
+  //   v6.2 — 기본정렬(default) · 등급순(grade) · 레벨순(level) 추가 (2027-01-01 · 17번 인벤토리 장비 등급·레벨순 원클릭 정렬)
+  //     · 등급순 : 실제 장비 등급(fsys_grade) 내림차순 → 강화(+N · fsys_enh) 내림차순 → 장비 종류 → 필요 레벨 내림차순 → 일반 아이템
+  //     · 레벨순 : 실제 필요 레벨(Lv.N) 내림차순 → 등급 → 강화 → 장비 종류 → 일반 아이템
+  //     · 기본정렬: 종류(아이템 ID) 오름차순 → 이름 → 수량 많은 순(기존 종류순에 이름·수량 보정만 더한 기본 정렬)
+  //     · 값은 실제 데이터만 읽는다: ForgeCore.stateOf(등급·강화) · ForgeShared.categoryOf/itemKindOf(장비 분류) ·
+  //       RpgJob/RpgGearStats/RpgWeapon 필요 레벨 표. 표에 없는 장비의 레벨은 지어내지 않고 -1(미지)로 둔다.
   //   merge 모드는 합치기만 하고 순서는 첫 등장 순서를 유지한다.
   //   쓰기 전 백업 사본을 뜨고, 총 개수가 어긋나면 롤백한다.
   // ══════════════════════════════════════════════
   var ItemStackCls = null
   try { ItemStackCls = Java.loadClass('net.minecraft.world.item.ItemStack') } catch (eIS) { ItemStackCls = null }
+
+  // ── 정렬용 장비 메타 읽기 (실제 데이터만) ──────────────────────
+  var SORT_GRADE_IDS = ['normal', 'uncommon', 'rare', 'epic', 'unique', 'legendary', 'mythic']
+
+  function sortGlobal(name) {
+    try {
+      if (typeof global === 'undefined' || !global) return null
+      var v = global[name]
+      return v ? v : null
+    } catch (e) {}
+    return null
+  }
+
+  function sortCompText(st) {
+    var s = ''
+    try {
+      var v = st.componentString
+      if (typeof v === 'function') { try { v = v() } catch (e0) { v = null } }
+      if (v !== undefined && v !== null) s = String(v)
+    } catch (e1) { s = '' }
+    if (!s || s === '[]') {
+      try {
+        var t = String(st.toItemString())
+        var idx = t.indexOf('[')
+        if (idx > 0) s = t.substring(idx)
+      } catch (e2) {}
+    }
+    return s
+  }
+
+  function sortNumInText(text, key) {
+    var s = String(text || '')
+    var i = s.indexOf(key + ':')
+    if (i < 0) return null
+    var j = i + key.length + 1
+    var out = ''
+    while (j < s.length) {
+      var ch = s.charAt(j)
+      if ((ch >= '0' && ch <= '9') || ch === '-' || ch === '+') { out += ch; j++ } else break
+    }
+    if (!out) return null
+    var n = parseInt(out, 10)
+    return isNaN(n) ? null : n
+  }
+
+  function sortStrInText(text, key) {
+    var s = String(text || '')
+    var i = s.indexOf(key + ':')
+    if (i < 0) return ''
+    var j = i + key.length + 1
+    while (j < s.length && s.charAt(j) === ' ') j++
+    if (s.charAt(j) !== '"') return ''
+    j++
+    var out = ''
+    while (j < s.length) {
+      var ch = s.charAt(j)
+      if (ch === '\\') { out += s.charAt(j + 1); j += 2; continue }
+      if (ch === '"') break
+      out += ch
+      j++
+    }
+    return out
+  }
+
+  // 등급 id 정규화 — ForgeShared.gradeIdOf 가 있으면 그걸 쓰고, 없으면 알려진 7단계 id 만 받는다.
+  function sortGradeId(raw) {
+    var s = String(raw === undefined || raw === null ? '' : raw).trim().toLowerCase()
+    if (!s) return 'unidentified'
+    var FS = sortGlobal('ForgeShared')
+    if (FS && typeof FS.gradeIdOf === 'function') {
+      try { return String(FS.gradeIdOf(raw) || 'unidentified') } catch (e) {}
+    }
+    for (var i = 0; i < SORT_GRADE_IDS.length; i++) {
+      if (SORT_GRADE_IDS[i] === s) return s
+    }
+    return 'unidentified'
+  }
+
+  // 등급 순위 0~7 (unidentified=0 · normal=1 … mythic=7) — ForgeShared.gradeIndex 와 같은 값
+  function sortGradeRank(gradeId) {
+    var FS = sortGlobal('ForgeShared')
+    if (FS && typeof FS.gradeIndex === 'function') {
+      try {
+        var n = Number(FS.gradeIndex(gradeId))
+        if (isFinite(n) && n >= 0) return Math.floor(n)
+      } catch (e) {}
+    }
+    for (var i = 0; i < SORT_GRADE_IDS.length; i++) {
+      if (SORT_GRADE_IDS[i] === gradeId) return i + 1
+    }
+    return 0
+  }
+
+  // 장비 상태(등급·강화) — ForgeCore.stateOf 우선, 실패하면 컴포넌트 문자열에서 직접 읽는다
+  function sortGearState(st) {
+    var gradeRaw = ''
+    var enh = 0
+    var read = false
+    try {
+      var FC = sortGlobal('ForgeCore')
+      if (FC && typeof FC.stateOf === 'function') {
+        var si = FC.stateOf(st)
+        if (si) { gradeRaw = String(si.grade || ''); enh = Number(si.enh) || 0; read = true }
+      }
+    } catch (eFC) { read = false }
+    if (!read) {
+      var txt = sortCompText(st)
+      var n = sortNumInText(txt, 'fsys_enh')
+      if (n !== null) enh = n
+      gradeRaw = sortStrInText(txt, 'fsys_grade')
+    }
+    var gid = sortGradeId(gradeRaw)
+    return { gradeId: gid, grade: sortGradeRank(gid), enh: Math.max(0, Math.floor(enh || 0)) }
+  }
+
+  // 장비 분류 — ForgeShared.categoryOf (weapon/armor/tool/''). 없으면 장비 아님으로 본다.
+  function sortCategoryOf(itemId) {
+    var FS = sortGlobal('ForgeShared')
+    if (FS && typeof FS.categoryOf === 'function') {
+      try { return String(FS.categoryOf(itemId) || '') } catch (e) {}
+    }
+    return ''
+  }
+
+  // 장비 종류 순위 — 무기(0~) → 방어구(10~) → 도구(20~) → 기타(90)
+  //   무기: 검 · 활 · 석궁 · 삼지창 · 철퇴 · 기타 / 방어구: 투구 · 갑옷 · 바지 · 신발 · 방패 · 겉날개
+  //   도구: 곡괭이 · 도끼 · 삽 · 괭이 · 낚싯대 · 가위 · 기타
+  function sortGearKindRank(itemId, cat) {
+    var kind = ''
+    var FS = sortGlobal('ForgeShared')
+    if (FS && typeof FS.itemKindOf === 'function') {
+      try { kind = String(FS.itemKindOf(itemId) || '') } catch (e) {}
+    }
+    var base = 90
+    var kr = 9
+    if (cat === 'weapon') {
+      base = 0
+      if (kind === 'sword') kr = 0
+      else if (kind === 'bow') kr = 1
+      else if (kind === 'crossbow') kr = 2
+      else if (kind === 'trident') kr = 3
+      else if (kind === 'mace') kr = 4
+      else kr = 5
+    } else if (cat === 'armor') {
+      base = 10
+      if (kind === 'helmet') kr = 0
+      else if (kind === 'chestplate') kr = 1
+      else if (kind === 'leggings') kr = 2
+      else if (kind === 'boots') kr = 3
+      else if (kind === 'shield') kr = 4
+      else if (kind === 'elytra') kr = 5
+      else kr = 6
+    } else if (cat === 'tool') {
+      base = 20
+      if (kind === 'pickaxe') kr = 0
+      else if (kind === 'axe') kr = 1
+      else if (kind === 'shovel') kr = 2
+      else if (kind === 'hoe') kr = 3
+      else if (kind === 'fishing_rod') kr = 4
+      else if (kind === 'shears') kr = 5
+      else kr = 6
+    }
+    return base + kr
+  }
+
+  // 실제 필요 레벨 — 표에 있을 때만 값, 없으면 -1 (지어내지 않는다)
+  //   직업 방어구(Lv.5/10/15/20 · RpgJob.gearReqLevelOf) → 바닐라·공용 방어구(RpgGearStats.rrpgTableArmorReqLevelOf)
+  //   → 바닐라 무기(RpgGearStats.vanillaWeaponReqLevelOf) → 직업·모드·커스텀 무기(RpgWeapon.REQ_LEVEL)
+  function sortReqLevelOf(itemId) {
+    var J = sortGlobal('RpgJob')
+    var W = sortGlobal('RpgWeapon')
+    var GS = sortGlobal('RpgGearStats')
+    var n = 0
+    if (J && typeof J.gearReqLevelOf === 'function') {
+      try { n = Number(J.gearReqLevelOf(itemId)); if (isFinite(n) && n > 0) return Math.floor(n) } catch (e1) {}
+    }
+    if (GS && typeof GS.rrpgTableArmorReqLevelOf === 'function') {
+      try { n = Number(GS.rrpgTableArmorReqLevelOf(itemId)); if (isFinite(n) && n > 0) return Math.floor(n) } catch (e2) {}
+    }
+    if (GS && typeof GS.vanillaWeaponReqLevelOf === 'function') {
+      try { n = Number(GS.vanillaWeaponReqLevelOf(itemId)); if (isFinite(n) && n > 0) return Math.floor(n) } catch (e3) {}
+    }
+    if (W) {
+      try {
+        if (W.REQ_LEVEL && W.REQ_LEVEL[itemId] !== undefined) {
+          var rv = Number(W.REQ_LEVEL[itemId])
+          if (isFinite(rv) && rv >= 0) return Math.floor(rv)
+        }
+      } catch (e4) {}
+      try {
+        if (typeof W.reqLevelOf === 'function') {
+          var wl = Number(W.reqLevelOf(itemId))
+          if (isFinite(wl) && wl > 1) return Math.floor(wl)
+        }
+      } catch (e5) {}
+    }
+    return -1
+  }
+
+  function sortMetaOf(tmpl, id) {
+    var cat = sortCategoryOf(id)
+    var gs = sortGearState(tmpl)
+    var isGear = cat !== '' || gs.grade > 0 || gs.enh > 0
+    return {
+      isGear: isGear,
+      grade: gs.grade,
+      enh: gs.enh,
+      gearRank: isGear ? sortGearKindRank(id, cat) : 90,
+      req: isGear ? sortReqLevelOf(id) : -1
+    }
+  }
 
   function sameStack(a, b) {
     if (!a || !b) return false
@@ -3508,7 +3732,12 @@
         var tmpl = null
         try { tmpl = st.copy() } catch (eT) { tmpl = null }
         if (!tmpl) return false
-        groups.push({ template: tmpl, total: stackCount(st), name: stackName(st), id: stackId(st), order: groups.length })
+        var gid = stackId(st)
+        var meta = null
+        if (mode === 'grade' || mode === 'level') meta = sortMetaOf(tmpl, gid)
+        if (!meta) meta = { isGear: false, grade: 0, enh: 0, gearRank: 90, req: -1 }
+        groups.push({ template: tmpl, total: stackCount(st), name: stackName(st), id: gid, order: groups.length,
+          isGear: meta.isGear, grade: meta.grade, enh: meta.enh, gearRank: meta.gearRank, req: meta.req })
       }
     }
     if (groups.length === 0) return true
@@ -3525,6 +3754,41 @@
       })
     } else if (mode === 'type') {
       groups.sort(function (a, b) {
+        if (a.id !== b.id) return a.id < b.id ? -1 : 1
+        return a.order - b.order
+      })
+    } else if (mode === 'default') {
+      // 기본정렬 — 종류(아이템 ID) → 이름 → 수량 많은 순
+      groups.sort(function (a, b) {
+        if (a.id !== b.id) return a.id < b.id ? -1 : 1
+        if (a.name !== b.name) return a.name < b.name ? -1 : 1
+        if (a.total !== b.total) return b.total - a.total
+        return a.order - b.order
+      })
+    } else if (mode === 'grade' || mode === 'level') {
+      // 등급순 / 레벨순 — 장비가 모두 먼저, 일반 아이템은 종류 → 수량 → 이름
+      //   등급순: 등급 내림차순 → 강화 내림차순 → 장비 종류 → 필요 레벨 내림차순
+      //   레벨순: 필요 레벨 내림차순 → 등급 내림차순 → 강화 내림차순 → 장비 종류
+      groups.sort(function (a, b) {
+        if (a.isGear !== b.isGear) return a.isGear ? -1 : 1
+        if (!a.isGear) {
+          if (a.id !== b.id) return a.id < b.id ? -1 : 1
+          if (a.total !== b.total) return b.total - a.total
+          if (a.name !== b.name) return a.name < b.name ? -1 : 1
+          return a.order - b.order
+        }
+        if (mode === 'grade') {
+          if (a.grade !== b.grade) return b.grade - a.grade
+          if (a.enh !== b.enh) return b.enh - a.enh
+          if (a.gearRank !== b.gearRank) return a.gearRank - b.gearRank
+          if (a.req !== b.req) return b.req - a.req
+        } else {
+          if (a.req !== b.req) return b.req - a.req
+          if (a.grade !== b.grade) return b.grade - a.grade
+          if (a.enh !== b.enh) return b.enh - a.enh
+          if (a.gearRank !== b.gearRank) return a.gearRank - b.gearRank
+        }
+        if (a.name !== b.name) return a.name < b.name ? -1 : 1
         if (a.id !== b.id) return a.id < b.id ? -1 : 1
         return a.order - b.order
       })
@@ -3577,7 +3841,8 @@
     var p = event.player
     if (!p || !packetOk(p, 'sort_inv', 300)) return
     var mode = nbtStr(event.data, 'mode')
-    if (mode !== 'name' && mode !== 'count' && mode !== 'type' && mode !== 'merge') return
+    if (mode !== 'name' && mode !== 'count' && mode !== 'type' && mode !== 'merge' &&
+        mode !== 'default' && mode !== 'grade' && mode !== 'level') return
     if (!sortInventory(p, mode)) {
       tell(p, Text.red('[정렬] 인벤토리를 정리하지 못했습니다. 잠시 후 다시 시도해 주세요.'))
     }
