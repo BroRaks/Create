@@ -1106,7 +1106,7 @@
 
   function taskDomes() {
     var domes = LM.domes || []
-    var i, d, cx, cz, y, r, kk, dx, dz, rr, rad, ir, ang, doorAng
+    var i, d, cx, cz, y, r, k, kk, dx, dz, rr, rad, ir, ang, doorAng
     for (i = 0; i < domes.length; i++) {
       d = domes[i]
       cx = rndI(d.x); cz = rndI(d.z); y = rndI(d.y); r = rndI(d.r)

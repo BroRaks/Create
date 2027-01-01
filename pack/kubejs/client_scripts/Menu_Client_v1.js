@@ -3311,36 +3311,6 @@
     var bb = Math.round((a & 0xFF) * (1 - tt) + (b & 0xFF) * tt)
     return (0xFF000000 | (r << 16) | (gg << 8) | bb) | 0
   }
-  // 2색 칭호 그라데이션 + 반짝 밴드 — c2id 가 없으면 단색
-  function pfsGrad(g, font, text, x, cy, em, c1id, c2id, align, shadow, shimmerOn) {
-    var s = String(text === undefined || text === null ? '' : text)
-    if (!s) return 0
-    var sc = pfsTS(em)
-    var tot = strW(font, s)
-    var tw = tot * sc
-    var sx = x
-    if (align === 'c') sx = x - tw / 2
-    else if (align === 'r') sx = x - tw
-    var c1 = colorInt(c1id)
-    var c2 = c2id ? colorInt(c2id) : 0
-    var phase = (Date.now() % 1800) / 1800
-    var dx = 0
-    for (var i = 0; i < s.length; i++) {
-      var ch = s.charAt(i)
-      var cw = strW(font, ch)
-      var frac = tot > 0 ? (dx + cw / 2) / tot : 0
-      var col = c2 ? pfsLerpCol(c1, c2, frac) : c1
-      if (shimmerOn && c2) {
-        var dph = Math.abs(frac - phase)
-        if (dph > 0.5) dph = 1 - dph
-        var band = Math.exp(-(dph * dph) / (2 * 0.075 * 0.075))
-        if (band > 0.02) col = pfsLerpCol(col, 0xFFFFFF, band * 0.62)
-      }
-      pfsScaleStr(g, font, ch, sx + dx * sc, cy - 4 * sc, sc, col, shadow)
-      dx += cw
-    }
-    return tw
-  }
   function pfsGlass(g, x, y, w, h, r, tintCol, alpha, borderCol, borderA, borderW, sheen) {
     if (w <= 0 || h <= 0) return
     pfsRound(g, x, y, w, h, r, pfsAlpha(pfsCol((tintCol >> 16) & 0xFF, (tintCol >> 8) & 0xFF, tintCol & 0xFF), alpha))

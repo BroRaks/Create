@@ -1229,47 +1229,6 @@
       healRem: healRem, healCd: healCd, manaRem: manaRem, manaCd: manaCd
     }
   }
-  function drawPotionCell(g, font, x, y, w, h, s, keyTxt, kind, count, rem, cd, now) {
-    var isHp = kind === 'hp'
-    var inset = Math.max(2, Math.round(3 * s))
-    // 미리 구운 포션 칸(철제 프레임 + 안쪽 면 + 플라스크) 1 blit — 없으면 기존 fill 폴백
-    if (!blitFull(g, isHp ? 'potionHp' : 'potionMp', x, y, w, h)) {
-      drawIronFrame(g, x, y, w, h, s)
-      fillChamfer(g, x + inset, y + inset, w - inset * 2, h - inset * 2, Math.max(1, Math.round(2 * s)), isHp ? (0xFF1B1012 | 0) : (0xFF0F1622 | 0))
-      var fk = 0.9 * s
-      var fw = 6 * fk
-      drawPixScaled(g, PIX_FLASK, isHp ? PAL_FLASK_HP : PAL_FLASK_MP, x + Math.round((w - fw) / 2), y + Math.round(3 * s), fk)
-    }
-    var dim = !(count > 0)
-    // 개수 (×N) — 아이콘 아래
-    var cntK = 0.58 * s
-    drawScaledAt(g, font, '×' + Math.max(0, Math.floor(count)), x + w / 2, y + Math.round(11 * s), dim ? C.greyDk : C.cream, true, cntK, 'c', w - Math.round(4 * s))
-    // 쿨타임 덮개 · 남은 초 · 바닥 진행 게이지
-    if (rem > 0) {
-      fillRect(g, x + inset, y + inset, w - inset * 2, h - inset * 2, (0xAA0B0A09 | 0))
-      var frac = cd > 0 ? clamp01(rem / cd) : 0
-      var secTxt = (Math.ceil(rem / 100) / 10).toFixed(1)
-      var secK = 0.58 * s
-      drawScaledAt(g, font, secTxt, x + w / 2, y + Math.round((h - 8 * secK) / 2), C.goldHi, true, secK, 'c', w - Math.round(6 * s))
-      var barH = Math.max(1, Math.round(2 * s))
-      var barY = y + h - inset - barH
-      var barW = w - inset * 2
-      fillRect(g, x + inset, barY, barW, barH, (0xE60E0D0B | 0))
-      var pw = Math.round(barW * (1 - frac))
-      if (pw > 0) fillRect(g, x + inset, barY, pw, barH, C.gold)
-    }
-    // 단축키 명판 [1]/[2] — 칸 위쪽 가장자리에 겹쳐 단다 (2겹 사각 명판 = fill 2회)
-    var kk = 0.5 * s
-    var kt = '[' + keyTxt + ']'
-    var kh = Math.round(7 * s)
-    var kw = Math.round(strWidth(font, kt) * kk) + Math.round(5 * s)
-    if (kw < Math.round(11 * s)) kw = Math.round(11 * s)
-    var kx = Math.round(x + w / 2 - kw / 2)
-    var ky = y - Math.round(4 * s)
-    fillRect(g, kx, ky, kw, kh, C.bronze)
-    fillRect(g, kx + 1, ky + 1, kw - 2, kh - 2, (0xFF211810 | 0))
-    drawScaledAt(g, font, kt, kx + kw / 2, ky + Math.round((kh - 8 * kk) / 2), C.cream, true, kk, 'c', kw - Math.round(2 * s))
-  }
   // ── 회피기(스텝·구르기 공유) 쿨타임 아이콘 1칸 — 포션 [2] MP 바로 위 ─────────
   //   · 상태는 읽기 전용 — RpgSkill.combatMotionClient.getDodgeCooldown(now) (RpgCombatMotion_Client_v1 · 로직/밸런스 변경 0)
   //     스텝/구르기는 공유 쿨타임(스텝 1000ms · 구르기 1400ms · 도적 +20% → 833 / 1167ms)이라 이 한 칸이 그 진행도로 찬다.
@@ -1354,34 +1313,6 @@
     var flashA = flashLeft > 0 ? Math.round(92 * clamp01(flashLeft / DODGE_FLASH_MS)) : 0
     drawDodgeIcon(g, font, cx, top, s, 'dodgeStep', 'dodgeStepDim', cooling, prog, remain, flashA)
   }
-  function drawPotionCells(g, font, x, y, w, h, s, now) {
-    var p = potionSnap
-    if (!p) { refreshPotionSnap(); p = potionSnap }
-    var gap = Math.round(POT_GAP * s)
-    drawPotionCell(g, font, x, y, w, h, s, '1', 'hp', p.hp, p.healRem, p.healCd, now)
-    drawPotionCell(g, font, x + w + gap, y, w, h, s, '2', 'mp', p.mp, p.manaRem, p.manaCd, now)
-  }
-
-  // ── 하단 중앙 통합 클러스터 (본체 철제 프레임 + 크리스탈 · HP/MP · EXP) — 2026-12-23 납작 104×34 ──
-  function drawLeftCluster(g, font, lx, ly, lw, lh, s, now, hp, maxHp, absorb, st) {
-    if (!blitFull(g, 'frame', lx, ly, lw, lh)) drawIronFrame(g, lx, ly, lw, lh, s)
-    var pad = Math.max(2, Math.round(3 * s))
-    var ix = lx + pad, iy = ly + pad
-    var iw = lw - pad * 2, ih = lh - pad * 2
-    var emW = Math.round(16 * s)
-    drawCrystalEmblem(g, font, ix, iy, emW, ih, s, st.level, now)
-    var bx = ix + emW + Math.round(2 * s)
-    var bw = ix + iw - bx
-    // 세로 배치 (설계 단위 · 납작 슬림 · 안쪽 높이 28): HP 0~9 · MP 10~19 · EXP글자 20~25 · EXP칸 25~28
-    // 사선 기울기(skew)만큼 오른쪽 폭을 비워 두어 게이지 윗변이 프레임 안쪽을 벗어나지 않게 한다
-    var hpW = bw - Math.round(5 * s)
-    var mpW = bw - Math.round(4 * s)
-    var expW = bw - Math.round(4 * s)
-    drawHpGauge(g, font, bx, iy, hpW, Math.max(6, Math.round(9 * s)), s, hp, maxHp, absorb, now)
-    drawMpGauge(g, font, bx, iy + Math.round(10 * s), mpW, Math.max(6, Math.round(9 * s)), s, st.mana, st.manaMax, now)
-    drawExpRow(g, font, bx, iy + Math.round(20 * s), iy + Math.round(25 * s), expW, s, st)
-  }
-
   // ── 스킬 단축키 라벨 — SkillTabCore(startup_scripts/SkillTab_Shared_v1.js) 조회 ──
 
   function compactKeyLabel(label) {

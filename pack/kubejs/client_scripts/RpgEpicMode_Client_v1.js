@@ -155,7 +155,7 @@
       else patch.toVanillaMode(false)
       console.info(TAG + 'Epic 모드 동기화 → ' + (wantEpic ? 'EPICFIGHT(전투)' : 'VANILLA(일반)'))
     } catch (e4) {
-      if (!errLogged) { errLogged = true; console.error(TAG + 'Epic 모드 동기화 실패: ' + e3) }
+      if (!errLogged) { errLogged = true; console.error(TAG + 'Epic 모드 동기화 실패: ' + e4) }
     }
   }
 

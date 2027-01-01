@@ -85,8 +85,7 @@
     }
     var arg = boxed !== null ? boxed : n
     try { holder['set(java.lang.Integer)'](arg); return true } catch (e1) {}
-    try { holder.set(arg); return true } catch (e2) {}
-    console.error(logTag + 'FTB 설정값 저장 실패 (' + n + '): ' + e2)
+    try { holder.set(arg); return true } catch (e2) { console.error(logTag + 'FTB 설정값 저장 실패 (' + n + '): ' + e2) }
     return false
   }
 
