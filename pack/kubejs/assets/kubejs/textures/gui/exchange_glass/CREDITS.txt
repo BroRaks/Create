@@ -1,0 +1,13 @@
+거래소 EG «모노 다크 글래스» (exchange_glass) 텍스처 출처
+- 아이콘: Phosphor Icons — MIT License (https://phosphoricons.com)
+  user-circle-fill · chart-bar-fill · sparkle-fill · plant-fill · storefront-fill ·
+  fish-fill · users-three-fill · book-open-fill · squares-four-fill · coins-fill ·
+  x-fill · magnifying-glass-fill · arrows-clockwise-fill · envelope-fill · plus-fill ·
+  minus-fill · caret-left-fill · caret-right-fill · list-fill · funnel-simple-fill ·
+  timer-fill · package-fill · check-fat-fill · lock-simple-fill
+- 9-slice 유리 패널(win9 · modalBg · panel · inset · glassSoft · card · cardSel · cardHov ·
+  tabOn/tabOff/tabHov · chipOn/chipOff/chipHov · sideBuyOn · btnOn/btnOnHov/btnOff · tipBg ·
+  btnGhost/btnGhostHov · btnDanger/btnDangerHov · field · slot/slotSel · wallet · closeC ·
+  ringRar · fillTint): 합성 제작 (RS-A 모노 다크 글래스 수치 — 반투명 옵시디언 + 1px 하이라이트 보더)
+- 글로우(glow): 흰 방사형 (런타임 셰이더 색 틴트)
+- 전 파일 8-bit RGBA · 완전 검정(RGB 0,0,0 · A=255) 0픽셀 · rgb<4 0픽셀

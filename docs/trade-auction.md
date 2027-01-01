@@ -76,3 +76,58 @@ NeoForge 1.21.1 / KubeJS 2101.7.2 기준. 유저끼리 1:1로 물건과 돈을 �
 * 서버가 **교환 도중 강제 종료**되면(밀리초 단위) 돈은 이미 옮겨졌는데 아이템 전달이 안 될 수 있습니다.
   아이템 쪽은 '전달 중(D)' 표시로 중복 지급을 막고, 돈은 저널로 되돌리지만 프로세스가 죽으면 되돌릴 수 없습니다.
 * 경매 정산 중(`settling`)에 죽으면 그 경매는 **다시 지급하지 않고 정리**합니다(중복 지급 방지 우선).
+
+## 🔄 거래소 화면 — EG «모노 다크 글래스» (2027-01-01 · 12번 UI 통일)
+
+`Exchange_Client_v1.js` 의 거래소 창(`/경매`)을 옛 양피지 톤에서 **RS-A · PF-C · AT-B v2 와 같은
+모노 다크 글래스**로 리뉴얼했습니다. **기능·패킷·동작은 100% 그대로**이고 `Exchange_Server_v1.js` ·
+`TradeAuction_Shared_v1.js` 는 한 줄도 바꾸지 않았습니다 (main only · 릴리즈 태그 · `PATCH_NOTES.txt` 무변경).
+
+| 경로 | 내용 |
+|---|---|
+| `pack/kubejs/client_scripts/Exchange_Client_v1.js` | v3.0 — EG «모노 다크 글래스» 껍데기 · 텍스처 `exchange_glass/` · `rawBlit` 블렌드 가드 (기능·프로토콜 v2.1 그대로) |
+| `pack/kubejs/assets/kubejs/textures/gui/exchange_glass/` | 신규 PNG **32장 + `CREDITS.txt`** — 9-slice 30장(win9 · modalBg · panel · inset · glassSoft · card/cardSel/cardHov · tabOn/tabOff/tabHov · chipOn/chipOff/chipHov · sideBuyOn · btnOn/btnOnHov/btnOff/btnGhost/btnGhostHov/btnDanger/btnDangerHov · field · slot/slotSel · wallet · closeC · ringRar · fillTint · tipBg) + `glow` + Phosphor 아이콘 24칸 아틀라스(`icons.png` 1536×64) |
+| `exchange_glass_art/build_textures.py` | 텍스처 생성기(작업 폴더 · 레포 밖) |
+| `exchange_glass_qa/qa.py` · `preview.py` | 전수 QA · 실제 op 렌더 프리뷰(작업 폴더) |
+
+### 바뀐 것 (화면만)
+
+- **설계 캔버스·좌표·클릭 영역은 v2 와 동일** — 608×316 = [왼쪽 독 48] + [거래소 창 560×316], 화면이 작으면 통째로 `k` 배율.
+- **팔레트** — 반투명 옵시디언 유리(~#0B0C0F) + 1px 흰 하이라이트 보더 · 글자 WHITE/MUTED/FAINT ·
+  **판매 = 에메랄드(#34D399 · 활성 탭·주문 등록·구매하기/판매하기 알약)** · **구매 = 스카이(#7CC8FF · 구매 주문 탭 배지·구매 주문 토글·상세 부제)** ·
+  금색 지갑 잔액 판(GOLD #F0C878) · 위험(주문 취소) = 레드 유리 · 비활성 = 흐린 유리.
+- **왼쪽 사이드 독** — 차원별 탭(`MenuCore.tabsForDim`)을 다크 글래스 알약 + Phosphor 글리프로. 현재 화면(메뉴)은 에메랄드 유리 + 글로우,
+  나머지 탭은 글래스 타일(hover 밝아짐). 클릭하면 기존 `tapTab` 경로 그대로.
+- **헤더** — 에메랄드 코인 글리프(글로우) + `서버 거래소 | SERVER EXCHANGE` + 금테 지갑 잔액 판 + 원형 닫기(✕, hover 글로우).
+- **탭·필터** — 활성 탭 = 에메랄드 알약(어두운 글자) · 비활성 = 어두운 유리. 우편함·정렬·새로고침은 글리프 + 고스트 칩.
+- **주문 카드** — 어두운 유리 카드(선택 = 에메랄드 유리 + 글로우, hover = 골드 보더) · 등급 색 이름 · `내 주문/판매/구매` 틴트 배지 ·
+  오른쪽 `개당 가격`(골드) 과 `주문자 · 남은 시간`(0.85배 축소 — 좁은 카드에서 왼쪽 줄과 겹치지 않게 폭을 먼저 재서 자름).
+- **상세 패널** — 어두운 유리 홈 · 등급 광택 전시대(등급색 글로우 + 슬롯 + 등급색 링) · 주문 종류별 색 부제 · 5행 정보(개당 가격/잔량/총액/만료/수수료) ·
+  구매 주문이면 동일 아이템 가방 슬롯 고르기 · 수량 입력 + `−/+ /최대` · 에메랄드 체결 단추(글로우).
+- **등록 모달** — 짙은 유리(`modalBg` 96.5%) + 딤이 독까지 덮음 · 판매(에메랄드)/구매(스카이) 토글 · 가방 격자 `slot/slotSel` ·
+  이름 검색 결과 · 가격/수량 입력칸 · 예치·수수료 안내 · `[판매/구매 주문 등록]` 에메랄드 · `[취소]` 고스트.
+- **툴팁** — 짙은 유리(`tipBg` 97%) + 1px 보더 · 등급 색 이름 · 내구도 바 · **`[장착 중 비교]` 블록(EquipCompare 재사용 · ▲ 초록/▼ 빨강)** 그대로.
+  15번에서 연결한 비교 로직·줄 덜어내기(`fitTipLines`)도 그대로다.
+- **거래 기록 탭** — 글래스 패널 · 머리줄(시각/상대/구분/아이템/금액) · 줄무늬 행 · 구매 골드/판매 에메랄드/만료 레드 · `◀ n/m ▶` 글리프 페이지.
+
+### 비주얼 안전
+
+- 모든 `blit` 은 `rawBlit` 하나만 거칩니다 — `RenderSystem.enableBlend()` + `defaultBlendFunc()` + `setShaderColor(1,1,1,1)`
+  → (틴트) → `g.blit(...)` → `finally` 에서 이전 셰이더 색 복원 (`RS-A` · `PF-C` 와 같은 규칙).
+- 텍스처 32장 전부 **8-bit RGBA · 완전 검정 0픽셀 · rgb<4 0픽셀** · 9-slice 한 변 = 4×corner px(논리 2배 밀도).
+- 텍스처가 없거나 `blit` 이 실패하면 그 조각만 `fill` 그리기로 폴백합니다.
+- 옛 `exchange_parchment/` 폴더는 남아 있습니다 — 삭제는 `19번`(미사용 텍스처 정리)에서 일괄 처리합니다.
+
+### 검증 (2027-01-01)
+
+- `KJ_PACK=work/Create_exchange_glass/pack/kubejs python3 exchange_glass_qa/qa.py` → **638 checks ALL PASS**
+  - 텍스처 32장 + CREDITS 규격(크기 == TEXDEF · RGBA · 검정 0 · rgb<4 0 · corner = 한 변/4) · 아이콘 24칸 == build ICONS == ICON_IDX
+  - 정적: esprima · Rhino 규칙 · `g.blit` 은 `rawBlit` 안 1곳뿐 · 블렌드 가드 토큰 · 옛 양피지 잔존 0 · `DOCK_ICON` == MenuCore 탭 id ·
+    **변경 파일 = `Exchange_Client_v1.js` · `exchange_glass/` · `docs/` 뿐** (`Exchange_Server_v1.js`·`TradeAuction_Shared_v1.js`·`PATCH_NOTES.txt` 무변경)
+  - 클라 QuickJS 356 assert: 열기·그리기·잔액 판·탭·분류·정렬·선택·수량 ±/최대·체결(fill)·구매 주문 slot 체결·등록 모달(판매/구매 토글·이름 검색 픽·에스크로 안내·pending 중복 클릭)·취소·우편함·R/30초 새로고침·idem 고유·ESC/닫기·모달 밖 클릭·최대 주문 가드·
+    거래 기록 검색·툴팁·**EquipCompare `[장착 중 비교]`(장착 무기 대비 ▼/▲)**·독 `tapTab`·모달 중 독 무시
+  - **8해상도(427×240 … 1920×1080) × 8상태 = 64렌더 겹침 0 · 화면 밖 0 · 텍스처 경로 · 콘솔 오류 0**
+- 렌더: 실제 op 재구성 2상태 rgb<4 **0픽셀**
+- `KJ_PACK=… python3 exchange_glass_qa/preview.py` → `/workspace/downloads/exchange_glass_preview.png` (1920폭 3컷: 판매 주문+장비 비교 툴팁 · 구매 주문 가방 슬롯 · 주문 등록 모달)
+- `KJ_PACK=… python3 audit_qa/run_all.py` → **9/9 ALL PASS**
+- **적용**: `Exchange_Client_v1.js` 는 클라이언트(F3+T) + 텍스처 `exchange_glass/` 를 클라이언트에 함께 배포. 서버·startup 변경 없음 → 서버 재시작 불필요.
