@@ -230,6 +230,7 @@
     } catch (e0) {}
     try { return Number(ent.getHealth()) > 0 } catch (e1) {}
     return true
+  }
   // ── 성능: 엔티티 타입 문자열 'ns:path' 파싱 — 정규식 제거 · 결과 캐시 ──
   var TYPE_ID_CACHE = {}
   function parseTypeLower(raw) {
@@ -262,7 +263,6 @@
     }
     if (n <= 96) TYPE_ID_CACHE[key] = out
     return out
-  }
   }
   function entityTypeIdOf(ent) {
     if (!ent) return ''

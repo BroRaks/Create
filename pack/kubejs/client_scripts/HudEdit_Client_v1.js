@@ -585,7 +585,7 @@
     return {
       name: { x: nameX, y: nameY, w: labelW, h: 14 },
       info: { x: infoX, y: infoY, w: infoW, h: 14 },
-      label: label, info: info
+      label: label, infoText: info
     }
   }
   function widgetAt(mx, my, w, h) {
@@ -739,7 +739,7 @@
     var hid = !!eff.hidden
     var cl = chipLayout(ent, eff, font, sw, sh)
     drawChip(g, font, cl.label, cl.name.x, cl.name.y, COL_CHIP_BG, selected ? COL_ACCENT : COL_CHIP_BORDER, hid ? COL_TEXT_DIM : COL_CHIP_TEXT, sw - 2)
-    drawChip(g, font, cl.info, cl.info.x, cl.info.y, COL_INFO_BG, COL_CHIP_BORDER, hid ? COL_INFO_HIDDEN : COL_INFO_TEXT, sw - 2)
+    drawChip(g, font, cl.infoText, cl.info.x, cl.info.y, COL_INFO_BG, COL_CHIP_BORDER, hid ? COL_INFO_HIDDEN : COL_INFO_TEXT, sw - 2)
     drawEyeButton(g, eyeLayout(ent, eff, font, sw, sh), hid, !!eyeHover)
     if (hid) drawHiddenBadge(g, font, hiddenBadgeLayout(ent, eff, font, sw, sh))
   }

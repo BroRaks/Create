@@ -820,7 +820,17 @@
     if (!p) return
     if (!CS) { p.tell(Text.red('[채팅] 콘 정의(Chat_Shared_v1.js)가 없어 콘을 보낼 수 없습니다.')); return }
     var packId = stripCodes(String(nbtStr(event.data, 'pack', '')).trim()).substring(0, 32)
-    var idx = Math.floor(Number(nbtStr(event.data, 'idx', '-1')))
+    // idx 는 클라가 숫자 태그로 보낸다 — 1.21.1 CompoundTag.getString 은 숫자 태그에 '' 를 돌려주므로
+    // 숫자 태그는 getDouble 로 읽고, 문자열 태그로 오는 경우만 nbtStr 로 읽는다.
+    var idx = -1
+    try {
+      if (event.data && typeof event.data.contains === 'function' && event.data.contains('idx')) {
+        idx = Math.floor(Number(event.data.getDouble('idx')))
+      } else {
+        idx = Math.floor(Number(nbtStr(event.data, 'idx', '-1')))
+      }
+    } catch (eIdx) { idx = -1 }
+    if (!isFinite(idx) || isNaN(idx)) idx = -1
     var pk = CS.packById(packId)
     var ic = pk ? CS.packIcon(packId, idx) : null
     // 없는 팩·번호(삭제된 옛 콘 코드 포함)는 조용히 무시 — 발행·오류 없음
