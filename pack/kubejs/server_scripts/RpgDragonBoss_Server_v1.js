@@ -7,7 +7,7 @@
 //       + 자수정 링 2겹 · 외곽 낮은 석조 난간(2칸) + 투명 배리어 · 지붕 없는 탁 트인 밤하늘 · 외곽 기둥 10개(8~12).
 //       최초 입장 때 틱 분할(행 단위 fill) 빌드로 서버 렉 없이 생성한다.
 //       균사체 포자 군주 아레나(보통 0,0 · 어려움 800,0 · r38)와 1600블록 이상 떨어져 절대 겹치지 않는다.
-//   · 엔티티: raks_mobs:tri_obsidian_dragon (raks_mobs.jar GeckoLib · MAX_HEALTH 30,000 · ARMOR 10 ·
+//   · 엔티티: raks_mobs:tri_obsidian_dragon (raks_mobs.jar GeckoLib · MAX_HEALTH 30,000 · ARMOR 10 → 2027-01-01 RRPG 방어 8/12/18 ·
 //            넉백 면역 · 원거리 소멸 없음 · 바닐라 드롭 0 · 1페이즈 근접(물기)/포격(3발 DragonFireball)).
 //   · 3단계 난이도 (2026-12-24): 쉬움(easy) 18,000 HP · 피해 ×0.60 · 포격 쿨 8초 여유 / 보통(normal) 30,000 HP · ×1.00 · 5초 /
 //       어려움(hard) 52,000 HP · 피해 ×1.35 · 포격 쿨 3초 단축. 기본값은 「쉬움」.
@@ -98,9 +98,11 @@
   var BASE_ATTACK = 45
   var DRAGON_DIFF_KEY = 'raks_dragon_diff'
   var DIFFS = {
-    easy: { id: 'easy', name: '쉬움', en: 'Easy', hp: 18000, hpMult: 0.60, dmgMult: 0.60, attack: 27, barrageCd: 160 },
-    normal: { id: 'normal', name: '보통', en: 'Normal', hp: 30000, hpMult: 1.00, dmgMult: 1.00, attack: 45, barrageCd: 100 },
-    hard: { id: 'hard', name: '어려움', en: 'Hard', hp: 52000, hpMult: 1.733, dmgMult: 1.35, attack: 60.75, barrageCd: 60 }
+    // 2027-01-01 RRPG 방어 개편 — armor = RRPG 방어력(def/(def+50) 곡선 · 13.8% / 19.4% / 26.5%).
+    //   ARMOR_TOUGHNESS 속성에 저장하고 바닐라 ARMOR(10)는 0으로 막는다 (applyDragonDiff · RpgGearStats_Server 훅).
+    easy: { id: 'easy', name: '쉬움', en: 'Easy', hp: 18000, hpMult: 0.60, dmgMult: 0.60, attack: 27, barrageCd: 160, armor: 8 },
+    normal: { id: 'normal', name: '보통', en: 'Normal', hp: 30000, hpMult: 1.00, dmgMult: 1.00, attack: 45, barrageCd: 100, armor: 12 },
+    hard: { id: 'hard', name: '어려움', en: 'Hard', hp: 52000, hpMult: 1.733, dmgMult: 1.35, attack: 60.75, barrageCd: 60, armor: 18 }
   }
   var CUR_DIFF = DEFAULT_DIFF      // 아레나의 현재 난이도 (입장·재생성 시 바뀜)
   var LAST_CD = {}                 // 드래곤별 직전 포격 쿨 (발사 감지용)
@@ -155,6 +157,15 @@
       var atkInst = attrOf(ent, 'ATTACK_DAMAGE')
       if (atkInst && typeof atkInst.setBaseValue === 'function') atkInst.setBaseValue(diffAtk(d))
     } catch (eAtk) {}
+    // RRPG 방어력 — ARMOR_TOUGHNESS(난이도별 8/12/18) 에 넣고 바닐라 ARMOR 는 0으로 막는다
+    try {
+      var armInst = attrOf(ent, 'ARMOR')
+      if (armInst && typeof armInst.setBaseValue === 'function') armInst.setBaseValue(0)
+    } catch (eArm0) {}
+    try {
+      var defInst = attrOf(ent, 'ARMOR_TOUGHNESS')
+      if (defInst && typeof defInst.setBaseValue === 'function') defInst.setBaseValue(Number(d.armor) || 0)
+    } catch (eDef) {}
     try { if (typeof ent.setHealth === 'function') ent.setHealth(d.hp) } catch (eSh) {}
     try { if (ent.persistentData) ent.persistentData.putString(DRAGON_DIFF_KEY, d.id) } catch (ePd) {}
     return d
@@ -748,7 +759,7 @@
     try { hp = fmtNum(ent.getHealth()) } catch (eH) {}
     try { mx = fmtNum(ent.getMaxHealth()) } catch (eM) {}
     reply(ctx, '§5[삼두 흑요석 드래곤] §f[' + dd.name + '] 소환 완료 — ' + dim + ' (' + fmtPos(sx) + ', ' + fmtPos(sy) + ', ' + fmtPos(sz) + ')')
-    reply(ctx, '§7 · 체력 ' + hp + ' / ' + mx + ' · 방어 10 · 넉백 면역 · 1페이즈 근접/포격 · 제거: /드래곤 제거')
+    reply(ctx, '§7 · 체력 ' + hp + ' / ' + mx + ' · 방어 ' + (Number(dd.armor) || 0) + ' (RRPG ' + Math.round((Number(dd.armor) || 0) / ((Number(dd.armor) || 0) + 50) * 1000) / 10 + '%) · 넉백 면역 · 1페이즈 근접/포격 · 제거: /드래곤 제거')
     return 1
   }
 
@@ -822,7 +833,10 @@
     var hp = '?', mx = '?', armor = '?'
     try { hp = fmtNum(near.getHealth()) } catch (eH) {}
     try { mx = fmtNum(near.getMaxHealth()) } catch (eM) {}
-    try { armor = fmtNum(near.getArmorValue()) } catch (eA) {}
+    try {
+      var defAttr = attrOf(near, 'ARMOR_TOUGHNESS')
+      armor = defAttr ? fmtNum(defAttr.getValue()) : fmtNum(nd.armor || 0)
+    } catch (eA) { armor = fmtNum(nd.armor || 0) }
     var tgt = null
     try { tgt = near.getTarget() } catch (eT) { tgt = null }
     var tgtText = (tgt && String(tgt) !== 'null') ? nameOf(tgt) : '없음'

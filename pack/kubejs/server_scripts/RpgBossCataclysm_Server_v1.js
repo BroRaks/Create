@@ -121,9 +121,9 @@
       ],
       outer: [[61.8, 67, -1, -1, 'minecraft:packed_ice'], [61.8, 67, 0, 0, 'minecraft:blue_ice']],
       diffs: {
-        easy: { id: 'easy', name: '쉬움', en: 'Easy', hp: 8500, atk: 14, armor: 5, gold: 6000, rewards: rew(1, 0) },
-        normal: { id: 'normal', name: '보통', en: 'Normal', hp: 14500, atk: 21, armor: 7, gold: 11000, rewards: rew(1, 1) },
-        hard: { id: 'hard', name: '어려움', en: 'Hard', hp: 22000, atk: 30, armor: 9, gold: 18000, rewards: rew(1, 2) }
+        easy: { id: 'easy', name: '쉬움', en: 'Easy', hp: 8500, atk: 14, armor: 8, gold: 6000, rewards: rew(1, 0) },
+        normal: { id: 'normal', name: '보통', en: 'Normal', hp: 14500, atk: 21, armor: 11, gold: 11000, rewards: rew(1, 1) },
+        hard: { id: 'hard', name: '어려움', en: 'Hard', hp: 22000, atk: 30, armor: 14, gold: 18000, rewards: rew(1, 2) }
       },
       firstKill: firstKillOf(1),
       patterns: {
@@ -153,9 +153,9 @@
       ],
       outer: [[61.8, 65.6, -1, -1, 'minecraft:lava'], [61.8, 65.6, 0, 0, 'minecraft:iron_bars'], [65.6, 67, -1, -1, 'minecraft:nether_bricks'], [65.6, 67, 0, 0, 'minecraft:blackstone']],
       diffs: {
-        easy: { id: 'easy', name: '쉬움', en: 'Easy', hp: 9500, atk: 15, armor: 6, gold: 6500, rewards: rew(2, 0) },
-        normal: { id: 'normal', name: '보통', en: 'Normal', hp: 16000, atk: 22, armor: 8, gold: 12000, rewards: rew(2, 1) },
-        hard: { id: 'hard', name: '어려움', en: 'Hard', hp: 24000, atk: 32, armor: 10, gold: 20000, rewards: rew(2, 2) }
+        easy: { id: 'easy', name: '쉬움', en: 'Easy', hp: 9500, atk: 15, armor: 9, gold: 6500, rewards: rew(2, 0) },
+        normal: { id: 'normal', name: '보통', en: 'Normal', hp: 16000, atk: 22, armor: 12, gold: 12000, rewards: rew(2, 1) },
+        hard: { id: 'hard', name: '어려움', en: 'Hard', hp: 24000, atk: 32, armor: 15, gold: 20000, rewards: rew(2, 2) }
       },
       firstKill: firstKillOf(2),
       patterns: {
@@ -189,9 +189,9 @@
       ],
       outer: [[61.8, 67, -1, -1, 'minecraft:dark_prismarine'], [61.8, 67, 0, 0, 'minecraft:prismarine']],
       diffs: {
-        easy: { id: 'easy', name: '쉬움', en: 'Easy', hp: 9000, atk: 15, armor: 5, gold: 6000, rewards: rew(2, 0) },
-        normal: { id: 'normal', name: '보통', en: 'Normal', hp: 15500, atk: 22, armor: 7, gold: 11500, rewards: rew(2, 1) },
-        hard: { id: 'hard', name: '어려움', en: 'Hard', hp: 23000, atk: 31, armor: 9, gold: 19000, rewards: rew(2, 2) }
+        easy: { id: 'easy', name: '쉬움', en: 'Easy', hp: 9000, atk: 15, armor: 8, gold: 6000, rewards: rew(2, 0) },
+        normal: { id: 'normal', name: '보통', en: 'Normal', hp: 15500, atk: 22, armor: 11, gold: 11500, rewards: rew(2, 1) },
+        hard: { id: 'hard', name: '어려움', en: 'Hard', hp: 23000, atk: 31, armor: 14, gold: 19000, rewards: rew(2, 2) }
       },
       firstKill: firstKillOf(2),
       patterns: {
@@ -225,9 +225,9 @@
       ],
       outer: [[61.8, 67, -1, -1, 'minecraft:obsidian'], [61.8, 67, 0, 0, 'minecraft:end_stone_bricks']],
       diffs: {
-        easy: { id: 'easy', name: '쉬움', en: 'Easy', hp: 10000, atk: 16, armor: 6, gold: 7000, rewards: rew(3, 0) },
-        normal: { id: 'normal', name: '보통', en: 'Normal', hp: 17000, atk: 23, armor: 8, gold: 12500, rewards: rew(3, 1) },
-        hard: { id: 'hard', name: '어려움', en: 'Hard', hp: 25500, atk: 33, armor: 10, gold: 20000, rewards: rew(3, 2) }
+        easy: { id: 'easy', name: '쉬움', en: 'Easy', hp: 10000, atk: 16, armor: 9, gold: 7000, rewards: rew(3, 0) },
+        normal: { id: 'normal', name: '보통', en: 'Normal', hp: 17000, atk: 23, armor: 12, gold: 12500, rewards: rew(3, 1) },
+        hard: { id: 'hard', name: '어려움', en: 'Hard', hp: 25500, atk: 33, armor: 15, gold: 20000, rewards: rew(3, 2) }
       },
       firstKill: firstKillOf(3),
       patterns: {
@@ -261,9 +261,9 @@
       ],
       outer: [[65.8, 71, -1, -1, 'minecraft:deepslate_tiles'], [65.8, 71, 0, 0, 'minecraft:iron_block']],
       diffs: {
-        easy: { id: 'easy', name: '쉬움', en: 'Easy', hp: 11000, atk: 17, armor: 6, gold: 7500, rewards: rew(4, 0) },
-        normal: { id: 'normal', name: '보통', en: 'Normal', hp: 18500, atk: 24, armor: 8, gold: 13000, rewards: rew(4, 1) },
-        hard: { id: 'hard', name: '어려움', en: 'Hard', hp: 27500, atk: 34, armor: 10, gold: 22000, rewards: rew(4, 2) }
+        easy: { id: 'easy', name: '쉬움', en: 'Easy', hp: 11000, atk: 17, armor: 9, gold: 7500, rewards: rew(4, 0) },
+        normal: { id: 'normal', name: '보통', en: 'Normal', hp: 18500, atk: 24, armor: 12, gold: 13000, rewards: rew(4, 1) },
+        hard: { id: 'hard', name: '어려움', en: 'Hard', hp: 27500, atk: 34, armor: 15, gold: 22000, rewards: rew(4, 2) }
       },
       firstKill: firstKillOf(4),
       patterns: {
@@ -293,9 +293,9 @@
       ],
       outer: [[71.8, 75.4, -1, -1, 'minecraft:lava'], [71.8, 75.4, 0, 0, 'minecraft:iron_bars'], [75.4, 77, -1, -1, 'minecraft:nether_bricks'], [75.4, 77, 0, 0, 'minecraft:polished_blackstone_bricks']],
       diffs: {
-        easy: { id: 'easy', name: '쉬움', en: 'Easy', hp: 12000, atk: 18, armor: 7, gold: 8000, rewards: rew(5, 0) },
-        normal: { id: 'normal', name: '보통', en: 'Normal', hp: 20000, atk: 26, armor: 9, gold: 14000, rewards: rew(5, 1) },
-        hard: { id: 'hard', name: '어려움', en: 'Hard', hp: 30000, atk: 37, armor: 11, gold: 23000, rewards: rew(5, 2) }
+        easy: { id: 'easy', name: '쉬움', en: 'Easy', hp: 12000, atk: 18, armor: 11, gold: 8000, rewards: rew(5, 0) },
+        normal: { id: 'normal', name: '보통', en: 'Normal', hp: 20000, atk: 26, armor: 14, gold: 14000, rewards: rew(5, 1) },
+        hard: { id: 'hard', name: '어려움', en: 'Hard', hp: 30000, atk: 37, armor: 17, gold: 23000, rewards: rew(5, 2) }
       },
       firstKill: firstKillOf(5),
       patterns: {
@@ -325,9 +325,9 @@
       ],
       outer: [[73.8, 79, -1, -1, 'minecraft:sandstone'], [73.8, 79, 0, 0, 'minecraft:smooth_sandstone']],
       diffs: {
-        easy: { id: 'easy', name: '쉬움', en: 'Easy', hp: 13000, atk: 19, armor: 7, gold: 8500, rewards: rew(6, 0) },
-        normal: { id: 'normal', name: '보통', en: 'Normal', hp: 22000, atk: 27, armor: 9, gold: 15000, rewards: rew(6, 1) },
-        hard: { id: 'hard', name: '어려움', en: 'Hard', hp: 32500, atk: 38, armor: 12, gold: 25000, rewards: rew(6, 2) }
+        easy: { id: 'easy', name: '쉬움', en: 'Easy', hp: 13000, atk: 19, armor: 11, gold: 8500, rewards: rew(6, 0) },
+        normal: { id: 'normal', name: '보통', en: 'Normal', hp: 22000, atk: 27, armor: 14, gold: 15000, rewards: rew(6, 1) },
+        hard: { id: 'hard', name: '어려움', en: 'Hard', hp: 32500, atk: 38, armor: 18, gold: 25000, rewards: rew(6, 2) }
       },
       firstKill: firstKillOf(6),
       patterns: {
@@ -362,9 +362,9 @@
       ],
       outer: [[73.8, 79, -1, -1, 'minecraft:dark_prismarine'], [73.8, 79, 0, 0, 'minecraft:prismarine']],
       diffs: {
-        easy: { id: 'easy', name: '쉬움', en: 'Easy', hp: 14000, atk: 20, armor: 8, gold: 9000, rewards: rew(7, 0) },
-        normal: { id: 'normal', name: '보통', en: 'Normal', hp: 23500, atk: 28, armor: 10, gold: 16000, rewards: rew(7, 1) },
-        hard: { id: 'hard', name: '어려움', en: 'Hard', hp: 35000, atk: 40, armor: 12, gold: 26000, rewards: rew(7, 2) }
+        easy: { id: 'easy', name: '쉬움', en: 'Easy', hp: 14000, atk: 20, armor: 12, gold: 9000, rewards: rew(7, 0) },
+        normal: { id: 'normal', name: '보통', en: 'Normal', hp: 23500, atk: 28, armor: 15, gold: 16000, rewards: rew(7, 1) },
+        hard: { id: 'hard', name: '어려움', en: 'Hard', hp: 35000, atk: 40, armor: 18, gold: 26000, rewards: rew(7, 2) }
       },
       firstKill: firstKillOf(7),
       patterns: {
@@ -670,7 +670,10 @@
     try { if (typeof ent.getNecklace === 'function' && typeof ent.setNecklace === 'function' && !ent.getNecklace()) ent.setNecklace(true) } catch (eA4) {}
     setAttrBase(ent, 'MAX_HEALTH', d.hp)
     setAttrBase(ent, 'ATTACK_DAMAGE', d.atk)
-    setAttrBase(ent, 'ARMOR', d.armor)
+    // 2027-01-01 RRPG 방어 개편 — RRPG 방어력은 ARMOR_TOUGHNESS(난이도별 · def/(def+50)) · 바닐라 ARMOR 0
+    //   구 수치(5~12) × 1.5 반올림 → 8~18 (카타클리즘 8종 서열 유지). 실제 경감은 RpgGearStats_Server 의 Pre(LOWEST) 훅.
+    setAttrBase(ent, 'ARMOR', 0)
+    setAttrBase(ent, 'ARMOR_TOUGHNESS', d.armor)
     setAttrBase(ent, 'KNOCKBACK_RESISTANCE', 1.0)
     setAttrBase(ent, 'FOLLOW_RANGE', Math.max(64, def.arena.r + 8))
     try { if (typeof ent.setHealth === 'function') ent.setHealth(d.hp) } catch (e8) {}
@@ -685,8 +688,10 @@
       if (Math.abs(bHp - d.hp) > 1) setAttrBase(ent, 'MAX_HEALTH', d.hp)
       var bAtk = attrBase(ent, 'ATTACK_DAMAGE')
       if (Math.abs(bAtk - d.atk) > 0.05) setAttrBase(ent, 'ATTACK_DAMAGE', d.atk)
-      var bArm = attrBase(ent, 'ARMOR')
-      if (Math.abs(bArm - d.armor) > 0.05) setAttrBase(ent, 'ARMOR', d.armor)
+      var bArm = attrBase(ent, 'ARMOR_TOUGHNESS')
+      if (Math.abs(bArm - d.armor) > 0.05) setAttrBase(ent, 'ARMOR_TOUGHNESS', d.armor)
+      var bVanArm = attrBase(ent, 'ARMOR')
+      if (Math.abs(bVanArm) > 0.05) setAttrBase(ent, 'ARMOR', 0)
       var mx = 0, h = 0
       try { mx = Number(ent.getMaxHealth()) } catch (e0) { mx = 0 }
       try { h = Number(ent.getHealth()) } catch (e1) { h = 0 }

@@ -365,20 +365,27 @@ global.RpgLevel = (function () {
   //   기존 mobScale 은 Lv.20 이 체력 ×2.33 · 공격 ×3.0 뿐이라 raks_mobs 기본 스탯(포자쟁이 24~28HP · 3~4공격)이
   //   늪지 Lv.17 에서도 55HP · 5공격밖에 안 됐다 → Lv.1 이 그냥 잡는 문제.
   //   이제는 구역 레벨에 맞춘 「절대 목표 체력·공격력」을 정하고, 종류별 역할 배율만 곱한다.
-  //     · 기준(포자쟁이 계열) 체력 = 16 × 1.118^(L−1) → Lv.1 16 · Lv.5 25 · Lv.10 44 · Lv.15 77 · Lv.17 95 · Lv.20 134
-  //     · 기준 공격력                 = 3.4 × 1.115^(L−1) → Lv.1 3.4 · Lv.5 5.3 · Lv.10 9.5 · Lv.15 15.9 · Lv.17 19.4 · Lv.20 27.1
+  //   2027-01-01 방어 개편(def/(def+50) · Lv.1~20 방어구 · 몹 방어 (L−1)×0.25)에 맞춰 필드 몹 체력·공격을 **선형**으로 재조정:
+  //     · 기준(포자쟁이 계열) 체력 = 30 + 4.4 × (L−1) → Lv.1 30 · Lv.5 47.6 · Lv.10 69.6 · Lv.15 91.6 · Lv.20 113.6 · Lv.25 135.6 · Lv.30 157.6
+  //       (이전 지수 16 × 1.118^(L−1): Lv.30 406 → 동레벨 평타 10~30방 처치로 지나치게 질겼다. 동레벨 4~8방 처치 목표)
+  //     · 기준 공격력                 = 3.4 + 0.13 × (L−1) → Lv.1 3.4 · Lv.5 3.9 · Lv.10 4.6 · Lv.15 5.2 · Lv.20 5.9 · Lv.25 6.5 · Lv.30 7.2
+  //       (이전 지수 3.4 × 1.115^(L−1): Lv.20 26.9 → 동레벨 1~4방 컷으로 즉사급. 새 방어구 기준 동레벨 6~8방 컷(전사 11~15방) 목표)
   //     · 종류 역할 배율: 갈색 포자쟁이(약·중립) 체력 0.94 · 공격 0.88
   //                       붉은 포자쟁이(선공)    체력 1.10 · 공격 1.00
   //                       숲 멧돼지(돌진)        체력 1.28 · 공격 1.15
   //                       숲 곰(탱커·중립)       체력 1.50 · 공격 1.25
-  //     · 방어력 += 0.05/레벨 (Lv.20 +0.95) — 기존과 동일하게 유지
+  //     · 방어력 = (L−1) × 0.25 (2027-01-01 K=50 개편 · Lv.1 0 · Lv.10 2.25 · Lv.20 4.75 · Lv.30 7.25)
+//       → RRPG 몹 방어력은 ARMOR_TOUGHNESS 속성에 저장하고 def/(def+50) 곡선으로 경감한다 (RpgLevel_Server · RpgGearStats_Server)
   //     · 레벨 차이 보정(아래 levelDiff*): 몹이 플레이어보다 5레벨+ 높으면 가하는 피해 ↑ · 받는 피해 ↓,
   //       플레이어가 몹보다 5레벨+ 높으면 반대(시원하게 잡힘). 보스(rrpg_boss)는 RpgLevel_Server 가 제외한다.
   //   (기존 KubejsRPG 곡선 KJS_CURVE·mobScale 은 호환용으로 남겨 둔다 — 이제 RpgLevel_Server 는 mobHpTarget/mobAtkTarget 을 쓴다.)
-  var MOB_HP_BASE = 16
-  var MOB_HP_GROW = 1.118
+  // 2027-01-01 필드 몹 선형 성장 (구 지수 상수는 호환용으로만 남김)
+  var MOB_HP_BASE = 30
+  var MOB_HP_PERLV = 4.4
   var MOB_ATK_BASE = 3.4
-  var MOB_ATK_GROW = 1.115
+  var MOB_ATK_PERLV = 0.13
+  var MOB_HP_GROW = 1.118        // (구) 지수 성장 — 미사용 호환 상수
+  var MOB_ATK_GROW = 1.115       // (구) 지수 성장 — 미사용 호환 상수
   var MOB_ROLES = {
     'raks_mobs:brown_sporeling': { hp: 0.94, atk: 0.88 },
     'raks_mobs:red_sporeling': { hp: 1.10, atk: 1.00 },
@@ -395,16 +402,20 @@ global.RpgLevel = (function () {
   function mobHpTarget(level, typeId) {
     var L = mobLevelClamped(level)
     var r = mobRoleOf(typeId)
-    return Math.max(1, Math.round(MOB_HP_BASE * Math.pow(MOB_HP_GROW, L - 1) * r.hp * 10) / 10)
+    return Math.max(1, Math.round((MOB_HP_BASE + MOB_HP_PERLV * (L - 1)) * r.hp * 10) / 10)
   }
   function mobAtkTarget(level, typeId) {
     var L = mobLevelClamped(level)
     var r = mobRoleOf(typeId)
-    return Math.max(0.5, Math.round(MOB_ATK_BASE * Math.pow(MOB_ATK_GROW, L - 1) * r.atk * 10) / 10)
+    return Math.max(0.5, Math.round((MOB_ATK_BASE + MOB_ATK_PERLV * (L - 1)) * r.atk * 10) / 10)
   }
+  // 몹 RRPG 방어력 (2027-01-01 K=50 개편) — def/(def+50) 곡선의 'def' 값.
+  //   (L−1) × 0.25 → Lv.1 0 · Lv.10 2.25(4.3%) · Lv.20 4.75(8.7%) · Lv.30 7.25(12.7%)
+  //   이름은 기존 호환(레벨 방어 보정)을 위해 mobArmorAdd 를 유지한다. 몹·보스는 RpgLevel_Server 가
+  //   ARMOR_TOUGHNESS 속성에 이 값을 넣고 바닐라 ARMOR 는 0으로 막는다 (바닐라 공식은 큰 타격에서 효율이 떨어진다).
   function mobArmorAdd(level) {
     var L = mobLevelClamped(level)
-    return Math.round((L - 1) * 0.05 * 100) / 100
+    return Math.round((L - 1) * 0.25 * 100) / 100
   }
   // 몹 → 플레이어 피해 배율 (몹이 5레벨+ 높으면 ↑ 최대 ×1.5, 플레이어가 5레벨+ 높으면 ↓ 최소 ×0.6)
   function levelDiffDamageToPlayer(playerLevel, mobLevel) {
@@ -425,7 +436,7 @@ global.RpgLevel = (function () {
   //   (2026-12-24 부터 몹 스탯은 위의 mobHpTarget/mobAtkTarget 절대 목표를 쓴다. 아래 곡선·mobScale 은 호환용.)
   //   · mobCurve(L)  = KubejsRPG 잡몹 실효 체력 곡선 → 체력 배수 = 1 + 0.35 × (정규화 − 1)
   //   · mobAttack(L) = KubejsRPG 잡몹 공격 곡선 → 공격 배수 = 1 + 0.5 × (√정규화 − 1)
-  //   · armorTotal(L)= 20 + 0.5L (KubejsRPG 방어구 세트 합) → 레벨당 방어 +0.05 (Lv.20 +0.95)
+  //   · armorTotal(L)= 20 + 0.5L (KubejsRPG 방어구 세트 합) — 옛 호환용 주석 (2027-01-01 부터 mobArmorAdd = (L−1)×0.25)
   //   · weapon(L)    = 40 + 6L (KubejsRPG weapon linear) → 직업 무기 보너스 × 0.4 × (정규화 − 1) 만큼 레벨 보정
   //   · mob_hp_floor.json — 기본 체력이 좀비(20)보다 낮은 잡몹은 좀비와 같은 체력으로 올린다(비율 1.0).
   var KJS_CURVE = {
@@ -476,8 +487,8 @@ global.RpgLevel = (function () {
   // 몹 레벨 보정 (호환용) — 이제 새 절대 목표의 Lv.1 대비 배율을 돌려준다. 서버는 mobHpTarget/mobAtkTarget 을 직접 쓴다.
   function mobScale(level) {
     var L = mobLevelClamped(level)
-    var hpMul = Math.pow(MOB_HP_GROW, L - 1)
-    var atkMul = Math.pow(MOB_ATK_GROW, L - 1)
+    var hpMul = (MOB_HP_BASE + MOB_HP_PERLV * (L - 1)) / MOB_HP_BASE
+    var atkMul = (MOB_ATK_BASE + MOB_ATK_PERLV * (L - 1)) / MOB_ATK_BASE
     return { hpMul: Math.round(hpMul * 1000) / 1000, atkMul: Math.round(atkMul * 1000) / 1000, armorAdd: mobArmorAdd(L) }
   }
   // 기본 체력이 좀비(20)보다 낮은 잡몹의 체력 바닥 배수 (KubejsRPG mob_hp_floor.json)
@@ -545,7 +556,12 @@ global.RpgLevel = (function () {
     mobScale: mobScale,
     mobHpTarget: mobHpTarget,
     mobAtkTarget: mobAtkTarget,
+    MOB_HP_BASE: MOB_HP_BASE,
+    MOB_HP_PERLV: MOB_HP_PERLV,
+    MOB_ATK_BASE: MOB_ATK_BASE,
+    MOB_ATK_PERLV: MOB_ATK_PERLV,
     mobArmorAdd: mobArmorAdd,
+    mobDefenseOf: mobArmorAdd,
     mobRoleOf: mobRoleOf,
     MOB_ROLES: MOB_ROLES,
     levelDiffDamageToPlayer: levelDiffDamageToPlayer,

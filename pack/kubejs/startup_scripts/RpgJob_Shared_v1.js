@@ -1,9 +1,9 @@
 // kubejs/startup_scripts/RpgJob_Shared_v1.js
-// ⚔️ RRPG 직업 4종 — 공용 정의 + 전직 8종 · 직업 장비·초보자 나무검·직업 초기화권 아이템 등록 (v5 · 2026-12-30)
+// ⚔️ RRPG 직업 4종 — 공용 정의 + 전직 8종 · 직업 장비·초보자 나무검·직업 초기화권 아이템 등록 (v6 · 2027-01-01)
 //
 //   · 2026-12-30 방어구 5단계 체계 (형락님: "1렙 5렙 10렙 15렙 20렙 방어구 만들어줘 전직업" · "1렙은 공용으로" ·
 //       "방어구이미지는 내가 나중에 이쁜거찾아볼테니 대충만들어"):
-//       Lv.1  kubejs:lv1_common_{helmet,chestplate,leggings,boots}  「초보 모험가」 — 전 직업·무직 공용 · 필요 레벨 Lv.1 · 합계 4
+//       Lv.1  kubejs:lv1_common_{helmet,chestplate,leggings,boots}  「초보 모험가」 — 전 직업·무직 공용 · 필요 레벨 Lv.1 · [1,2,1,1] 합계 5
 //       Lv.5  kubejs:{warrior,rogue,archer,mage}_{helmet,chestplate,leggings,boots}  직업 기본 세트 — 필요 레벨 Lv.5 · job.armor
 //       Lv.10 kubejs:lv10_{job}_{part} — 필요 레벨 Lv.10 · job.armor10
 //       Lv.15 kubejs:lv15_{job}_{part} — 필요 레벨 Lv.15 · job.armor15
@@ -51,7 +51,7 @@
 //   ※ startup 파일이라 바꾸면 게임을 "재시작"해야 적용됩니다.
 //   Rhino 규칙: var 만 · 화살표 함수/템플릿 금지.
 global.RpgJob = (function () {
-  var VERSION = 5
+  var VERSION = 6
   var DIM = 'kubejs:rrpg'
   var CHANGE_COOLDOWN_MS = 60 * 60 * 1000
   // 직업 초기화권 — 능력치 창의 [직업 초기화] 버튼으로만 소모한다(우클릭 사용 없음).
@@ -109,13 +109,14 @@ global.RpgJob = (function () {
     { tier: LV20_TIER, level: LV20_REQ_LEVEL, armorKey: 'armor20', gearKey: 'gear20', namesKey: 'gear20Names' }
   ]
 
-  // ── Lv.1 공용 방어구 (2026-12-30) — 「초보 모험가」 세트 ───────────
-  //   전 직업·무직 공용 · 필요 레벨 Lv.1 · 부위당 방어력 1 (합계 4). 직업 제한 없음(RpgJob.gearOf 에는 잡히지 않는다).
+  // ── Lv.1 공용 방어구 (2026-12-30 → 2027-01-01 수치 개편) — 「초보 모험가」 세트 ───────────
+  //   전 직업·무직 공용 · 필요 레벨 Lv.1 · 부위별 [1,2,1,1] 합계 5 (9.1%). 직업 제한 없음(RpgJob.gearOf 에는 잡히지 않는다).
+  //   2027-01-01 방어 공식 def/(def+50) 개편과 함께 Lv.1~20 전 티어 수치를 새로 잡았다.
   //   RRPG 방어력 표는 RpgGearStats_Shared.commonArmorOf 가 이 표를 읽는다 — 여기가 단일 원본.
   var LV1_COMMON = {
     tier: 'lv1',
     reqLevel: 1,
-    armor: [1, 1, 1, 1],
+    armor: [1, 2, 1, 1],
     gear: ['kubejs:lv1_common_helmet', 'kubejs:lv1_common_chestplate', 'kubejs:lv1_common_leggings', 'kubejs:lv1_common_boots'],
     gearNames: ['초보 모험가 투구', '초보 모험가 갑옷', '초보 모험가 바지', '초보 모험가 신발']
   }
@@ -195,7 +196,7 @@ global.RpgJob = (function () {
   function setFlatText(v) {
     return String(Math.round(Number(v) * 100) / 100)
   }
-  // 효과 한 벌 → 문구. 예) '최대 체력 +3' · '받는 피해 -4% · 방어력 +1' · '마나 회복 +1/초 · 최대 마나 +20'
+  // 효과 한 벌 → 문구. 예) '최대 체력 +3' · '받는 피해 -4% · 방어력 +2' · '마나 회복 +1/초 · 최대 마나 +20'
   //   퍼센트 표기는 % 기호만 사용 · 정식 명칭(이동속도 · 공격속도 · 치명타 데미지 · 백어택 피해 · 스킬 쿨타임 감소)
   function setEffectTextOf(eff) {
     var e = eff || {}
@@ -244,13 +245,14 @@ global.RpgJob = (function () {
       mainStats: '힘 · 체력',
       passive: '최대 체력 +4 · 방패 착용 시 받는 피해 -15%',
       weapon: 'kubejs:warrior_sword', weaponName: '전사 검', weaponBonus: 2.4,
-      armor: [2, 3, 2, 1],
-      armor10: [2, 4, 2, 2],
-      armor15: [3, 4, 3, 2],
-      armor20: [3, 5, 3, 2],
+      // 2027-01-01 def/(def+50) 개편 — Lv.5 14(21.9%) · Lv.10 23(31.5%) · Lv.15 33(39.8%) · Lv.20 45(47.4%)
+      armor: [3, 5, 4, 2],
+      armor10: [5, 8, 6, 4],
+      armor15: [7, 11, 9, 6],
+      armor20: [10, 15, 12, 8],
       // 2세트/4세트 (2027-01-01 % 통일) — 전사(탱커): 최대 체력 · 받는 피해 · 근접 피해 · 방어력
       setBonus: {
-        lv10: { p2: { hp: 3 }, p4: { damageReduction: 0.04, armor: 1 } },
+        lv10: { p2: { hp: 3 }, p4: { damageReduction: 0.04, armor: 2 } },
         lv15: { p2: { hp: 6 }, p4: { damageReduction: 0.07, meleeDmg: 0.06 } },
         lv20: { p2: { hp: 10 }, p4: { damageReduction: 0.10, meleeDmg: 0.10 } }
       },
@@ -273,10 +275,11 @@ global.RpgJob = (function () {
       mainStats: '민첩 · 행운',
       passive: '치명타 10% (피해 +50%) · 스텝/구르기 재충전 +20% (왼쪽 Alt)',
       weapon: 'kubejs:rogue_dagger', weaponName: '도적 단검', weaponBonus: 1.8,
-      armor: [1, 2, 1, 1],
-      armor10: [2, 2, 2, 1],
-      armor15: [2, 3, 2, 1],
-      armor20: [2, 3, 2, 2],
+      // 2027-01-01 def/(def+50) 개편 — Lv.5 9(15.3%) · Lv.10 16(24.2%) · Lv.15 23(31.5%) · Lv.20 32(39.0%)
+      armor: [2, 3, 3, 1],
+      armor10: [3, 6, 4, 3],
+      armor15: [5, 8, 6, 4],
+      armor20: [7, 11, 8, 6],
       // 2세트/4세트 (2027-01-01 % 통일) — 도적(기동·치명): 치명타 확률 · 이동속도 / 치명타 데미지 · 백어택 피해
       setBonus: {
         lv10: { p2: { crit: 0.03, moveSpeed: 0.04 }, p4: { critDmg: 0.10 } },
@@ -304,10 +307,11 @@ global.RpgJob = (function () {
       // 2026-12-24 고퀄 64×64 도트 기본 무기 — 궁수 기본 활을 전용 커스텀 활(kubejs:archer_bow)로 등록한다.
       //   (기존 minecraft:bow + custom_data raks_job=archer 표식 활도 서버 판정에서 계속 궁수 활로 호환한다)
       weapon: 'kubejs:archer_bow', weaponName: '궁수 활', weaponBonus: 2,
-      armor: [1, 3, 1, 1],
-      armor10: [2, 3, 2, 1],
-      armor15: [2, 4, 2, 1],
-      armor20: [2, 4, 2, 2],
+      // 2027-01-01 def/(def+50) 개편 — Lv.5 11(18.0%) · Lv.10 18(26.5%) · Lv.15 27(35.1%) · Lv.20 37(42.5%)
+      armor: [2, 4, 3, 2],
+      armor10: [4, 6, 5, 3],
+      armor15: [6, 9, 7, 5],
+      armor20: [8, 12, 10, 7],
       // 2세트/4세트 (2027-01-01 % 통일) — 궁수(원거리·화력): 치명타 확률 · 원거리 피해 / 공격속도 · 치명타 데미지
       setBonus: {
         lv10: { p2: { crit: 0.03, rangedDmg: 0.05 }, p4: { attackSpeed: 0.06 } },
@@ -333,11 +337,12 @@ global.RpgJob = (function () {
       mainStats: '지능 · 행운',
       passive: '지팡이 착용 시 최대 마나 +20',
       weapon: 'kubejs:mage_staff', weaponName: '법사 지팡이', weaponBonus: 4,
-      // 2026-12-30: Lv.1 공용(합계 4)보다 Lv.5 법사 세트가 높아야 해서 가슴을 1→2 로 올렸다(합계 5, Lv.10 6 → Lv.15 7 → Lv.20 8).
-      armor: [1, 2, 1, 1],
-      armor10: [1, 2, 2, 1],
-      armor15: [2, 2, 2, 1],
-      armor20: [2, 2, 2, 2],
+      // 2027-01-01 def/(def+50) 개편 — Lv.5 7(12.3%) · Lv.10 13(20.6%) · Lv.15 20(28.6%) · Lv.20 28(35.9%)
+      //   Lv.1 공용 [1,2,1,1]=5 보다 합계가 높고(7) 티어마다 단조 증가한다.
+      armor: [1, 3, 2, 1],
+      armor10: [3, 5, 3, 2],
+      armor15: [4, 7, 5, 4],
+      armor20: [6, 10, 7, 5],
       // 2세트/4세트 (2027-01-01 % 통일) — 법사(마나·스킬): 마나 회복 · 최대 마나 / 스킬 피해 · 스킬 쿨타임 감소
       setBonus: {
         lv10: { p2: { manaRegen: 1, manaMax: 20 }, p4: { skillDmg: 0.06 } },
@@ -821,7 +826,7 @@ global.RpgJob = (function () {
         console.error('[RPG직업] Lv.10·15·20 방어구 등록 실패: ' + eReg20)
       }
       // ── Lv.1 공용 방어구 4종 (2026-12-30) — kubejs:lv1_common_{helmet,chestplate,leggings,boots} 「초보 모험가」 ──
-      //   전 직업·무직 공용 · 필요 레벨 Lv.1 · 부위당 방어력 1(합계 4). 직업 제한이 없어 RpgJob.gearOf 에는 안 잡힌다.
+      //   전 직업·무직 공용 · 필요 레벨 Lv.1 · 부위별 [1,2,1,1] 합계 5. 직업 제한이 없어 RpgJob.gearOf 에는 안 잡힌다.
       //   RRPG 방어력 표는 RpgGearStats_Shared.commonArmorOf 가 LV1_COMMON 표를 읽는다.
       try {
         var C1 = J.LV1_COMMON
@@ -839,7 +844,7 @@ global.RpgJob = (function () {
           try { b1.maxStackSize(1) } catch (eS1) {}
           try { b1.rarity('common') } catch (eR1) {}
           var tip1 = 'RRPG 전 직업 공용 · 필요 레벨 Lv.1\n' +
-            'RRPG 차원에서 방어력이 적용됩니다 (직업 제한 없음 · 부위당 1).\n' +
+            'RRPG 차원에서 방어력이 적용됩니다 (직업 제한 없음 · 부위별 [1,2,1,1] 합계 5).\n' +
             'Lv.1~4 직업 선택 전 입문 세트 — 직업을 고르면 직업 전용 방어구가 더 강합니다.'
           try { b1.tooltip(Text.of(tip1)) } catch (eT1a) {
             try { b1.tooltip(tip1) } catch (eT1b) {}

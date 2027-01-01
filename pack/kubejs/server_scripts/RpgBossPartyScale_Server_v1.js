@@ -11,7 +11,7 @@
 //      항상 "원본 기본값 × 표 배율" 로만 계산하므로 중복 곱셈이 절대 없다.
 //       1인 ×1.00 / 2인 ×1.65 / 3인 ×2.30 / 4인 ×2.95 / 5인 ×3.60 / 6인 ×4.25 / 7인 ×4.90 / 8인 ×5.55
 //       공격력 1.00 / 1.12 / 1.24 / 1.36 / 1.48 / 1.60 / 1.72 / 1.84
-//       방어   +0   / +1.5 / +3.0 / +4.5 / +6.0 / +7.5 / +9.0 / +10.5
+//       방어   +0   / +2.0 / +4.0 / +6.0 / +8.0 / +10.0 / +12.0 / +14.0   (2027-01-01 +1.5→+2/인 · RRPG 방어력 = ARMOR_TOUGHNESS)
 //   ③ 단조 증가 — 도중 퇴장·사망으로 n 이 줄어도 이미 올라간 스케일은 절대 낮추지 않는다.
 //   ④ 원본 기본 스탯은 엔티티 persistentData 에 전투/개체당 최초 1회만 기록한다
 //      (raks_scale_base_hp · raks_scale_base_atk · raks_scale_base_armor · raks_scale_n).
@@ -34,7 +34,7 @@
 //      · 쫄/소환수는 태그로 제외. 추후 보스가 자체 스케일을 갖고 있으면
 //        global.RaksBossScale.registerAdapter(fn) 로 어댑터를 붙일 수 있다.
 //   ⑦ 상향될 때 반경 내 참가자에게 액션바 1줄:
-//      §6[레이드 보정] §f참가 4인 §7· §c체력 ×2.95 §7· §e공격력 ×1.36 §7· §b방어 +4.5
+//      §6[레이드 보정] §f참가 4인 §7· §c체력 ×2.95 §7· §e공격력 ×1.36 §7· §b방어 +6
 //   ⑧ 공개 API: global.RaksBossScale.getConfig() · calcMult(n) · getBossState(entity)
 //      (디버그: scanNow(server) · checkBossNow(server, level, entity) · registerAdapter(fn))
 //
@@ -62,7 +62,7 @@
     MAX_PLAYERS: 8,                                               // 8인 초과는 8인 상한으로 고정
     HP_PER_EXTRA: 0.65,                                           // 추가 1인당 체력 배율 +
     ATK_PER_EXTRA: 0.12,                                          // 추가 1인당 공격력 배율 +
-    ARMOR_PER_EXTRA: 1.5,                                         // 추가 1인당 방어(고정값) +
+    ARMOR_PER_EXTRA: 2.0,                                         // 추가 1인당 RRPG 방어(고정값) + (2027-01-01 def/(def+50) 개편 · 기존 1.5→2.0)
     TICK_PERIOD: 20,                                              // 주기 점검(틱 = 1초)
     SPAWN_DELAY_TICKS: 5,                                         // 스폰 감지 후 보스 스크립트 초기화 대기(틱)
     MESSAGE: true                                                 // 상향 안내 액션바
@@ -86,6 +86,9 @@
   var MOD_HP = 'raks:boss_party_scale_hp'
   var MOD_ATK = 'raks:boss_party_scale_atk'
   var MOD_ARMOR = 'raks:boss_party_scale_armor'
+  // 2027-01-01 RRPG 방어 개편 — 보스 RRPG 방어력 저장·동기화 채널. 바닐라 ARMOR 는 0으로 막고 이 속성에 방어력을 둔다.
+  //   (ARMOR 가 0이면 ARMOR_TOUGHNESS 는 바닐라 경감에 영향 없음 · RpgGearStats_Server 의 Pre(LOWEST) 훅이 def/(def+50) 적용)
+  var ATTR_DEF = 'ARMOR_TOUGHNESS'
 
   // ── 가상 체력 풀 키 (RpgBossSpore_Server_v1.js 와 동일) ─────────
   var VK_MAX = 'raks_boss_max_hp'
@@ -575,7 +578,7 @@
   // ── 원본 기본값 읽기 (새 전투·새 개체 최초 1회) ─────────────────
   function baseForNewState(ent, pd, mode, api, fight) {
     var out = { baseHp: 0, baseAtk: 0, baseArmor: 0, entryHpMult: 1, entryAtkMult: 1, entryN: 1 }
-    var arm = attrBaseValue(ent, 'ARMOR')
+    var arm = attrBaseValue(ent, ATTR_DEF)
     out.baseArmor = isFinite(arm) ? arm : 0
     if (mode === 'void' || mode === 'spore') {
       var eHp = safeNum(fight.hpMult, 1); if (!(eHp > 0)) eHp = 1
@@ -631,7 +634,7 @@
       if (curHpV > 0 && newHpV < 1) newHpV = 1
       if (newHpV > newMaxV) newHpV = newMaxV
       try { ent.setHealth(newHpV) } catch (eHV) {}
-      applyOurModifier(ent, 'ARMOR', MOD_ARMOR, armorAdd, OP_ADD)
+      applyOurModifier(ent, ATTR_DEF, MOD_ARMOR, armorAdd, OP_ADD)
       var bid = VOID_BOSSBAR_FALLBACK
       try { if (api && api.BOSSBAR_ID) bid = String(api.BOSSBAR_ID) } catch (eBV) {}
       runCmd(server, 'bossbar set ' + bid + ' max ' + newMaxV)
@@ -661,7 +664,7 @@
         fight.atkMult = atkMult
         fight.partySize = n
       }
-      applyOurModifier(ent, 'ARMOR', MOD_ARMOR, armorAdd, OP_ADD)
+      applyOurModifier(ent, ATTR_DEF, MOD_ARMOR, armorAdd, OP_ADD)
       try { if (api && typeof api.syncBossRealHp === 'function') api.syncBossRealHp(ent) } catch (eSync) {}
       var sbid = (slot && slot !== 'normal') ? (SPORE_BOSSBAR_BASE + '_' + slot) : SPORE_BOSSBAR_BASE
       runCmd(server, 'bossbar set ' + sbid + ' max ' + newMaxS)
@@ -681,7 +684,7 @@
       pdPutNum(pd, VK_MAX, newVM)
       pdPutNum(pd, VK_HP, newVHP)
       applyOurModifier(ent, 'ATTACK_DAMAGE', MOD_ATK, atkMult - 1, OP_MULT_BASE)
-      applyOurModifier(ent, 'ARMOR', MOD_ARMOR, armorAdd, OP_ADD)
+      applyOurModifier(ent, ATTR_DEF, MOD_ARMOR, armorAdd, OP_ADD)
       return
     }
     // 기본(속성 보스) — 드래곤 · 추후 신규 보스
@@ -692,7 +695,7 @@
     if (ratioA > 1) ratioA = 1
     applyOurModifier(ent, 'MAX_HEALTH', MOD_HP, hpMult - 1, OP_MULT_BASE)
     applyOurModifier(ent, 'ATTACK_DAMAGE', MOD_ATK, atkMult - 1, OP_MULT_BASE)
-    applyOurModifier(ent, 'ARMOR', MOD_ARMOR, armorAdd, OP_ADD)
+    applyOurModifier(ent, ATTR_DEF, MOD_ARMOR, armorAdd, OP_ADD)
     var newMaxA = getMaxHpOf(ent)
     var newHpA = ratioA * newMaxA
     if (curHpA > 0 && newHpA < 1) newHpA = 1
@@ -710,13 +713,13 @@
       var expArm = st.baseArmor + st.armorAdd
       var curMax = getMaxHpOf(ent)
       var curAtk = attrCurValue(ent, 'ATTACK_DAMAGE')
-      var curArm = attrCurValue(ent, 'ARMOR')
+      var curArm = attrCurValue(ent, ATTR_DEF)
       var driftHp = Math.abs(curMax - expMax) > Math.max(0.5, expMax * 0.005)
       var driftAtk = isFinite(curAtk) && Math.abs(curAtk - expAtk) > Math.max(0.05, Math.abs(expAtk) * 0.005)
       var driftArm = isFinite(curArm) && Math.abs(curArm - expArm) > 0.05
       if (driftHp && st.hpMult > 1.000001) applyOurModifier(ent, 'MAX_HEALTH', MOD_HP, st.hpMult - 1, OP_MULT_BASE)
       if (driftAtk && st.atkMult > 1.000001) applyOurModifier(ent, 'ATTACK_DAMAGE', MOD_ATK, st.atkMult - 1, OP_MULT_BASE)
-      if (driftArm && st.armorAdd > 0.000001) applyOurModifier(ent, 'ARMOR', MOD_ARMOR, st.armorAdd, OP_ADD)
+      if (driftArm && st.armorAdd > 0.000001) applyOurModifier(ent, ATTR_DEF, MOD_ARMOR, st.armorAdd, OP_ADD)
       var hpNow = getHpOf(ent)
       var maxNow = getMaxHpOf(ent)
       if (maxNow > 0 && hpNow > maxNow) setHealthSafe(ent, maxNow)
@@ -725,9 +728,9 @@
     // void · spore · virtual — 체력·공격은 각 보스 스크립트/API 가 유지, 방어 모디파이어만 보정
     if (st.armorAdd > 0.000001) {
       var expArm2 = st.baseArmor + st.armorAdd
-      var curArm2 = attrCurValue(ent, 'ARMOR')
+      var curArm2 = attrCurValue(ent, ATTR_DEF)
       if (!isFinite(curArm2) || Math.abs(curArm2 - expArm2) > 0.05) {
-        applyOurModifier(ent, 'ARMOR', MOD_ARMOR, st.armorAdd, OP_ADD)
+        applyOurModifier(ent, ATTR_DEF, MOD_ARMOR, st.armorAdd, OP_ADD)
       }
     }
   }
@@ -841,7 +844,7 @@
       }
       needBaseWrite = true
       // 새 전투·모드 전환 — 이전 모드가 남긴 우리 모디파이어를 먼저 걷어낸다(이중 곱셈 0)
-      removeOurModifier(ent, 'ARMOR', MOD_ARMOR)
+      removeOurModifier(ent, ATTR_DEF, MOD_ARMOR)
       if (mode !== 'attr') removeOurModifier(ent, 'MAX_HEALTH', MOD_HP)
       if (mode !== 'attr' && mode !== 'virtual') removeOurModifier(ent, 'ATTACK_DAMAGE', MOD_ATK)
     }
@@ -900,7 +903,7 @@
       maxHp: getMaxHpOf(ent),
       hp: getHpOf(ent),
       attack: attrCurValue(ent, 'ATTACK_DAMAGE'),
-      armor: attrCurValue(ent, 'ARMOR')
+      armor: attrCurValue(ent, ATTR_DEF)
     }
     try {
       if (st.mode === 'spore' || st.mode === 'virtual') {

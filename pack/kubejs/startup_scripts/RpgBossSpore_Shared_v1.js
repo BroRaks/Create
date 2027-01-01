@@ -4,7 +4,7 @@
 // ── 무엇 ────────────────────────────────────────────────────────
 //   · 늪지(4구역) 동쪽 해안 보스 텔포진 (500, 38) → 외해 「균사체 심장부」 아레나(원형 r24 · 벽/배리어)로 입장.
 //   · 보스: raks_mobs:spore_lord (전용 모드 몹 · GeckoLib 3D 「균사체 공포 기사왕」 · Player 전용 타겟 · MAX_HEALTH 16000)
-//       HP 16,000(가상 풀 · 실제 엔티티 1024) · 방어 4 · 넉백 저항 0.8 · 철 주괴 회복 차단 · 블록 파괴 0
+//       HP 16,000(가상 풀 · 실제 엔티티 1024) · RRPG 방어 쉬움 8 / 보통 12 / 어려움 18 (def/(def+50) 13.8/19.4/26.5%) · 넉백 저항 0.8 · 철 주괴 회복 차단 · 블록 파괴 0
 //       태그 rrpg_boss · rrpg_boss_spore · persistentData raks_rpg_mob_level=20 / zone=4 / kind='boss'
 //   · 1페이즈(100→50%): 포자 내려찍기 · 균사 뿌리 휩쓸기 · 독포자 탄막
 //     광폭화(50%): 2초 무적 포효 + 진홍/네온 마젠타 파티클 전환 → 포자 소환 · 균사 지진 · 광역 포자 폭발
@@ -41,7 +41,7 @@ global.RpgBossSpore = (function () {
     zone: 4,
     kind: 'boss',
     hp: 16000,
-    armor: 4,
+    armor: 8,                  // 기본값(쉬움) — 실제 적용은 DUNGEON.diffs[diff].armor (2027-01-01)
     knockbackResist: 1.0,
     blockBreak: 0,
     exp: 2640,
@@ -259,7 +259,7 @@ global.RpgBossSpore = (function () {
       easy: {
         id: 'easy', name: '쉬움', en: 'Easy',
         fee: 0, hpMult: 0.55, dmgMult: 0.60, rewardMult: 0.7,
-        levelReq: 15,
+        levelReq: 15, armor: 8,        // RRPG 방어 8 → 13.8% 경감 (def/(def+50))
         minPower: 3500, recPower: 4500,
         hp: 8800, exp: 1980,
         rewards: [
@@ -275,7 +275,7 @@ global.RpgBossSpore = (function () {
       normal: {
         levelReq: 20,
         id: 'normal', name: '보통', en: 'Normal',
-        fee: 31000, hpMult: 1.0, dmgMult: 1.0, rewardMult: 1.0,
+        fee: 31000, hpMult: 1.0, dmgMult: 1.0, rewardMult: 1.0, armor: 12,   // RRPG 방어 12 → 19.4% 경감
         minPower: 5000, recPower: 6500,
         hp: 16000, exp: 2640,
         rewards: [
@@ -290,7 +290,7 @@ global.RpgBossSpore = (function () {
       },
       hard: {
         id: 'hard', name: '어려움', en: 'Hard',
-        levelReq: 20,
+        levelReq: 20, armor: 18,       // RRPG 방어 18 → 26.5% 경감
         fee: 45000, hpMult: 1.75, dmgMult: 1.35, rewardMult: 1.6,
         minPower: 7500, recPower: 9000,
         hp: 28000, exp: 3960,

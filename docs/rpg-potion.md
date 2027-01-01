@@ -28,8 +28,8 @@ RRPG 전투 중 **우클릭으로 즉시 회복**하는 짧은 쿨타임 물약 
 | `potion_mp_minor` | 하급 마나 물약 | 마나 +25 즉시 회복 | 12초 | 일반 |
 | `potion_mp_mid` | 중급 마나 물약 | 마나 +45 즉시 회복 | 15초 | 고급 |
 | `potion_mp_major` | 상급 마나 물약 | 마나 +80 즉시 회복 | 20초 | 희귀 |
-| `potion_tonic_power` | 전투의 비약 | 60초간 공격력 +3 | 25초 | 희귀 |
-| `potion_tonic_guard` | 수호의 비약 | 60초간 방어력 +4 | 25초 | 희귀 |
+| `potion_tonic_power` | 전투의 비약 | 60초간 공격력 **+5** (2027-01-01 +3→+5) | 25초 | 희귀 |
+| `potion_tonic_guard` | 수호의 비약 | 60초간 방어력 **+8** (2027-01-01 +4→+8) | 25초 | 희귀 |
 
 - **쿨타임은 종류끼리 공유**한다: 체력 물약 3종이 `raks_potion_cd_heal` 하나, 마나 3종이 `_mana` 하나,
   비약 2종이 `_tonic` 하나. 상급 체력 물약을 쓰면 하급/중급 체력 물약도 쿨타임 중.
@@ -38,7 +38,7 @@ RRPG 전투 중 **우클릭으로 즉시 회복**하는 짧은 쿨타임 물약 
 - 체력/마나가 이미 가득 차 있으면 소모하지 않고 "이미 가득" 안내만 띄운다.
 - 마나 물약은 **전 직업** 사용 가능(2026-12-22 전 직업 마나 통일). 직업이 없으면 사용할 수 없다.
   상한은 RpgJob 과 같은 `J.manaMax(level)` (+법사가 지팡이를 들었으면 20). 물약을 들고 있는 동안은 지팡이를 놓은 상태라 법사 최대치 120 기준.
-- **전투 비약**은 속성 모디파이어 `raks:potion_atk`(ATTACK_DAMAGE +3) / `raks:potion_armor`(ARMOR +4)로
+- **전투 비약**은 속성 모디파이어 `raks:potion_atk`(ATTACK_DAMAGE **+5**) / `raks:potion_armor`(ARMOR **+8**)로
   적용하며, 종료 시각은 `raks_potion_atk_until` / `raks_potion_armor_until` (ms).
   60초가 지나거나 RRPG 차원을 벗어나면 1초 점검(20틱)에서 즉시 떼고, 만료 시 액션바로 알린다.
 - 효과음 `BLOCK_BREWING_STAND_BREW`(체력) · `BLOCK_ENCHANTMENT_TABLE_USE`(마나) · `BLOCK_BEACON_ACTIVATE`(비약),

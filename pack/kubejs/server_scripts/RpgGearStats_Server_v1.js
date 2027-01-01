@@ -9,17 +9,20 @@
 //      RRPG 공식 값(RpgGearStats.weaponAttack)으로 바꾼다.
 //      모디파이어 id `raks:gear_atk` = RRPG 공격력 − 바닐라 총 공격력.
 //      힘·직업 무기 보너스·장신구·물약·강화 등 기존 RRPG 보정은 그대로 위에 더해진다.
-//   2) 방어력: 직업 갑옷 + 바닐라 철·다이아·네더라이트 방어구 + Lv.1 공용 방어구가 RRPG 방어력을 준다 (2026-12-23 · 2026-12-30).
-//      - 직업 갑옷(RpgJob): 해당 직업이 그 티어 필요 레벨(Lv.5/10/15/20) 이상으로 입을 때만 직업별 목표 방어력
-//      - 바닐라 철·다이아·네더라이트 방어구: 부위당 철 1 · 다이아 2 · 네더라이트 3
-//      - Lv.1 공용 방어구(kubejs:lv1_common_*, 2026-12-30): 전 직업·무직 공용 · 필요 레벨 Lv.1 · 부위당 1 (합계 4)
-//        (4부위 합계 4/8/12 · 공용 4, 레벨 미달 부위는 0 — RpgGearStats_Shared.hasRrpgTableArmor/rrpgTableArmorDefenseOf)
+//   2) 방어력: 직업 갑옷 + 바닐라 철·다이아·네더라이트 방어구 + Lv.1 공용 방어구가 RRPG 방어력을 준다 (2026-12-23 · 2026-12-30 · 2027-01-01).
+//      - 직업 갑옷(RpgJob): 해당 직업이 그 티어 필요 레벨(Lv.5/10/15/20) 이상으로 입을 때만 직업별 목표 방어력 (2027-01-01 새 표)
+//      - 바닐라 철·다이아·네더라이트 방어구: 부위당 철 2 · 다이아 4 · 네더라이트 6 (K=50 비례 2배)
+//      - Lv.1 공용 방어구(kubejs:lv1_common_*, 2026-12-30): 전 직업·무직 공용 · 필요 레벨 Lv.1 · [1,2,1,1] (합계 5)
+//        (4부위 합계 8/16/24 · 공용 5, 레벨 미달 부위는 0 — RpgGearStats_Shared.hasRrpgTableArmor/rrpgTableArmorDefenseOf)
 //      - 그 외 일반·모드 방어구(가죽·사슬·금·거북 등딱지 등)는 입은 부위의 ARMOR·
 //        ARMOR_TOUGHNESS 기여를 전부 빼서 외형만으로 만든다 (강화분 포함).
 //      남은 ARMOR 합(직업 보정·물약·장신구) + ARMOR_TOUGHNESS × 0.5 + 바닐라 표 방어력 합을
 //      RRPG 방어력으로 읽고, ARMOR · ARMOR_TOUGHNESS 속성은 0으로 막는다
 //      (바닐라 경감 공식이 두 번 걸리지 않게). KNOCKBACK_RESISTANCE 는 RRPG 값으로 대체.
-//      받는 피해는 LivingDamageEvent$Pre(LOWEST)에서 RRPG 방어력 경감식을 적용한다.
+//      받는 피해는 LivingDamageEvent$Pre(LOWEST)에서 RRPG 방어력 경감식(def/(def+50))을 적용한다.
+//      · RRPG 몹·보스(2027-01-01): 몹·보스의 RRPG 방어력은 ARMOR_TOUGHNESS 속성에 저장되고(바닐라 ARMOR 는 0 —
+//        바닐라 공식은 큰 타격에서 효율이 떨어진다), 같은 LivingDamageEvent$Pre(LOWEST) 훅이 같은 def/(def+50)
+//        곡선으로 경감한다. RRPG 차원(kubejs:rrpg · 보스 차원 kubejs:rrpg_boss)에서만 — 생활 월드 몹은 건드리지 않는다.
 //   3) 원거리: RRPG에서 플레이어가 쏜 투사체(활·석궁·삼지창·궁수 무기) 피해를
 //      RRPG 원거리 기본치 + 비무기 보정으로 다시 계산한다 (beforeHurt — RpgJob 궁수 패시브보다 먼저).
 //   4) 바닐라 장비 레벨 제한(2026-12-22 추가 — RRPG 차원에서만):
@@ -355,7 +358,7 @@
     try { p.displayClientMessage(Text.of(String(r.message)), true) } catch (e) {}
   }
 
-  // ── 일반·모드 방어구 — RRPG에서는 외형만 (기여 0) + 철·다이아·네더라이트 부위당 1/2/3 ──
+  // ── 일반·모드 방어구 — RRPG에서는 외형만 (기여 0) + 철·다이아·네더라이트 부위당 2/4/6 ──
   var ARMOR_PROP = ['', 'headArmorItem', 'chestArmorItem', 'legsArmorItem', 'feetArmorItem']
   var ARMOR_SLOT_NAMES = ['', 'HEAD', 'CHEST', 'LEGS', 'FEET']
   function wornArmorStack(p, slot) {
@@ -390,7 +393,7 @@
   // 타 직업·무직이면 기본 방어력 상쇄까지 이미 ARMOR 모디파이어로 맞춰 둔다.
   // (여기서 또 빼면 타 직업 갑옷이 음수가 된다)
   // 부위가 어긋나게 입은 직업 갑옷(예: 투구를 가슴 칸에)은 일반 갑옷으로 본다.
-  // 바닐라 철·다이아·네더라이트 부위는 RRPG 방어력(부위당 1/2/3)을 rrpgDef 에 더한다.
+  // 바닐라 철·다이아·네더라이트 부위는 RRPG 방어력(부위당 2/4/6)을 rrpgDef 에 더한다.
   // 레벨 미달 부위는 vanillaArmorDefenseOf 가 0을 돌려 그 부위만 0으로 계산된다.
   function nonJobArmorOf(p, level) {
     var out = { armor: 0, tough: 0, rrpgDef: 0, list: [] }
@@ -496,7 +499,7 @@
     var blocked = nonJobArmorOf(p, lv)
     // 바닐라 ARMOR/방어강도 속성은 전부 0으로 막는다(바닐라 경감 차단).
     // RRPG 방어력 계산에서는 일반·모드 방어구 기여를 빼고 직업 갑옷 몫만 남기며,
-    // 바닐라 철·다이아·네더라이트 방어구는 부위당 1/2/3(blocked.rrpgDef)을 더한다.
+    // 바닐라 철·다이아·네더라이트 방어구는 부위당 2/4/6(blocked.rrpgDef)을 더한다.
     var rawArmor = GS.round2(armorTotal - curArmorMod)
     var rawTough = GS.round2(toughTotal - curToughMod)
     var baseKb = GS.round2(kbTotal - curKbMod)
@@ -798,11 +801,22 @@
     } catch (e) {}
     return false
   }
+  // RRPG 몹·보스 방어력 — 2027-01-01 새 채널: ARMOR_TOUGHNESS 속성 값 = RRPG 방어력(def).
+  //   바닐라 ARMOR 는 RRPG 몹·보스에게 0으로 막혀 있다(RpgLevel_Server · 각 보스 스크립트) → 바닐라 경감 0.
+  //   ARMOR_TOUGHNESS 는 ARMOR 가 0이면 바닐라 공식에 아무 영향을 주지 않으므로 저장·클라 동기화(체력바 표시)에만 쓴다.
+  function mobDefenseValue(ent) {
+    var holder = attrHolder('ARMOR_TOUGHNESS')
+    if (!holder) return 0
+    var v = 0
+    try { v = Number(ent.getAttributeValue(holder)) } catch (e0) { v = 0 }
+    if (!isFinite(v) || v <= 0) return 0
+    return v
+  }
   function onDamagePreLowest(event) {
     var target = null
     try { target = event.getEntity() } catch (e0) {}
     if (!target) { try { target = event.entity } catch (e1) {} }
-    if (!target || !isPlayerLike(target)) return
+    if (!target) return
     if (entityDimId(target) !== DIM) return
     var source = null
     try { source = event.getSource() } catch (e2) {}
@@ -810,7 +824,15 @@
     if (bypassesArmor(source)) return
     var dmg = damageOfPre(event)
     if (!(dmg > 0)) return
-    // 때마다 최신 장비 기준으로 방어력 갱신 (장비 교체 직후도 바로 반영)
+    // ── 플레이어가 아닌 RRPG 몹·보스: ARMOR_TOUGHNESS = RRPG 방어력 → 같은 def/(def+50) 곡선 ──
+    if (!isPlayerLike(target)) {
+      var mdef = mobDefenseValue(target)
+      if (mdef <= 0) return
+      var mout = GS.applyDefense(dmg, mdef)
+      if (mout > 0 && Math.abs(mout - dmg) > 0.0001) setDamagePre(event, mout)
+      return
+    }
+    // ── 플레이어: 때마다 최신 장비 기준으로 방어력 갱신 (장비 교체 직후도 바로 반영) ──
     var st = refreshPlayer(target, false)
     var def = (st && st.snap) ? Number(st.snap.def) || 0 : 0
     if (def <= 0) return
@@ -962,5 +984,5 @@
   GS.srv.blockedArmorOf = nonJobArmorOf // 구 이름 호환 (QA/다른 스크립트)
   GS.srv.vanillaWeaponRestriction = vanillaWeaponRestriction
 
-  console.info(TAG + ' 로드 완료 — RRPG 차원에서만 장비 공격력(바닐라 검·삼지창 고정 하향·커스텀 표 유지) · 방어력(직업 갑옷 + 철·다이아·네더라이트 부위당 1/2/3, 방어+강도×' + GS.TOUGHNESS_TO_DEF + ' → def/(def+' + GS.DR_K + ') 최대 ' + Math.round(GS.DR_MAX * 100) + '%) · 바닐라 장비 레벨 제한 별도 계산 · 생활 월드는 바닐라 유지')
+  console.info(TAG + ' 로드 완료 — RRPG 차원에서만 장비 공격력(바닐라 검·삼지창 고정 하향·커스텀 표 유지) · 방어력(직업 갑옷 + 철·다이아·네더라이트 부위당 2/4/6, 방어+강도×' + GS.TOUGHNESS_TO_DEF + ' → def/(def+' + GS.DR_K + ') 최대 ' + Math.round(GS.DR_MAX * 100) + '%) · RRPG 몹·보스 방어(ARMOR_TOUGHNESS → def/(def+' + GS.DR_K + ')) · 바닐라 장비 레벨 제한 별도 계산 · 생활 월드는 바닐라 유지')
 })()

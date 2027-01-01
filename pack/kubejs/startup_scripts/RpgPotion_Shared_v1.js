@@ -6,7 +6,7 @@
 //   · 쿨타임은 같은 종류끼리 공유한다:
 //       체력 물약 12 / 15 / 20초  ·  마나 물약 12 / 15 / 20초  ·  전투 비약 25초
 //     (한 종류를 쓰면 그 종류의 쿨타임이 돌아간다 — 저장 키 raks_potion_cd_<heal|mana|tonic>)
-//   · 전투 비약: 60초간 공격력 +3(전투의 비약) / 방어력 +4(수호의 비약).
+//   · 전투 비약: 60초간 공격력 +5(전투의 비약 · 2027-01-01 방어 개편 밸런스로 +3→+5) / 방어력 +8(수호의 비약 · +4→+8).
 //   · 16×16 픽셀아트 아이콘 + 모델 + 한국어 툴팁. 제작 레시피 없음.
 //
 //   ※ startup 파일이라 바꾸면 게임을 "재시작"해야 적용됩니다.
@@ -53,12 +53,12 @@ global.RpgPotion = (function () {
     { id: 'kubejs:potion_mp_major', base: 'potion_mp_major', cat: 'mana', effect: 'mp', value: 80,
       cooldownMs: 20000, cooldownSec: 20, tier: 'rare', name: '상급 마나 물약', en: 'Major Mana Potion',
       desc: '금빛 마개를 두른 고급 물약. 마나가 크게 차오른다.' },
-    { id: 'kubejs:potion_tonic_power', base: 'potion_tonic_power', cat: 'tonic', effect: 'atk', value: 3,
+    { id: 'kubejs:potion_tonic_power', base: 'potion_tonic_power', cat: 'tonic', effect: 'atk', value: 5,
       cooldownMs: 25000, cooldownSec: 25, tier: 'rare', name: '전투의 비약', en: 'Tonic of Battle',
-      desc: '60초간 공격력이 +3 오른다. 주황빛이 불꽃처럼 일렁인다.' },
-    { id: 'kubejs:potion_tonic_guard', base: 'potion_tonic_guard', cat: 'tonic', effect: 'armor', value: 4,
+      desc: '60초간 공격력이 +5 오른다. 주황빛이 불꽃처럼 일렁인다.' },
+    { id: 'kubejs:potion_tonic_guard', base: 'potion_tonic_guard', cat: 'tonic', effect: 'armor', value: 8,
       cooldownMs: 25000, cooldownSec: 25, tier: 'rare', name: '수호의 비약', en: 'Tonic of Warding',
-      desc: '60초간 방어력이 +4 오른다. 옥빛이 방패처럼 번들거린다.' }
+      desc: '60초간 방어력이 +8 오른다. 옥빛이 방패처럼 번들거린다.' }
   ]
 
   var BY_ID = {}
@@ -111,7 +111,7 @@ global.RpgPotion = (function () {
   function tierColor(t) { return TIER_COLOR[String(t || '')] || '§f' }
   function cooldownKey(potion) { return CD_KEY_PREFIX + potion.cat }
 
-  // 효과 한 줄 — '체력 8 즉시 회복' / '마나 25 즉시 회복' / '60초간 공격력 +3' / '60초간 방어력 +4'
+  // 효과 한 줄 — '체력 8 즉시 회복' / '마나 25 즉시 회복' / '60초간 공격력 +5' / '60초간 방어력 +8'
   function effectText(potion) {
     if (!potion) return ''
     if (potion.effect === 'hp') return '체력 +' + potion.value + ' 즉시 회복'

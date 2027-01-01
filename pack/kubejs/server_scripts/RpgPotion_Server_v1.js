@@ -8,11 +8,11 @@
 //   · 우클릭(주손) → 효과 적용 → 1개 소모 → 같은 종류의 쿨타임 시작.
 //       체력 물약: 체력 +8 / +16 / +28 즉시 회복 · 12 / 15 / 20초 (같은 체력 물약끼리 공유)
 //       마나 물약: 마나 +25 / +45 / +80 즉시 회복 · 12 / 15 / 20초 (전 직업, 최대치에서 멈춤)
-//       전투 비약: 60초간 공격력 +3(전투의 비약) / 방어력 +4(수호의 비약) · 25초 공유
+//       전투 비약: 60초간 공격력 +5(전투의 비약 · 2027-01-01 +3→+5) / 방어력 +8(수호의 비약 · +4→+8) · 25초 공유
 //   · 이미 가득 찬 체력/마나, 직업이 없는 경우의 마나 물약은 소모하지 않고 안내만 한다.
 //   · 쿨타임은 persistentData long `raks_potion_cd_<heal|mana|tonic>`(종료 ms).
 //     비약 효과 종료 시각은 `raks_potion_atk_until` · `raks_potion_armor_until`.
-//     속성 모디파이어 id: raks:potion_atk(ATTACK_DAMAGE +3) · raks:potion_armor(ARMOR +4).
+//     속성 모디파이어 id: raks:potion_atk(ATTACK_DAMAGE +5) · raks:potion_armor(ARMOR +8).
 //   · 비약 효과는 RRPG 차원을 벗어나거나 시간이 끝나면 즉시 뗀다.
 //
 //   Rhino 규칙: var 만 · 화살표 함수/템플릿 금지.

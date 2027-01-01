@@ -30,6 +30,9 @@ global.RpgBossVoid = (function () {
 
   // ── 보스 스펙 ───────────────────────────────────────────────────
   //   원본 BOMD 기본값: HP 350 · 방어 4 · 공격 12 · 넉백 저항 10 · 경험치 1000
+  //   2027-01-01 RRPG 방어 개편 — 보스 방어력은 난이도별 DIFFS[].armor (쉬움 8 · 보통 12 · 어려움 18)를 쓴다.
+  //     def/(def+50) 곡선 → 13.8% / 19.4% / 26.5% · 인원 스케일 +2/인 (RpgBossPartyScale_Server_v1.js).
+  //     BOSS.armor 는 난이도 표를 못 읽을 때의 기본값(쉬움 8).
   //   → Lv.20 초반 보스(균사체 포자 군주 16,000 HP · 4구역 늪지 후반 보스)보다 가벼운 첫 Lv.20 관문으로 튜닝.
   //   · 실제 최대 체력은 엔티티 MAX_HEALTH 속성(raks_mobs 가 상한 1,000,000 으로 확장)에 직접 준다.
   //   · 처치 경험치는 RpgLevel(rrpg_boss 태그 · 레벨 20 · kind boss)이 자동 지급 (2,640).
@@ -44,7 +47,7 @@ global.RpgBossVoid = (function () {
     kind: 'boss',
     hp: 9000,
     attack: 12,
-    armor: 4,
+    armor: 8,                  // 기본값(쉬움) — 실제 적용은 DIFFS[diff].armor
     knockbackResist: 10.0,
     followRange: 64,
     exp: 2640,
@@ -194,12 +197,14 @@ global.RpgBossVoid = (function () {
   //   피해 공식 (2027-01-01 정리): 최종 피해 = attack × dmgMult × 파티 atkMult × (VB-3 만 0.9)
   //     · 서버 startFight 가 attack × dmgMult × atkMult 를 한 번만 계산해 FIGHT.atk 로 두고
   //       그 값을 ATTACK_DAMAGE 속성(원작 BOMD 패턴)과 vbMotionHit(VB-2 · VB-3)가 함께 쓴다 — 난이도·인원수 배율은 어느 패턴이든 정확히 1회.
-  //     · 쉬움 1인 = 7.5 × 0.60 = 4.5 · 보통 1인 = 12 × 1.00 = 12 · 어려움 1인 = 16 × 1.35 = 21.6
+  //     · 쉬움 1인 = 7.5 × 0.80 = 6.0 · 보통 1인 = 14 × 1.00 = 14 · 어려움 1인 = 16 × 1.50 = 24.0
+  //     · 2027-01-01 방어 개편 밸런스 — 플레이어 방어(def/(def+50)) 상승분만큼 보스 공격·HP 를 재조정
+  //       (쉬움 dmgMult 0.60→0.80 · 보통 attack 12→14 · 어려움 dmgMult 1.35→1.50 · HP 보통 9000→7500 · 어려움 15000→11500)
   //     ※ dmgMult 는 '추가' 피해 배율이다 — attack 은 dmgMult 적용 전 난이도 기본 공격력.
   var DIFFS = {
     easy: {
       id: 'easy', name: '쉬움', en: 'Easy',
-      levelReq: 15, hp: 5000, attack: 7.5, dmgMult: 0.60, gold: 7000,
+      levelReq: 15, hp: 5000, attack: 7.5, dmgMult: 0.80, gold: 7000, armor: 8,     // RRPG 방어 8 → 13.8% 경감 · ATK 7.5×0.80=6.0 (Lv.20 4직업 15/8/7/7방 컷)
       motions: {
         bloomCoil: false,
         petal: { enabled: false, cooldownTicks: 0, rageCooldownTicks: 0 },
@@ -213,7 +218,7 @@ global.RpgBossVoid = (function () {
     },
     normal: {
       id: 'normal', name: '보통', en: 'Normal',
-      levelReq: 20, hp: 9000, attack: 12, dmgMult: 1.00, gold: 12000,
+      levelReq: 20, hp: 7500, attack: 14, dmgMult: 1.00, gold: 12000, armor: 12,    // RRPG 방어 12 → 19.4% · ATK 14.0 (Lv.25 7/4/4/4방 컷) · HP 9000→7500 (실효 체력 유지)
       motions: {
         bloomCoil: true,
         petal: { enabled: true, cooldownTicks: 240, rageCooldownTicks: 180 },
@@ -228,7 +233,7 @@ global.RpgBossVoid = (function () {
     },
     hard: {
       id: 'hard', name: '어려움', en: 'Hard',
-      levelReq: 20, hp: 15000, attack: 16, dmgMult: 1.35, gold: 20000,
+      levelReq: 20, hp: 11500, attack: 16, dmgMult: 1.50, gold: 20000, armor: 18,   // RRPG 방어 18 → 26.5% · ATK 16×1.50=24.0 (Lv.30 5/3/3/2방 컷) · HP 15000→11500
       motions: {
         bloomCoil: true,
         petal: { enabled: true, cooldownTicks: 180, rageCooldownTicks: 140 },

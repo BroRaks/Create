@@ -758,7 +758,7 @@
 
   // 장비 수치 — 카드 상단 표에 올린다.
   //   바닐라 장비(minecraft:): 차원과 무관하게 바닐라 실제 수치만 — RRPG 공식값(검 1.5~3.5·
-  //     원거리 2.0/2.5·도구 1·부위당 방어력 1/2/3)은 표시하지 않는다
+  //     원거리 2.0/2.5·도구 1·부위당 방어력 2/4/6)은 표시하지 않는다
   //   커스텀 RRPG 장비: RRPG 차원은 RpgGearStats 공식 값([공격력] · [방어력] 줄), 생활 월드는 바닐라 속성 값
   //   공격 속도는 공용 표(RpgGearStats.attackSpeedOf), 활은 초당 발수(RpgBowSpeed)
   function rrpgStatsOf(info) {
@@ -1021,7 +1021,7 @@
       rows.push({ label: '내구도', value: String(info.dur) + ' / ' + String(info.durMax), color: durColor(info.dur, info.durMax) })
     }
     if (info.enh > 0) {
-      // 공격력·방어력은 단계당 +0.5 고정값이다 (% 아님). 채굴 속도만 % 다.
+      // 강화 보너스는 고정값이다 (% 아님) — 공격력 +0.8/단계 · 방어력 +1.0/단계 (2027-01-01). 채굴 속도만 % 다.
       parts = []
       if (b.atk > 0) parts.push('공격력 +' + pct2(b.atk))
       if (b.armor > 0) parts.push('방어력 +' + pct2(b.armor))

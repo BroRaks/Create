@@ -43,7 +43,7 @@ NeoForge 1.21.1 / KubeJS 2101.7.2 · EMF 3.3.16 / ETF 7.2.9 기준.
   2페이즈 진입은 가상 `bossHp <= 8,000` 에서만.
 - CustomName `'균사체 포자 군주'` 유지(EMF `name.1` 매칭) + **`CustomNameVisible:0b` / `setCustomNameVisible(false)`** 로 바닐라 흰 이름표 중복 제거.
   RpgLevel 이 RRPG 몹 전체에 `setCustomNameVisible(false)` 를 주기적으로 보장한다(CustomName 은 지우지 않음).
-- 방어 4 · 넉백 저항 0.8 · 철 주괴 회복(상호작용) 차단 · 블록 파괴 0
+- 방어 **8 / 12 / 18** (RRPG `def/(def+50)` → 13.8% / 19.4% / 26.5% · `ARMOR_TOUGHNESS` 저장 · 바닐라 `ARMOR` 0 · 2027-01-01) + 레이드 **+2/인** · 넉백 저항 0.8 · 철 주괴 회복(상호작용) 차단 · 블록 파괴 0
 - RpgLevel: `rrpg_boss` 는 레벨 대상(이름표·처치 경험치)이되 체력 배수를 덧붙이지 않는다(고유 HP 유지).
   처치 경험치 = 보스 ×20 → Lv.20 기준 2,640 (파티 50% 공유). RpgBossMeter 딜 미터 자동 연동.
 

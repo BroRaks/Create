@@ -12,10 +12,11 @@
 //        · 원작 기믹 유지: 거대 도끼 내려찍기(전방 40° · 1.5배) · 3연속 회전 베기 · 발구르기 · 도끼가 박힌 동안(취약) 등 뒤에서만 피해
 //        · alwaysActive:1b + active:1b 로 항상 활성 — 원작의 '비활성 시 체력 회복(0.3/tick)'은 활성 유지로 발생하지 않는다(LivingHealEvent 불필요).
 //        · 원작 hurt() 무적/등 뒤 판정은 건드리지 않고, 체력·공격력·방어 속성만 우리 Lv.20 난이도(쉬움/보통/어려움)로 덮어쓴다.
-//   ③ 난이도 3단계 — 쉬움(기본) 7,000 HP · ATK 12 · 방어 4 / 보통 12,000 HP · ATK 18 · 방어 6 / 어려움 19,000 HP · ATK 26 · 방어 8
+//   ③ 난이도 3단계 — 쉬움(기본) 7,000 HP · ATK 12 · 방어 8 / 보통 12,000 HP · ATK 18 · 방어 12 / 어려움 19,000 HP · ATK 26 · 방어 18
+//        (2027-01-01 RRPG 방어 개편 · def/(def+50) → 13.8% / 19.4% / 26.5% · 방어는 ARMOR_TOUGHNESS 저장 · 바닐라 ARMOR 0)
 //        · 2026-12-31 난이도별 패턴 발동 시간 단축 — 쉬움 ×1.00(현행 유지) · 보통 ×0.85(−15%) · 어려움 ×0.72(−28%) (SPIN·KN-1~4 쿨타임·유예·발동 확률 · 모션 duration/키프레임은 무변경)
 //   ④ 인원수 스케일링 — 기존 공용 RpgBossPartyScale_Server_v1.js 가 rrpg_boss 태그 + kubejs:rrpg_boss 차원을 자동 감지(어댑터 없음 = 속성 모드)
-//        → 2인 ×1.65 HP / ×1.12 ATK / +1.5 방어 … 8인 ×5.55 / ×1.84 / +10.5 (보스바 max·value 는 이 스크립트가 실제 최대 체력 기준으로 매 10틱 동기화)
+//        → 2인 ×1.65 HP / ×1.12 ATK / +2 방어 … 8인 ×5.55 / ×1.84 / +14 (2027-01-01 +1.5→+2/인 · 보스바 max·value 는 이 스크립트가 실제 최대 체력 기준으로 매 10틱 동기화)
 //   ⑤ 승리 — 처치 알림 · 난이도별 보상(강화석·마력 결정·성공률 보석·파괴 방지석·골드) · 첫 처치 확정 보상 · rrpg_boss_cleared(전직 해금) 플래그 ·
 //        80틱(4초) 뒤 입장했던 자리로 복귀 · 60초 재정비 쿨다운
 //   ⑥ 실패 정리 — 제한 시간 10분 · 전원 이탈 · 전멸 시 보스·보스바 정리 · 아레나 내 경험치 구슬(experience_orb) 생성 차단
@@ -108,7 +109,7 @@
   var DIFFS = {
     easy: {
       id: 'easy', name: '쉬움', en: 'Easy',
-      hp: 7000, atk: 12, armor: 4, gold: 5000,
+      hp: 7000, atk: 12, armor: 8, gold: 5000,
       rewards: [
         { id: 'kubejs:enhance_stone', name: '강화석', min: 5, max: 8, chance: 1.0 },
         { id: 'kubejs:magic_crystal', name: '마력 결정', min: 1, max: 1, chance: 0.35 },
@@ -118,7 +119,7 @@
     },
     normal: {
       id: 'normal', name: '보통', en: 'Normal',
-      hp: 12000, atk: 18, armor: 6, gold: 9000,
+      hp: 12000, atk: 18, armor: 12, gold: 9000,
       rewards: [
         { id: 'kubejs:enhance_stone', name: '강화석', min: 8, max: 12, chance: 1.0 },
         { id: 'kubejs:magic_crystal', name: '마력 결정', min: 1, max: 2, chance: 0.50 },
@@ -128,7 +129,7 @@
     },
     hard: {
       id: 'hard', name: '어려움', en: 'Hard',
-      hp: 19000, atk: 26, armor: 8, gold: 15000,
+      hp: 19000, atk: 26, armor: 18, gold: 15000,
       rewards: [
         { id: 'kubejs:enhance_stone', name: '강화석', min: 12, max: 16, chance: 1.0 },
         { id: 'kubejs:magic_crystal', name: '마력 결정', min: 2, max: 3, chance: 0.80 },
@@ -375,7 +376,9 @@
     try { if (typeof ent.setNoAi === 'function') ent.setNoAi(false) } catch (e6) {}
     setAttrBase(ent, 'MAX_HEALTH', d.hp)
     setAttrBase(ent, 'ATTACK_DAMAGE', d.atk)
-    setAttrBase(ent, 'ARMOR', d.armor)
+    // RRPG 방어력은 ARMOR_TOUGHNESS(난이도별 8/12/18) · 바닐라 ARMOR 는 0으로 막는다 (def/(def+50) 훅 — RpgGearStats_Server)
+    setAttrBase(ent, 'ARMOR', 0)
+    setAttrBase(ent, 'ARMOR_TOUGHNESS', d.armor)
     setAttrBase(ent, 'KNOCKBACK_RESISTANCE', 1.0)
     setAttrBase(ent, 'FOLLOW_RANGE', 64)
     try { if (typeof ent.setHealth === 'function') ent.setHealth(d.hp) } catch (e7) {}
@@ -398,8 +401,10 @@
       if (Math.abs(bHp - d.hp) > 1) setAttrBase(ent, 'MAX_HEALTH', d.hp)
       var bAtk = attrBase(ent, 'ATTACK_DAMAGE')
       if (Math.abs(bAtk - d.atk) > 0.05) setAttrBase(ent, 'ATTACK_DAMAGE', d.atk)
-      var bArm = attrBase(ent, 'ARMOR')
-      if (Math.abs(bArm - d.armor) > 0.05) setAttrBase(ent, 'ARMOR', d.armor)
+      var bArm = attrBase(ent, 'ARMOR_TOUGHNESS')
+      if (Math.abs(bArm - d.armor) > 0.05) setAttrBase(ent, 'ARMOR_TOUGHNESS', d.armor)
+      var bVanArm = attrBase(ent, 'ARMOR')
+      if (Math.abs(bVanArm) > 0.05) setAttrBase(ent, 'ARMOR', 0)
       var mx = 0, h = 0
       try { mx = Number(ent.getMaxHealth()) } catch (e0) { mx = 0 }
       try { h = Number(ent.getHealth()) } catch (e1) { h = 0 }

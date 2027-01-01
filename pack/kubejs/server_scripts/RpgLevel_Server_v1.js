@@ -16,8 +16,11 @@
 //   · 레벨은 엔티티 persistentData(raks_rpg_mob_level)에 저장되고, 근처 플레이어에게
 //     rpg:mobs 패킷(엔티티ID:레벨)으로 보내 클라가 "Lv.1 갈색 포자쟁이" 이름표+체력바를 그린다.
 //     커스텀 이름 자체는 건드리지 않는다 (바닐라 이름표와 중복 표시 방지).
-//   · 능력치는 구역 최저 레벨 대비 단계마다 체력 +8% · 공격 +5% · 방어 +0.15
+//   · 능력치는 절대 목표(체력·공격) + RRPG 방어력 (L−1)×0.25 (2027-01-01 def/(def+50) 개편)
 //     (transient 모디파이어 — 청크 재로드 때 spawned 에서 다시 붙인다).
+//   · RRPG 몹 방어력은 ARMOR_TOUGHNESS 속성(raks:rpg_mob_def)에 넣고, 바닐라 ARMOR 는 모디파이어로 0으로 막는다
+//     (raks:rpg_mob_armor = −기본 ARMOR). 실제 경감은 RpgGearStats_Server 의 LivingDamageEvent$Pre LOWEST 훅이
+//     def/(def+50) 곡선으로 적용한다 — 바닐라 ARMOR 공식은 큰 타격에서 거의 0%라 쓰지 않는다.
 //   · Remnants: RPG Mobs 의 RRPG 밴드는 0/0 으로 꺼져 있고(config/remnant_mobs/levels.json),
 //     RemnantMobs_DefaultWorldCleanup_Server_v1.js 가 RRPG 몹의 잔여 Remnants 데이터까지
 //     지우므로 이름표·스탯이 이중으로 붙지 않는다. (예전 Lv.21·체력 55 의 원인 제거)
@@ -74,7 +77,7 @@
   var MK_ZONE = 'raks_rpg_mob_zone'
   var MK_BASEATK = 'raks_rpg_mob_baseatk'
   var MK_SCALE_VER = 'raks_rpg_scale_ver'
-  var SCALE_VER = 2   // 2026-12-24 절대 목표 스탯 스케일 (기존 몹도 sweepMobs 가 한 번 다시 맞춘다)
+  var SCALE_VER = 3   // 2026-12-24 절대 목표 스탯 스케일 · 2027-01-01 RRPG 몹 방어(ARMOR_TOUGHNESS) 개편 (기존 몹도 sweepMobs 가 한 번 다시 맞춘다)
   var MK_KIND = 'raks_rpg_mob_kind'
   var MK_NAME = 'raks_rpg_mob_name'
   var MK_BASEHP = 'raks_rpg_mob_basehp'
@@ -252,6 +255,19 @@
   function attrHolder(name) {
     if (!AttributesCls) return null
     try { return AttributesCls[name] || null } catch (e) { return null }
+  }
+  // 속성 기본값(base) 읽기 — 모디파이어와 별개인 엔티티 자체 값(예: 바닐라 좀비 ARMOR 2)
+  function attrBaseOf(ent, attrName) {
+    var holder = attrHolder(attrName)
+    if (!holder || !ent) return 0
+    try {
+      var inst = ent.getAttribute(holder)
+      if (inst && typeof inst.getBaseValue === 'function') {
+        var v = Number(inst.getBaseValue())
+        if (isFinite(v)) return v
+      }
+    } catch (e0) {}
+    return 0
   }
   function setModifier(ent, attrName, idPath, amount, op) {
     var holder = attrHolder(attrName)
@@ -784,6 +800,7 @@
     removeModifier(ent, 'MAX_HEALTH', 'raks:rpg_mob_hp')
     removeModifier(ent, 'ATTACK_DAMAGE', 'raks:rpg_mob_atk')
     removeModifier(ent, 'ARMOR', 'raks:rpg_mob_armor')
+    removeModifier(ent, 'ARMOR_TOUGHNESS', 'raks:rpg_mob_def')
     try {
       ent.persistentData.putDouble(MK_BASEHP, 0)
       ent.persistentData.putDouble(MK_FLOOR, 0)
@@ -798,9 +815,9 @@
   }
 
   // 몹 레벨 보정 — 2026-12-24 절대 목표 스탯(R.mobHpTarget · R.mobAtkTarget) + 종류 역할 배율
-  //   · 체력  = R.mobHpTarget(level, type)  (기준 16 × 1.118^(L−1) × 역할배율)
-  //   · 공격  = R.mobAtkTarget(level, type) (기준 3.4 × 1.115^(L−1) × 역할배율)
-  //   · 방어  = 기존 +0.05/레벨
+  //   · 체력  = R.mobHpTarget(level, type)  (기준 30 + 4.4×(L−1) × 역할배율 — 2027-01-01 선형)
+  //   · 공격  = R.mobAtkTarget(level, type) (기준 3.4 + 0.13×(L−1) × 역할배율 — 2027-01-01 선형)
+  //   · 방어  = R.mobArmorAdd(level) = (L−1)×0.25 → ARMOR_TOUGHNESS 저장 + def/(def+50) 경감 (2027-01-01)
   //   · 저장된 원래 기본값(MK_BASEHP · MK_BASEATK)에 대해 (목표/기본 − 1) 배율 모디파이어를 붙인다.
   function applyMobScaling(ent, level, zone) {
     var typeId = entityIdOf(ent)
@@ -808,6 +825,7 @@
       removeModifier(ent, 'MAX_HEALTH', 'raks:rpg_mob_hp')
       removeModifier(ent, 'ATTACK_DAMAGE', 'raks:rpg_mob_atk')
       removeModifier(ent, 'ARMOR', 'raks:rpg_mob_armor')
+      removeModifier(ent, 'ARMOR_TOUGHNESS', 'raks:rpg_mob_def')
       try { ent.persistentData.putInt(MK_SCALE_VER, SCALE_VER); ent.persistentData.putDouble(MK_BASEATK, 0); ent.persistentData.putDouble(MK_BASEHP, 0) } catch (eBoss) {}
       return
     }
@@ -845,7 +863,14 @@
     try { ent.persistentData.putDouble(MK_FLOOR, 1) } catch (eFl) {}
     setModifier(ent, 'MAX_HEALTH', 'raks:rpg_mob_hp', totalHpMul - 1, OP_MULT_BASE)
     setModifier(ent, 'ATTACK_DAMAGE', 'raks:rpg_mob_atk', atkMul - 1, OP_MULT_BASE)
-    setModifier(ent, 'ARMOR', 'raks:rpg_mob_armor', R.mobArmorAdd(level), OP_ADD)
+    // RRPG 몹 방어력 (2027-01-01) — 바닐라 ARMOR 는 0으로 막고, ARMOR_TOUGHNESS 에 RRPG 방어력(def)을 넣는다.
+    //   대상 값 = R.mobArmorAdd(level) = (L−1)×0.25 · 실제 경감은 RpgGearStats_Server 의 Pre(LOWEST) 훅(def/(def+50)).
+    var mobBaseArmor = attrBaseOf(ent, 'ARMOR')
+    if (!isFinite(mobBaseArmor) || mobBaseArmor < 0) mobBaseArmor = 0
+    var mobBaseDef = attrBaseOf(ent, 'ARMOR_TOUGHNESS')
+    if (!isFinite(mobBaseDef) || mobBaseDef < 0) mobBaseDef = 0
+    setModifier(ent, 'ARMOR', 'raks:rpg_mob_armor', -mobBaseArmor, OP_ADD)
+    setModifier(ent, 'ARMOR_TOUGHNESS', 'raks:rpg_mob_def', R.mobArmorAdd(level) - mobBaseDef, OP_ADD)
     try { ent.persistentData.putInt(MK_SCALE_VER, SCALE_VER) } catch (eVer) {}
     try {
       var newMax = Number(ent.getMaxHealth())

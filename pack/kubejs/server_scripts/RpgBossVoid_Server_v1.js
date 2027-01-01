@@ -1609,7 +1609,13 @@
     // 원본 BOMD 속성 위에 우리 Lv.20 수치를 직접 덮어쓴다 (raks_mobs 가 MAX_HEALTH 상한을 1,000,000 으로 확장)
     setAttrBase(ent, 'MAX_HEALTH', hp)
     setAttrBase(ent, 'ATTACK_DAMAGE', a)
-    setAttrBase(ent, 'ARMOR', B.armor)
+    // 2027-01-01 RRPG 방어 개편 — 난이도별 RRPG 방어력(쉬움 8 · 보통 12 · 어려움 18)을 ARMOR_TOUGHNESS 에 넣고
+    //   바닐라 ARMOR 는 0으로 막는다. 실제 경감은 RpgGearStats_Server 의 Pre(LOWEST) 훅(def/(def+50)).
+    var vDiffDef = S.diffOf((FIGHT && FIGHT.diff) || S.defaultDiff())
+    var vArmor = Number(vDiffDef.armor)
+    if (!(vArmor > 0)) vArmor = Number(B.armor) || 0
+    setAttrBase(ent, 'ARMOR', 0)
+    setAttrBase(ent, 'ARMOR_TOUGHNESS', vArmor)
     setAttrBase(ent, 'KNOCKBACK_RESISTANCE', B.knockbackResist)
     setAttrBase(ent, 'FOLLOW_RANGE', B.followRange)
     try { if (typeof ent.setHealth === 'function') ent.setHealth(hp) } catch (e6) {}
@@ -1630,10 +1636,18 @@
       var ai = attrInst(ent, 'ATTACK_DAMAGE')
       if (ai) curAtk = Number(ai.getValue())
       if (Math.abs(curAtk - Number(atk)) > 0.05) setAttrBase(ent, 'ATTACK_DAMAGE', atk)
+      // RRPG 방어력 — 난이도별 값(ARMOR_TOUGHNESS base) 유지 + 바닐라 ARMOR base 0 고정
+      var vDiffDef2 = S.diffOf((FIGHT && FIGHT.diff) || S.defaultDiff())
+      var vArmor2 = Number(vDiffDef2.armor)
+      if (!(vArmor2 > 0)) vArmor2 = Number(B.armor) || 0
       var curArm = 0
-      var mi = attrInst(ent, 'ARMOR')
-      if (mi) curArm = Number(mi.getValue())
-      if (Math.abs(curArm - B.armor) > 0.05) setAttrBase(ent, 'ARMOR', B.armor)
+      var mi = attrInst(ent, 'ARMOR_TOUGHNESS')
+      if (mi) curArm = Number(typeof mi.getBaseValue === 'function' ? mi.getBaseValue() : mi.getValue())
+      if (Math.abs(curArm - vArmor2) > 0.05) setAttrBase(ent, 'ARMOR_TOUGHNESS', vArmor2)
+      var curVanArm = 0
+      var miVan = attrInst(ent, 'ARMOR')
+      if (miVan) curVanArm = Number(miVan.getBaseValue ? miVan.getBaseValue() : miVan.getValue())
+      if (Math.abs(curVanArm) > 0.05) setAttrBase(ent, 'ARMOR', 0)
       try { if (typeof ent.setCustomNameVisible === 'function') ent.setCustomNameVisible(false) } catch (e1) {}
     } catch (e) { warnOnce('stats', e) }
   }

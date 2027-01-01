@@ -422,7 +422,8 @@
         try { AttrsCls = Java.loadClass('net.minecraft.world.entity.ai.attributes.Attributes') } catch (e0) { AttrsCls = null }
       }
       if (AttrsCls) {
-        var h = AttrsCls.ARMOR
+        // 2027-01-01 RRPG 몹·보스 방어력 채널 = ARMOR_TOUGHNESS (바닐라 ARMOR 는 0으로 막혀 있다)
+        var h = AttrsCls.ARMOR_TOUGHNESS
         if (h !== undefined && h !== null && typeof ent.getAttributeValue === 'function') {
           v = Number(ent.getAttributeValue(h))
         }
@@ -449,7 +450,15 @@
   function fmtDefPct(v) {
     var n = Number(v)
     if (!isFinite(n) || n < 0) n = 0
-    var pct = Math.min(80, n * 4)
+    // RRPG 방어 곡선 def/(def+50) (최대 75%) — RpgGearStats.damageReduction 과 같은 식
+    var dr = -1
+    try {
+      if (typeof global !== 'undefined' && global && global.RpgGearStats && typeof global.RpgGearStats.damageReduction === 'function') {
+        dr = Number(global.RpgGearStats.damageReduction(n))
+      }
+    } catch (eD) {}
+    if (!(dr >= 0)) dr = Math.min(0.75, n / (n + 50))
+    var pct = dr * 100
     if (pct >= 10) return String(Math.round(pct))
     return String(Math.round(pct * 10) / 10)
   }
@@ -691,8 +700,10 @@
   //       → 방어력 줄은 로컬 y = 12 .. 21 (바 아래 2 간격 · 글자 9px)
   //   · 표시 조건도 모드와 같게: 살아있고 · 만피가 아니고(hide_at_full_health) · 16블록 안(은신 8) ·
   //     4블록 안이거나 플레이어 눈↔몹 눈 시야선이 막히지 않음 · 제외 목록(마을주민·NPC·허수아비·갑옷거치대) 아님
-  //   · 방어력 = Attributes.ARMOR 실제 값(몹 자체 방어력 + RpgLevel_Server 레벨 보정) → 없으면 레벨 보정값
-  //     감소% = 바닐라 방어 공식의 상한 = 방어×4% (최대 80%)  (CombatRules.getDamageAfterAbsorb: g ≤ min(방어, 20) → g/25)
+  //   · 방어력 = Attributes.ARMOR_TOUGHNESS 실제 값 (2027-01-01 RRPG 방어 개편 — 몹·보스의 RRPG 방어력 저장 채널 · 바닐라 ARMOR 0)
+  //     없으면 레벨 보정값(R.mobArmorAdd(L) = (L−1)×0.25)
+  //     감소% = RRPG 방어 곡선 def/(def+50) (최대 75%) — RpgGearStats.damageReduction 과 같은 식 (플레이어·몹·보스 공용)
+  //            예) 0 → 0% · 4.75 → 8.7% · 8 → 14% · 12 → 19% · 18 → 26% · 45 → 47%
   // ══════════════════════════════════════════════════════════════
   var HB_BAR_Y = 5                 // 모드 체력바 로컬 y 시작 (lineHeight -3 + 8)
   var HB_BAR_H = 5                 // 모드 체력바 높이 (182×5 스프라이트)
@@ -700,7 +711,7 @@
   var HB_MOD_RENDER_SCALE = 0.5    // config [level] render_scale
   var HB_MOD_MAX_DIST = 16         // config [level] max_render_distance
   var HB_UNIT = 0.025              // 모드 poseStack.scale(0.025 × renderScale)
-  // 플레이어는 RRPG 방어식(def/(def+25))이라 몹 Attributes.ARMOR 와 다름 — 다른 플레이어 이름표에는 그리지 않는다
+  // 플레이어는 RRPG 방어식(def/(def+50))이고 장비 계산은 서버 스냅샷(rpg:gear)이 따로 있어 이름표에는 그리지 않는다
   var HB_EXCLUDED = { 'minecraft:player': 1, 'minecraft:armor_stand': 1, 'minecraft:villager': 1, 'raks_mobs:town_npc': 1, 'raks_mobs:training_dummy': 1 }
   var HB_ATTR_CLS = null
   var hbAttrTried = false
@@ -914,7 +925,7 @@
       var renderScale = HB_MOD_RENDER_SCALE * (1 + tt)
       var pxPerLocal = (size.h / 2) * HB_UNIT * renderScale / (tanH * zr)
       if (!(pxPerLocal > 0.05)) continue
-      // 방어력 = 몹 Attributes.ARMOR 실값(+ 레벨 보정) — 보스는 속성 그대로
+      // 방어력 = 몹·보스의 RRPG 방어력(Attributes.ARMOR_TOUGHNESS · 없으면 레벨 보정값)
       var mobLv = 0
       if (idKey && mobLevels[idKey]) mobLv = Number(mobLevels[idKey]) || 0
       var bossLike = isFinite(maxHp) && maxHp >= 250

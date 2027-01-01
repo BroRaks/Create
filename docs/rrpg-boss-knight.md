@@ -38,18 +38,18 @@
   - 거대 도끼 내려찍기(전방 40° · 공격력 ×1.5 · 105틱 모션) — 도끼가 박힌 27~84틱 동안 `vulnerable` 이 열리고, 그때 **정면 220° 를 뺀 등 뒤 140° 에서만** 피해가 들어간다(원작 `hurt()` 판정 그대로).
   - 3연속 회전 베기(36~50틱 모션) · 발구르기(근접 6블록 · 200틱 쿨) · 활성화 후 추격.
   - 소환 NBT `active:1b, alwaysActive:1b` (+ 코드에서 `setActive`/`setAlwaysActive` 재확인) → 항상 활성이라 원작의 '비활성 시 체력 회복(0.3/tick)'이 발생하지 않는다(`LivingHealEvent` 차단 불필요).
-  - 원작 무적/각도 판정은 건드리지 않고 **속성 base 값**만 덮어쓴다: `MAX_HEALTH`, `ATTACK_DAMAGE`, `ARMOR`, `KNOCKBACK_RESISTANCE` 1.0, `FOLLOW_RANGE` 64.
+  - 원작 무적/각도 판정은 건드리지 않고 **속성 base 값**만 덮어쓴다: `MAX_HEALTH`, `ATTACK_DAMAGE`, `ARMOR` 0 고정 · `ARMOR_TOUGHNESS` = RRPG 방어(난이도별 8/12/18 · 2027-01-01), `KNOCKBACK_RESISTANCE` 1.0, `FOLLOW_RANGE` 64.
 - **효과음**: 합성음 없음 — Mowzie's Mobs 원본 사운드 이벤트(`mowziesmobs:wroughtnaut.shout1` 등)와 원작 모드의 자동 사운드만 사용.
 - 아레나 내 `minecraft:experience_orb` 생성 차단(`EntityEvents.spawned`) · 아이템 드롭은 `RRPG_NoVanillaLoot` · `MowzieDropBlock` 이 이미 전 차원 차단.
 
 | 난이도 | 보스바 | HP | ATK | 방어 | 골드 | 보상 (확률) |
 |---|---|---|---|---|---|---|
-| 쉬움 (기본) | `rrpg_knight:boss` (`강철 기사  Lv.20` · white) | 7,000 | 12 (내려찍기 18) | 4 | 5,000원 | 강화석 5~8 (100%) · 마력 결정 1 (35%) · 성공률 보석 20% · 파괴 방지석 5% |
-| 보통 | 〃 | 12,000 | 18 (27) | 6 | 9,000원 | 강화석 8~12 (100%) · 마력 결정 1~2 (50%) · 성공률 보석 30% · 파괴 방지석 10% |
-| 어려움 | 〃 | 19,000 | 26 (39) | 8 | 15,000원 | 강화석 12~16 (100%) · 마력 결정 2~3 (80%) · 성공률 보석 50% · 파괴 방지석 18% |
+| 쉬움 (기본) | `rrpg_knight:boss` (`강철 기사  Lv.20` · white) | 7,000 | 12 (내려찍기 18) | 8 (13.8%) | 5,000원 | 강화석 5~8 (100%) · 마력 결정 1 (35%) · 성공률 보석 20% · 파괴 방지석 5% |
+| 보통 | 〃 | 12,000 | 18 (27) | 12 (19.4%) | 9,000원 | 강화석 8~12 (100%) · 마력 결정 1~2 (50%) · 성공률 보석 30% · 파괴 방지석 10% |
+| 어려움 | 〃 | 19,000 | 26 (39) | 18 (26.5%) | 15,000원 | 강화석 12~16 (100%) · 마력 결정 2~3 (80%) · 성공률 보석 50% · 파괴 방지석 18% |
 
 - **첫 처치 확정 보상**: 강화석 5 · 마력 결정 2 (서버 키 `rrpg_boss_knight_first_kill`). 승리자 전원에게 `RpgJob` 브리지로 보스 처치 플래그(`raks_boss_cleared_spore_lord` · 전직 8종 해금)를 기록한다.
-- **인원수 스케일링**: `RpgBossPartyScale_Server_v1.js` 가 `rrpg_boss` 태그 + `kubejs:rrpg_boss` 를 자동 감지(어댑터 없음 = **속성 모드** — `MAX_HEALTH`/`ATTACK_DAMAGE` 에 `ADD_MULTIPLIED_BASE`, `ARMOR` 에 `ADD_VALUE`). 1인 ×1.00 / 2인 ×1.65 HP·×1.12 ATK·+1.5 방어 / 3인 ×2.30·×1.24·+3.0 … 8인 ×5.55·×1.84·+10.5. 보스바 max·value 는 이 스크립트가 실제 최대 체력(`getMaxHealth`) 기준으로 매 10틱 동기화한다.
+- **인원수 스케일링**: `RpgBossPartyScale_Server_v1.js` 가 `rrpg_boss` 태그 + `kubejs:rrpg_boss` 를 자동 감지(어댑터 없음 = **속성 모드** — `MAX_HEALTH`/`ATTACK_DAMAGE` 에 `ADD_MULTIPLIED_BASE`, `ARMOR_TOUGHNESS` 에 `ADD_VALUE` · 2027-01-01). 1인 ×1.00 / 2인 ×1.65 HP·×1.12 ATK·+2 방어 / 3인 ×2.30·×1.24·+4 … 8인 ×5.55·×1.84·+14. 보스바 max·value 는 이 스크립트가 실제 최대 체력(`getMaxHealth`) 기준으로 매 10틱 동기화한다.
 - **실패 정리**: 제한 시간 10분(초과 시 안내 후 입장 전 위치 복귀 · 보스 discard) · 전멸 · 전원 이탈 시 보스·보스바 정리, 종료 후 60초 재정비 쿨다운(OP 명령 입장은 쿨다운 무시). 승리 시 80틱(4초) 뒤 입장했던 자리로 복귀.
 
 ## ⚔️ C안(백금 황금 기사단) 1:1 정확한 피격 칸 바닥 장판 — `WroughtnautFxHook` (2026-12-30)

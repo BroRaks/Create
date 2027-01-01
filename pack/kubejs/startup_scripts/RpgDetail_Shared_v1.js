@@ -77,7 +77,9 @@ global.RpgDetail = (function () {
     }
     var d = num(def)
     if (d < 0) d = 0
-    var dr = d / (d + 25)
+    var k = 50   // RpgGearStats.DR_K 와 같은 값 (2027-01-01 def/(def+50))
+    if (GS && Number(GS.DR_K) > 0) k = Number(GS.DR_K)
+    var dr = d / (d + k)
     if (dr > 0.75) dr = 0.75
     if (dr < 0) dr = 0
     return dr
@@ -142,7 +144,7 @@ global.RpgDetail = (function () {
   // ── 같은 레벨 기준(baseline) ────────────────────────────────────────
   //   현재 플레이어와 '같은 레벨'의 권장 기준 한 벌을 실제 게임 표로 만든다.
   //   · 방어구  : 직업 방어구 티어 중 지금 레벨이 입을 수 있는 가장 높은 세트 (Lv.5/10/15/20)
-  //               직업이 없거나 Lv.5 미만이면 Lv.1 공용 세트(부위당 1 · 합계 4)
+  //               직업이 없거나 Lv.5 미만이면 Lv.1 공용 세트(부위별 [1,2,1,1] · 합계 5)
   //   · 무기    : 직업 기본 무기(RRPG 공격력 · 직업 무기 보너스 + 레벨 곡선), 무직은 초보자의 나무검(2.2)
   //               궁수는 직업 무기 보너스가 원거리(투사체) 쪽에 붙는다 — 실서버와 같은 규칙
   //   · 스탯    : 레벨 × 2 포인트를 직업 주 스탯 2개(무직은 4개)에 균등 분배
@@ -159,7 +161,18 @@ global.RpgDetail = (function () {
     var armorDef = 0
     var tier = ''
     if (!job || lv < 5) {
-      if (lv >= 1) armorDef = 4
+      if (lv >= 1) {
+        // 2027-01-01 방어 개편 — Lv.1 공용 세트 [1,2,1,1] 합 5 (RpgJob.LV1_COMMON.armor)
+        armorDef = 5
+        try {
+          var c1a = (J && J.LV1_COMMON && J.LV1_COMMON.armor) ? J.LV1_COMMON.armor : null
+          if (c1a && c1a.length) {
+            var c1s = 0
+            for (i = 0; i < c1a.length; i++) c1s += num(c1a[i])
+            if (c1s > 0) armorDef = c1s
+          }
+        } catch (eC1) {}
+      }
     } else {
       var arr = job.armor || []
       if (lv >= 20 && job.armor20) { arr = job.armor20; tier = 'lv20' }

@@ -26,6 +26,8 @@
 //   갑옷: Lv.1 공용 6,000 / Lv.5 18,000·30,000·48,000 / Lv.10 55,000~170,000 /
 //         Lv.15 90,000~240,000 / Lv.20 120,000~320,000
 //   포션 120/320/800/650 · 초기화권 120,000/50,000/50,000/80,000
+//   ※ 2027-01-01 방어 공식 def/(def+50) 개편으로 방어 수치가 바뀌었지만 상점 가격·등급은
+//      기존 그대로 유지한다 — 가격표·등급은 아래 ARMOR_LEGACY_DEF(개편 전 방어 수치) 기준으로 읽는다.
 //
 // ── 채널 ───────────────────────────────────────────────────────────
 //   클라 → 서버  rpgshop:req  {}                         상점 열기 요청 (탭 클릭)
@@ -83,6 +85,22 @@ global.RpgShop = (function () {
   var ARMOR_PRICE_LV10_BY_DEF = { '1': 55000, '2': 85000, '3': 120000, '4': 170000 }           // Lv.10 직업 세트
   var ARMOR_PRICE_LV15_BY_DEF = { '1': 90000, '2': 130000, '3': 180000, '4': 240000 }          // Lv.15 직업 세트
   var ARMOR_PRICE_LV20_BY_DEF = { '2': 120000, '3': 180000, '4': 240000, '5': 320000 }         // Lv.20 직업 세트
+  // 2027-01-01 K=50 개편 이전의 방어 수치(부위별 [투구, 갑옷, 바지, 신발]) — 가격·Lv.5 등급 산정 전용.
+  //   실제 아이템의 방어력(def)은 RpgJob.JOBS[].armor* 의 새 수치를 쓰고, 여기 표는 가격표 키(1~5)를 찾을 때만 쓴다.
+  var ARMOR_LEGACY_DEF = {
+    lv1: [1, 1, 1, 1],
+    lv5: { warrior: [2, 3, 2, 1], rogue: [1, 2, 1, 1], archer: [1, 3, 1, 1], mage: [1, 2, 1, 1] },
+    lv10: { warrior: [2, 4, 2, 2], rogue: [2, 2, 2, 1], archer: [2, 3, 2, 1], mage: [1, 2, 2, 1] },
+    lv15: { warrior: [3, 4, 3, 2], rogue: [2, 3, 2, 1], archer: [2, 4, 2, 1], mage: [2, 2, 2, 1] },
+    lv20: { warrior: [3, 5, 3, 2], rogue: [2, 3, 2, 2], archer: [2, 4, 2, 2], mage: [2, 2, 2, 2] }
+  }
+  function legacyArmorDef(tierKey, jobId, slot) {
+    var t = ARMOR_LEGACY_DEF[String(tierKey)]
+    if (!t) return 0
+    var arr = (String(tierKey) === 'lv1') ? t : t[String(jobId)]
+    var v = arr ? Number(arr[Number(slot) - 1]) : 0
+    return isFinite(v) ? v : 0
+  }
   var POTION_PRICE = {
     'kubejs:potion_hp_minor': 120, 'kubejs:potion_hp_mid': 320, 'kubejs:potion_hp_major': 800,
     'kubejs:potion_mp_minor': 120, 'kubejs:potion_mp_mid': 320, 'kubejs:potion_mp_major': 800,
@@ -220,12 +238,13 @@ global.RpgShop = (function () {
       for (i = 0; i < 4; i++) totalC += Number(C1.armor[i]) || 0
       for (slot = 1; slot <= 4; slot++) {
         def = Number(C1.armor[slot - 1]) || 1
+        var legacyDef1 = legacyArmorDef('lv1', 'common', slot)
         slLabel = SLOT_LABELS[slot - 1]
         ARMORS.push({
           shop: 'armor', id: String(C1.gear[slot - 1] || ''), name: String(C1.gearNames[slot - 1] || ''),
           job: 'common', jobLabel: '공용', slot: String(slot), slotLabel: slLabel,
           def: def, setDef: totalC, rarity: 'common', setBonus: '', setBonus2: '', setBonus4: '',
-          price: ARMOR_PRICE_LV1_BY_DEF[String(def)] || 6000, qtyMax: 1,
+          price: ARMOR_PRICE_LV1_BY_DEF[String(legacyDef1)] || 6000, qtyMax: 1,
           badge: 'Lv.1', tier: 'lv1', reqLevel: 1,
           flavor: 'Lv.1 전 직업 공용 ' + slLabel + ' 「초보 모험가」 — RRPG에서 누구나 착용할 때 방어력 +' + def +
             ' (4부위 세트 합계 ' + totalC + '). 직업을 고르기 전 입문 세트입니다.'
@@ -264,11 +283,13 @@ global.RpgShop = (function () {
           }
           if (!id) continue
           def = Number(armorArr[slot - 1]) || 1
+          var legacyDef = legacyArmorDef(tierKey, job.id, slot)
           slLabel = SLOT_LABELS[slot - 1]
           // 2027-01-01 수정 ②: 부위와 무관하게 '전용 갑옷'으로 찍히던 flavor 를 실제 부위(slotLabel) 문구로.
           if (tierKey === 'lv5') {
-            var rarity5 = def >= 3 ? 'rare' : (def >= 2 ? 'uncommon' : 'common')
-            price = ARMOR_PRICE_BY_DEF[String(def)] || 18000
+            // 등급·가격은 개편 전 방어 수치(legacyDef) 기준 그대로 — 새 수치(def)로 바뀌어도 상점 등급/가격 불변
+            var rarity5 = legacyDef >= 3 ? 'rare' : (legacyDef >= 2 ? 'uncommon' : 'common')
+            price = ARMOR_PRICE_BY_DEF[String(legacyDef)] || 18000
             flavor = tierLabel + ' ' + jl + ' 전용 ' + slLabel + ' — RRPG에서 ' + jl + '가 착용할 때만 방어력 +' + def +
               ' (4부위 세트 합계 ' + setTotal + ').'
             ARMORS.push({
@@ -281,9 +302,9 @@ global.RpgShop = (function () {
             continue
           }
           var rarityT = (tierKey === 'lv20') ? 'epic' : 'rare'
-          if (tierKey === 'lv10') price = ARMOR_PRICE_LV10_BY_DEF[String(def)] || 55000
-          else if (tierKey === 'lv15') price = ARMOR_PRICE_LV15_BY_DEF[String(def)] || 90000
-          else price = ARMOR_PRICE_LV20_BY_DEF[String(def)] || 120000
+          if (tierKey === 'lv10') price = ARMOR_PRICE_LV10_BY_DEF[String(legacyDef)] || 55000
+          else if (tierKey === 'lv15') price = ARMOR_PRICE_LV15_BY_DEF[String(legacyDef)] || 90000
+          else price = ARMOR_PRICE_LV20_BY_DEF[String(legacyDef)] || 120000
           flavor = tierLabel + ' ' + jl + ' 전용 ' + slLabel + ' — RRPG에서 ' + jl + '가 착용할 때만 방어력 +' + def +
             ' (4부위 세트 합계 ' + setTotal + ').'
           ARMORS.push({
@@ -613,6 +634,8 @@ global.RpgShop = (function () {
     ARMOR_PRICE_LV10_BY_DEF: ARMOR_PRICE_LV10_BY_DEF,
     ARMOR_PRICE_LV15_BY_DEF: ARMOR_PRICE_LV15_BY_DEF,
     ARMOR_PRICE_LV20_BY_DEF: ARMOR_PRICE_LV20_BY_DEF,
+    ARMOR_LEGACY_DEF: ARMOR_LEGACY_DEF,
+    legacyArmorDef: legacyArmorDef,
     POTION_PRICE: POTION_PRICE,
     TICKET_PRICE: TICKET_PRICE,
     CATALOG: CATALOG,

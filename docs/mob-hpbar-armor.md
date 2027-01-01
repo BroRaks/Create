@@ -30,12 +30,14 @@
 
 ### 방어력 값 · 감소 %
 
-- **방어력** = 몹의 `Attributes.ARMOR` 실제 값 — 몹 자체 방어력(바닐라 좀비 2 · `raks_mobs` 스포어 군주 4 · 강철 기사 4/6/8 · 드래곤 10 …)
-  + `RpgLevel_Server` 레벨 보정(`R.mobArmorAdd(L) = 0.05×(L−1)`, `raks:rpg_mob_armor`).
-  클라 속성 동기화가 비어 0 으로 보이면 레벨 보정값을 최소치로 쓴다(기존 `defenseOf` 그대로 · 보스는 속성 그대로 — 파티 스케일 `+1.5/인` 포함).
-- **감소 %** = 바닐라 방어 공식 `CombatRules.getDamageAfterAbsorb` 의 상한 = **방어 × 4% · 최대 80%**
-  (`g = clamp(방어 − 피해/f, 방어×0.2, 20)` → 피해가 작을 때 `g = min(방어, 20)` → `g/25`).
-  RRPG 플레이어 방어식(`def/(def+25)`, `RpgGearStats`)은 플레이어 전용이라 섞지 않는다.
+- **방어력(2027-01-01 방어 개편)** = 몹·보스의 RRPG 방어력 **`Attributes.ARMOR_TOUGHNESS`** 실제 값
+  (몹·보스는 RRPG 방어력을 이 속성에 저장하고 바닐라 `ARMOR` 는 0으로 막는다 — `RpgGearStats_Server`).
+  - 일반 몹 = `RpgLevel_Server` 레벨 보정 `R.mobArmorAdd(L) = (L−1)×0.25` (`raks:rpg_mob_def`) → Lv.1 0 · Lv.10 2.25 · Lv.20 4.75 · Lv.30 7.25.
+  - 보스 = 난이도별 RRPG 방어(공허의 꽃·균사체 군주·강철 기사·드래곤 8/12/18 · 카타클리즘 8~18) + 레이드 스케일 `+2/인`.
+  - 클라 속성 동기화가 비어 값을 못 읽으면 레벨 보정값(`R.mobArmorAdd(L)`)으로 폴백한다(보스는 속성 값 그대로).
+- **감소 %** = 플레이어와 같은 RRPG 방어 곡선 **`def/(def+50)` · 최대 75%** (`RpgGearStats.damageReduction`).
+  예) `0 (0%)` · `1 (2%)` · `2.25 (4.3%)` · `4.75 (8.7%)` · `8 (14%)` · `12 (19%)` · `18 (26%)` · `45 (47%)`.
+  실제 피해 경감도 `RpgGearStats_Server` 의 `LivingDamageEvent$Pre (LOWEST)` 비-플레이어 분기가 같은 `applyDefense(dmg, def)` 로 적용한다(RRPG 차원만 · 생활 월드 100% 격리).
 - 표기: `fmtDef(v)` (10 이상 정수 · 1 이상 소수 1자리 · 1 미만 소수 2자리) + `fmtDefPct(v)` (10 이상 정수 · 미만 소수 1자리)
   예) `0 (0%)` · `0.1 (0.4%)` · `2.4 (9.4%)` · `4 (16%)` · `12 (48%)` · `20 (80%)` · `25 (80%)`(상한)
 

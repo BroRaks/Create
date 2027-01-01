@@ -14,7 +14,7 @@
 //   3) 보스 소환 — raks_mobs:spore_lord (GeckoLib 「균사체 공포 기사왕」) + CustomName 없음(언어 이름) + CustomNameVisible:0b + 태그 rrpg_boss·rrpg_boss_spore
 //      + persistentData raks_rpg_mob_level=20 · raks_rpg_mob_zone=4 · raks_rpg_mob_kind='boss'
 //      · 가상 HP 16,000(raks_boss_hp/raks_boss_max_hp) — 실제 엔티티 최대 체력 1024(바닐라 상한)에 비율로 동기화
-//      · 방어 4 · 넉백 저항 0.8 · 철 주괴 회복 차단 · 블록 파괴 0 · 보스 타겟은 Player.class 하나뿐(소환수·다른 몹 절대 공격 안 함).
+//      · RRPG 방어 쉬움 8 / 보통 12 / 어려움 18 (ARMOR_TOUGHNESS · def/(def+50) 13.8/19.4/26.5% · 2027-01-01) · 넉백 저항 0.8 · 철 주괴 회복 차단 · 블록 파괴 0 · 보스 타겟은 Player.class 하나뿐(소환수·다른 몹 절대 공격 안 함).
 //      → RpgLevel 이름표·처치 경험치(보스 ×20) · RpgBossMeter 딜 미터가 그대로 연동된다.
 //   4) 1페이즈(100→50%): 포자 내려찍기(원형 r4.0) · 균사 뿌리 휩쓸기(전방 120° r7.0)
 //      · 독포자 탄막(3파). 문구 없이 장판·이펙트·전용 사운드로만 표현.
@@ -1007,7 +1007,7 @@
     return getBossHp(ent)
   }
 
-  // 보스 스펙 재적용 — 실제 최대 체력 1024(가상 16,000) · 방어 4 · 넉백 저항 0.8
+  // 보스 스펙 재적용 — 실제 최대 체력 1024(가상 16,000) · RRPG 방어 = 난이도별 8/12/18 (ARMOR_TOUGHNESS, 바닐라 ARMOR 0) · 넉백 저항 0.8
   //   청크 재로드로 transient 모디파이어가 날아가도 복구하되, 체력을 가득 채우지 않는다(가상 HP 비율 유지).
   function ensureBossStats(ent) {
     if (!ent) return false
@@ -1021,7 +1021,21 @@
       if (!(baseCur > 0)) baseCur = 100
       setModifier(ent, 'MAX_HEALTH', 'raks:boss_spore_hp', (B.realHp / baseCur) - 1, OP_MULT_BASE)
     }
-    setModifier(ent, 'ARMOR', 'raks:boss_spore_armor', B.armor, OP_ADD)
+    // 2027-01-01 RRPG 방어 개편 — 난이도별 RRPG 방어력(쉬움 8 · 보통 12 · 어려움 18)을 ARMOR_TOUGHNESS 에 넣고
+    //   바닐라 ARMOR 는 모디파이어로 0으로 막는다. 실제 경감은 RpgGearStats_Server 의 Pre(LOWEST) 훅(def/(def+50)).
+    var spSlot = ''
+    try { spSlot = slotAt(ent.x, ent.z) } catch (eSpS) { spSlot = '' }
+    var spDiff = S.diffOf(spSlot || (FIGHT && FIGHT.diff) || CUR_SLOT || DEFAULT_DIFF)
+    var spArmor = Number(spDiff.armor)
+    if (!(spArmor > 0)) spArmor = Number(B.armor) || 0
+    var spBaseArm = 0
+    try {
+      var spVan = ent.getAttribute(attrHolder('ARMOR'))
+      if (spVan && typeof spVan.getBaseValue === 'function') spBaseArm = Number(spVan.getBaseValue())
+    } catch (eSpB) { spBaseArm = 0 }
+    if (!isFinite(spBaseArm) || spBaseArm < 0) spBaseArm = 0
+    setModifier(ent, 'ARMOR', 'raks:boss_spore_armor', -spBaseArm, OP_ADD)
+    setModifier(ent, 'ARMOR_TOUGHNESS', 'raks:boss_spore_def', spArmor, OP_ADD)
     try {
       var attr = ent.getAttribute(attrHolder('KNOCKBACK_RESISTANCE'))
       if (attr && typeof attr.setBaseValue === 'function') attr.setBaseValue(B.knockbackResist)
