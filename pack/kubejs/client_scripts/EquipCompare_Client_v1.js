@@ -51,8 +51,10 @@
   try { EquipmentSlotCls = Java.loadClass('net.minecraft.world.entity.EquipmentSlot') } catch (eS) { EquipmentSlotCls = null }
 
   // ── 부위 표 ──────────────────────────────────────────────────────
+  //   갑옷 4부위 이름은 모험 상점 RS-A(투구·갑옷·바지·신발)와 같은 표기로 통일한다 (2027-01-01 · 개선 19번).
+  //   (기존: 흉갑·각반·부츠 → 상점 상세·필터와 비교 박스 부위명 불일치)
   var ARMOR_SLOTS = ['', 'HEAD', 'CHEST', 'LEGS', 'FEET']
-  var SLOT_LABEL = { MAINHAND: '무기', OFFHAND: '보조손', HEAD: '투구', CHEST: '흉갑', LEGS: '각반', FEET: '부츠' }
+  var SLOT_LABEL = { MAINHAND: '무기', OFFHAND: '보조손', HEAD: '투구', CHEST: '갑옷', LEGS: '바지', FEET: '신발' }
   var SLOT_FIELDS = { MAINHAND: 'mainHandItem', HEAD: 'headArmorItem', CHEST: 'chestArmorItem', LEGS: 'legsArmorItem', FEET: 'feetArmorItem' }
   var SLOT_INV_INDEX = { MAINHAND: -1, OFFHAND: 40, FEET: 36, LEGS: 37, CHEST: 38, HEAD: 39 }
   var MAX_ROWS = 6
