@@ -1,0 +1,11 @@
+1:1 개인 거래 TG «모노 다크 글래스» (trade_glass) 텍스처 출처
+- 아이콘: Phosphor Icons — MIT License (https://phosphoricons.com)
+  arrows-left-right-fill · check-fat-fill · x-fill · coins-fill · lock-simple-fill ·
+  clock-fill · user-circle-fill · shield-check-fill
+- 9-slice 유리 패널(win9 · modalBg · card · inset · field · slot/slotSel · rowHov ·
+  chip/chipHov · apply/applyHov · btnOn/btnOnHov · btnGhost/btnGhostHov · btnOff ·
+  btnDanger/btnDangerHov · btnOkSoft · pillOn/pillGold/pillOff · tipBg · closeC/closeCHov ·
+  arrowBg/arrowOn) · 결과 도장(seal_on/seal_off): 합성 제작
+  (RS-A / PF-C / AT-B v2 모노 다크 글래스 수치 — 반투명 옵시디언 + 1px 하이라이트 보더)
+- 글로우(glow): 흰 방사형 (런타임 셰이더 색 틴트)
+- 전 파일 8-bit RGBA · 완전 검정(RGB 0,0,0 · A=255) 0픽셀 · rgb<4 0픽셀
