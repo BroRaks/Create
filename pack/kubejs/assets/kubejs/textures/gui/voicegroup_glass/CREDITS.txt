@@ -1,0 +1,15 @@
+그룹 보이스 VoiceGroup (voicegroup_glass) 텍스처 출처
+- 아이콘: Phosphor Icons — MIT License (https://phosphoricons.com)
+  wave-sine-fill · microphone-fill · speaker-high-fill · speaker-slash-fill · gear-fill ·
+  envelope-fill · list-fill · sliders-horizontal-fill · crown-fill · users-three-fill · user-fill ·
+  arrows-left-right-fill · sign-out-fill · magnifying-glass-fill · plus-fill · arrow-clockwise-fill ·
+  caret-right-fill · x-fill · lock-fill · lock-open-fill · info-fill · chart-bar-fill · sparkle-fill ·
+  plant-fill · storefront-fill · fish-fill · book-open-fill · compass-fill · coins-fill ·
+  calendar-blank-fill · trophy-fill
+- 9-slice 유리 패널(win9 · panel · glassSoft · fillTint · ringSel · cardNormal/cardHov/cardLead ·
+  dockOn/dockOff · tabOn/tabOff/tabHov · chipOn/chipOff/chipTint · btnPri/btnGhost/btnRed/btnOff ·
+  field · slot · rowNormal/rowHov · pillDark/pillOk/pillWarn/pillErr · brand · closeC · scroll):
+  합성 제작 (RS-A · PF-C · AT-B v2 · mail_glass 모노 다크 글래스 수치)
+- 토글 4종(toggleOn/toggleOnHov/toggleOff/toggleOffHov): 합성 제작 26×13 논리 고정 스프라이트
+- 배경 오버레이: 인게임 배경 블러 합성
+- 전 파일 8-bit RGBA · 완전 검정(RGB 0,0,0 · A=255) 0픽셀 · rgb<4 0픽셀

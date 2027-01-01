@@ -1,4 +1,4 @@
-# 🎙️ 그룹 보이스 — `` ` `` 키 (VoiceGroup v1 · 인벤토리 9탭 일체형 다크 베이지 & 올리브)
+# 🎙️ 그룹 보이스 — `` ` `` 키 (VoiceGroup v1 · **17번 모노 다크 글래스 리뉴얼**)
 
 NeoForge 1.21.1 / KubeJS 2101.7.2 / Plasmo Voice 2.2.1 + **pv-addon-groups 2.0.0-beta.2** 기준.
 (2026-12-19 형락님 요청 — "G키에다 그룹보이스설정 UI 따로 만들고 초대하면 채팅에 따로 떠서 수락눌러서 받을수도있고
@@ -7,11 +7,50 @@ G키 눌러들어와서 그룹 수락할수도있고 따로 그룹목록나와�
 `` ` `` 키로 여는 **그룹 보이스 전용 창**입니다. 파티(`Party_*`)와는 **독립된 별도 시스템**이고,
 뒤에서는 Plasmo Voice 그룹 애드온(`pv-addon-groups`)의 서버 API(`GroupsApi`)를 그대로 씁니다 —
 그래서 여기서 만든 그룹·가입·초대는 **실제 Plasmo Voice 그룹 보이스**로 이어집니다(거리·차원 무관, 그룹원 전용).
-인벤토리(`Life_Client_v18`)·파티(`Party_Client_v2`)·우편함과 같은 **다크 베이지 & 올리브 양피지 톤**,
-같은 9탭 사이드 독(`life_parchment`)과 같은 틀·단추·토글(`party_parchment`)을 씁니다.
+화면은 **2027-01-01 17번 모노 다크 글래스 리뉴얼**로, `RS-A`·`PF-C`·`AT-B v2`·`mail_glass`·`ranking_glass` 와 같은
+**반투명 옵시디언 유리** 디자인 언어를 씁니다(2026-12-19 ~ 12-31 의 다크 베이지 & 올리브 양피지 톤은 17번에서 걷어냄).
 
 > 2026-12-19 형락님 단축키 일괄 정리: 그룹 보이스 UI는 `` ` `` · 그룹 보이스 입력 모드 토글은 **G** ·
 > 파티 보이스 입력 모드 토글은 **P** · 제트팩 엔진은 **J** · 제트팩 호버 모드는 **H** 입니다.
+
+## ✨ 17번 — 모노 다크 글래스 리뉴얼 (2027-01-01 · `main only`)
+
+`VoiceGroup_Client_v1.js` 만 다시 그렸습니다. **기능 · 패킷 · `VoiceGroup_Shared_v1.js` · `VoiceGroup_Server_v1.js` 100% 무변경.**
+
+- **논리 1600×900 캔버스** (ESC-A · PF-C · SKL-C · RS-A · `mail_glass` 와 같은 격자 · 화면에 맞춰 `k` 배율 · 가운데 정렬)
+  - 창 `(70,62) 1460×804` — 반투명 옵시디언 유리 `win9` · 왼쪽 다크 독 `56×56` (`MenuCore.tabsForDim` · 메뉴 탭 아래 고정)
+  - 상단 브랜드 필 `RAKS CREATE | 그룹 보이스` · 원형 닫기 ✕ `(1552,34)`
+  - 헤더: 파도 아이콘 + `그룹 보이스` + 현재 탭 부제(`· 초대하기` 등) + **그룹 배지** (공개 = 에메랄드 · 비공개 = 골드 · 그룹 없음 = 유리)
+    + 오른쪽 상태 칩(`온라인 N / M명 · 음성 K명` / `미가입 · 서버 그룹 N곳` / `애드온 없음`)
+  - 상단 탭: 그룹 있음 4탭 (`초대하기`·`그룹 관리`·`그룹 목록`·`보이스` · 받은 초대·가입 신청 개수 배지) · 그룹 없음 2탭 (`그룹 목록`·`보이스`)
+- **그룹 있음** — 왼쪽 그룹원 패널(헤더 `온라인 N / M명`) + **카드 4줄**
+  (둥근 유리 초상화 64 · `Lv.N` 칩 · 이름 16 · `그룹장` 에메랄드 / `멤버` 유리 / `음소거` 골드 배지 · 온라인 점 · 그룹장 왕관 / 마이크 아이콘 ·
+  체력 바(에메랄드→골드→레드) · `보이스 연결됨 …` 상태 · 좌표/거리 · 그룹장만 [위임][추방])
+  + 남는 자리 `그룹원 초대하기` 카드(누르면 초대 탭) · 오른쪽 탭 패널 + 아래 고정 줄
+  (`그룹 보이스` 토글 · `보이스 설정` 줄 · [그룹 해산/그룹 나가기] [초대하기])
+- **그룹 없음** — 왼쪽 `새 그룹 만들기`(그룹 이름 · 3~32자 · 비공개 토글 · [그룹 만들기]) + `받은 초대` 패널(수락/거절)
+  · 오른쪽 탭 패널(그룹 목록 / 보이스) + 아래 고정 줄([새로고침] [음성 설정])
+- **탭 패널** — 초대하기(접속자 검색·새로고침·[초대] / 보낸 초대 [취소] / 받은 초대 [수락][거절]) ·
+  그룹 관리(가입 신청 [수락][거절] / 그룹 설정 이름·[적용]·비공개 토글) ·
+  그룹 목록(자물쇠 아이콘 · `온라인 N/M` · 공개 범위·그룹장 · [초대 수락/바로 가입/가입 신청/신청됨/내 그룹/그룹 있음]) ·
+  보이스(그룹 보이스 토글 · 내 보이스 · 입력 모드 3종 · [음성 설정 열기][PV 그룹 탭])
+- **확인 창**(추방·위임·나가기·해산)은 `Z=400` 최상단 레이어 + `disableDepthTest` → finally 복원 · 결과는 창 아래 알약 토스트(4초)
+  · 평소 아래줄은 키 안내(`ESC 닫기 · TAB 탭 전환 · Enter 적용 · 휠 스크롤`)
+- **텍스처** `kubejs/assets/kubejs/textures/gui/voicegroup_glass/` **38장** + `CREDITS.txt`
+  - 9-slice 25종(`win9` `panel` `glassSoft` `fillTint` `ringSel` `cardNormal/cardHov/cardLead` `dockOn/dockOff`
+    `tabOn/tabOff/tabHov` `chipOn/chipOff/chipTint` `btnPri/btnGhost/btnRed/btnOff` `field` `slot` `rowNormal/rowHov`
+    `pillDark/pillOk/pillWarn/pillErr` `brand` `closeC` `scroll` · 한 변 = 4×corner px) + 토글 4종(26×13 논리 고정 = 52×26 px)
+    + `backdrop` 800×450 + `glow` 128×128 + `icons` 3968×128 (Phosphor **MIT** 31칸: 파도·마이크·스피커·기어·봉투·목록·슬라이더·
+    왕관·사람·위임·추방·검색·더하기·새로고침·캐럿·✕·자물쇠/열림·정보 + 독 글리프)
+  - 전 파일 **8-bit RGBA · 순수 검정 0픽셀 · rgb<4 0픽셀** · 논리 px ×2 밀도
+  - 클라의 옛 `party_parchment` · `life_parchment` · `voicegroup_parchment` 참조는 0 (옛 폴더 삭제는 19번에서 일괄)
+  - 모든 blit 은 `rawBlit` 하나로 — `RenderSystem.enableBlend` / `defaultBlendFunc` / `setShaderColor(1,1,1,1)` → 틴트 → `g.blit` → `finally` 복원.
+    텍스처가 없거나 blit 이 실패하면 그 조각만 fill 폴백(텍스처 유/무 양쪽 예외 0)
+- **보존** — ``` 키 열기 · ESC 닫기 · TAB 탭 전환 · Enter 적용 · 휠 스크롤 · 좌클릭 클릭 영역 ·
+  그룹 만들기/가입/신청 · 초대/취소/수락/거절 · 그룹 설정 · 위임/추방/나가기/해산 확인 창 · 그룹 보이스 토글 ·
+  입력 모드 3종 · 음성 설정/Groups 탭 열기 · 사이드 독 이동 · 알림음 6종 · PV `groups` 활성화 · ``` 겹침 키매핑 정리
+- **QA** — `voicegroup_glass_qa/qa.py` (정적 · 텍스처 38장 · 클라 동작 tex-on 189 + tex-off 188 · 8해상도×75상태 렌더 600회 겹침 0 · 대비 ≥4.5 · rgb<4 0)
+  · `voicegroup_glass_qa/preview.py` → `downloads/voicegroup_glass_preview.png` · `audit_qa/run_all.py` 9/9 ALL PASS
 
 ## 조작 한눈에
 
@@ -68,11 +107,11 @@ GLFW 키 직접 판정이라 키매핑 화면에서 바꿔도 그대로 동작�
 |---|---|
 | `kubejs/startup_scripts/VoiceGroup_Shared_v1.js` | 채널(`vg:state`·`vg:act`) · 동작 이름(`ACT`) · 탭 · 입력 모드 3종 · `PV.ACTIVATION='groups'` · 글자 정리(`esc`/`cleanText`) · 상태 줄 인코딩/디코딩 · `global.VoiceGroupShared` |
 | `kubejs/server_scripts/VoiceGroup_Server_v1.js` | pv-addon-groups `GroupsApi` 연동 · 그룹 생성/초대/수락/거절/가입/신청/추방/위임/나가기/해산/설정 · 채팅 클릭 단추 알림 · 스윕(초대 알림·이름 캐시·신청 정리) · `/그룹` 명령 · 열린 화면에 1초마다 상태 푸시 |
-| `kubejs/client_scripts/VoiceGroup_Client_v1.js` | `` ` `` 키 창(9탭 독 · 헤더 · 그룹원 카드 · 4탭/2탭 · 확인 창 · 입력칸 · 토스트) · G 키 그룹 보이스 입력 모드 토글 · Plasmo Voice `groups` 활성화 입력 모드/켜고 끄기 · 음성 설정 화면 열기(`cli.openVoiceSettings`) · G·`` ` `` 겹침 키매핑 정리 |
+| `kubejs/client_scripts/VoiceGroup_Client_v1.js` | **17번 모노 다크 글래스** `` ` `` 키 창(1600×900 · 다크 독 · 헤더 · 그룹원 카드 4줄 · 4탭/2탭 · 확인 창 · 입력칸 · 토스트) · Plasmo Voice `groups` 활성화 입력 모드/켜고 끄기 · 음성 설정 화면 열기(`cli.openVoiceSettings`) · `` ` `` 겹침 키매핑 정리 |
 | `kubejs/client_scripts/VoiceSettingsKey_Client_v1.js` | **신규 (2026-12-21)** — 음성 설정에 묶여 있던 `C` 키매핑(`key.plasmovoice.settings`)을 실행 중 한 번 `unknown` 으로 풀어 `options.txt` 에 저장 |
 | `kubejs/client_scripts/HotkeyLayout_Client_v1.js` | 기존 유저 1회 단축키 정리 — G·P·J·H·`` ` `` 에 묶인 키매핑 해제 · 제트팩 엔진 J · 호버 H · `config/.raks-hotkeys-v1.txt` 기록으로 1회만 |
-| `kubejs/assets/kubejs/textures/gui/voicegroup_parchment/icons.png` | 384×144 (48×48 셀 8열×3행) — 행 0~1 = `party_parchment/icons.png` 14종 그대로, 행 2 = 새 보이스 아이콘 8종(`mic` `micOff` `speaker` `speakerOff` `globe` `gear` `wave` `inbox`) |
-| `party_parchment/*` · `life_parchment/*` | 틀·단추·토글·닫기·얼굴틀 / 사이드 9탭 판·아이콘을 그대로 참조 (새로 만들지 않음) |
+| `kubejs/assets/kubejs/textures/gui/voicegroup_glass/*.png` (38장) + `CREDITS.txt` | **17번 신규** — 모노 다크 글래스 9-slice 25 · 토글 4 · `backdrop` `glow` `icons`(Phosphor MIT 31칸). 8-bit RGBA · rgb<4 0 · 논리×2 밀도 |
+| `voicegroup_parchment/icons.png` · `party_parchment/*` · `life_parchment/*` | **17번부터 클라가 참조하지 않음** (옛 폴더 삭제는 19번에서 일괄) |
 
 `VoiceGroup_Shared_v1.js` 는 startup 파일이라 바꾸면 **게임 재시작**이 필요합니다.
 서버에는 `_Shared`·`_Server`, 접속자 전원에게는 `_Shared`·`_Client`·`voicegroup_parchment/icons.png` 와
@@ -173,6 +212,8 @@ client/server 스크립트는 `global` 에 새 키를 만들지 않습니다(sta
 ## QA
 
 ```bash
+python3 voicegroup_glass_qa/qa.py            # 17번 모노 다크 글래스 — 정적·텍스처 38장·클라 동작(tex-on/off)·8해상도 렌더 겹침 0 · audit_qa 9/9
+python3 voicegroup_glass_qa/preview.py       # downloads/voicegroup_glass_preview.png 다시 그리기
 python3 voicegroup_qa/run_qa.py              # 정적 · 텍스처 · 서버(148+25) · 클라(202+201) · 자동 열림 방지 35 · 초대 회귀 22+16 · audit_qa 9/9
 python3 hotkey_qa/run_qa.py                  # options.txt · 단축키 소스 · HotkeyLayout 1회 정리 동작
 python3 voicegroup_qa/run_qa.py --previews   # downloads/VoiceGroup_v1_*.png 다시 그리기
