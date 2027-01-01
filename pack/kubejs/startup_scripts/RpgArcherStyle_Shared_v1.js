@@ -9,9 +9,11 @@
 //            startup_scripts/SkillTab_Shared_v1.js
 //
 // ── 자세 판별 규칙 (주손에 든 활의 ID 하나로 결정 · 무기 교체 즉시 전환) ──
-//   · 단궁(shortbow) : 속사 단궁 계열 — (2026-12-24 구형 2D 단궁 4종 삭제로 현재 표에 없음)
+//   · 단궁(shortbow) : 속사 단궁 계열 — kubejs:lv10_archer_bow(숲의 사냥꾼 단궁) · kubejs:lv20_archer_bow(마녀사냥꾼 단궁)
+//                      (2026-12-24 구형 2D 단궁 4종 삭제 → 2027-01-01 Lv.10·20 신규 단궁 2종으로 복구)
 //                      전직 레인저(shortbow)는 chosenStyleOf 로 이 자세를 쓴다.
-//   · 장궁(longbow)  : 장궁·표준 계열 — kubejs:archer_bow(궁수 기본 활) · minecraft:bow
+//   · 장궁(longbow)  : 장궁·표준 계열 — kubejs:archer_bow(궁수 기본 활) · minecraft:bow ·
+//                      kubejs:lv15_archer_bow · kubejs:lv25_archer_bow · kubejs:lv30_archer_bow
 //                      및 표 밖의 다른 모든 활(BowItem 을 상속한 모드 활 포함, 기본값 = 장궁)
 //   · 공속 표(RpgBowSpeed_Shared_v1.js)와 같은 ID 를 쓴다 — 스킬 탭·HUD 표시는 이 파일의 판별을 따른다.
 //
@@ -38,14 +40,20 @@ global.RpgArcherStyle = (function () {
   var BASE_IDS = ['pierce_shot', 'multi_shot', 'gale_rain', 'vine_snare', 'star_meteor']
   var LONG_SUFFIX = '_longbow'
 
-  // 속사 단궁 — 2026-12-24 구형 2D 단궁 4종(breeze/thunder/ember/forest_bow) 삭제로 현재 없음.
+  // 속사 단궁 — 2027-01-01 Lv.10·Lv.20 신규 단궁 2종 (RpgBowSpeed 표의 단궁과 같은 ID)
   var SHORTBOW_IDS = {
+    'kubejs:lv10_archer_bow': 1,
+    'kubejs:lv20_archer_bow': 1
   }
   // 장궁·표준 계열 — 나머지 활(표 밖 모드 활 포함)도 기본 장궁이다.
   var LONGBOW_IDS = {
     // 2026-12-24 궁수 기본 활 — 3D 궁수 활 · 표준 500ms
     'kubejs:archer_bow': 1,
-    'minecraft:bow': 1
+    'minecraft:bow': 1,
+    // 2027-01-01 Lv.15·Lv.25·Lv.30 신규 장궁 3종
+    'kubejs:lv15_archer_bow': 1,
+    'kubejs:lv25_archer_bow': 1,
+    'kubejs:lv30_archer_bow': 1
   }
 
   function normItemId(v) {

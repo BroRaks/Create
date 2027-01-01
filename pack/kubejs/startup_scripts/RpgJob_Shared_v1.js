@@ -1,6 +1,11 @@
 // kubejs/startup_scripts/RpgJob_Shared_v1.js
-// ⚔️ RRPG 직업 4종 — 공용 정의 + 전직 8종 · 직업 장비·초보자 나무검·직업 초기화권 아이템 등록 (v6 · 2027-01-01)
+// ⚔️ RRPG 직업 4종 — 공용 정의 + 전직 8종 · 직업 장비·초보자 나무검·직업 초기화권 아이템 등록 (v7 · 2027-01-01)
 //
+//   · 2027-01-01 방어구 7단계 체계 — Lv.25 · Lv.30 직업 세트 32종 추가 (4직업 × 2티어 × 4부위):
+//       Lv.25 kubejs:lv25_{job}_{part} — 필요 레벨 Lv.25 · job.armor25 · 2세트/4세트 job.setBonus.lv25
+//       Lv.30 kubejs:lv30_{job}_{part} — 필요 레벨 Lv.30 · job.armor30 · 2세트/4세트 job.setBonus.lv30
+//       이름: 전사 수호성자 / 용기사 · 도적 유령 칼날 / 심연 그림자 · 궁수 천공 명사수 / 성운 사수 · 법사 아크메이지 / 천체 대현자
+//       방어력 표(def/(def+50) 연속): 전사 59→74 · 궁수 48→60 · 도적 42→54 · 법사 38→48 (54.1/59.7 · 49.0/54.5 · 45.7/51.9 · 43.2/49.0%)
 //   · 2026-12-30 방어구 5단계 체계 (형락님: "1렙 5렙 10렙 15렙 20렙 방어구 만들어줘 전직업" · "1렙은 공용으로" ·
 //       "방어구이미지는 내가 나중에 이쁜거찾아볼테니 대충만들어"):
 //       Lv.1  kubejs:lv1_common_{helmet,chestplate,leggings,boots}  「초보 모험가」 — 전 직업·무직 공용 · 필요 레벨 Lv.1 · [1,2,1,1] 합계 5
@@ -51,7 +56,7 @@
 //   ※ startup 파일이라 바꾸면 게임을 "재시작"해야 적용됩니다.
 //   Rhino 규칙: var 만 · 화살표 함수/템플릿 금지.
 global.RpgJob = (function () {
-  var VERSION = 6
+  var VERSION = 7
   var DIM = 'kubejs:rrpg'
   var CHANGE_COOLDOWN_MS = 60 * 60 * 1000
   // 직업 초기화권 — 능력치 창의 [직업 초기화] 버튼으로만 소모한다(우클릭 사용 없음).
@@ -93,20 +98,26 @@ global.RpgJob = (function () {
   // 도적 Lv.20 2세트 치명타 확률 — 하위 호환용 값. 단일 원본은 job.setBonus.lv20.p2.crit (0.07).
   var LV20_ROGUE_SET_CRIT = 0.07
 
-  // ── 방어구 5단계 티어 (2026-12-30) ───────────────────────────────
+  // ── 방어구 7단계 티어 (2026-12-30 Lv.10·15 · 2026-12-25 Lv.20 · 2027-01-01 Lv.25·30) ──
   //   lv5(기본) · lv10 · lv15 · lv20 — gearOf 가 tier·reqLevel·armor 를 돌려준다.
   //   lv5 만 job.gear 배열에 무기(0)·부적(5)이 같이 들어 있어 투구~신발은 인덱스 1~4다(나머지 티어는 4부위 배열 인덱스 0~3 = slot 1~4).
   var TIER_LV5 = 'lv5'
   var TIER_LV10 = 'lv10'
   var TIER_LV15 = 'lv15'
+  var TIER_LV25 = 'lv25'
+  var TIER_LV30 = 'lv30'
   var LV5_REQ_LEVEL = 5
   var LV10_REQ_LEVEL = 10
   var LV15_REQ_LEVEL = 15
+  var LV25_REQ_LEVEL = 25
+  var LV30_REQ_LEVEL = 30
   var TIER_DEFS = [
     { tier: TIER_LV5, level: LV5_REQ_LEVEL, armorKey: 'armor', gearKey: 'gear', namesKey: 'gearNames', base: true },
     { tier: TIER_LV10, level: LV10_REQ_LEVEL, armorKey: 'armor10', gearKey: 'gear10', namesKey: 'gear10Names' },
     { tier: TIER_LV15, level: LV15_REQ_LEVEL, armorKey: 'armor15', gearKey: 'gear15', namesKey: 'gear15Names' },
-    { tier: LV20_TIER, level: LV20_REQ_LEVEL, armorKey: 'armor20', gearKey: 'gear20', namesKey: 'gear20Names' }
+    { tier: LV20_TIER, level: LV20_REQ_LEVEL, armorKey: 'armor20', gearKey: 'gear20', namesKey: 'gear20Names' },
+    { tier: TIER_LV25, level: LV25_REQ_LEVEL, armorKey: 'armor25', gearKey: 'gear25', namesKey: 'gear25Names' },
+    { tier: TIER_LV30, level: LV30_REQ_LEVEL, armorKey: 'armor30', gearKey: 'gear30', namesKey: 'gear30Names' }
   ]
 
   // ── Lv.1 공용 방어구 (2026-12-30 → 2027-01-01 수치 개편) — 「초보 모험가」 세트 ───────────
@@ -250,11 +261,16 @@ global.RpgJob = (function () {
       armor10: [5, 8, 6, 4],
       armor15: [7, 11, 9, 6],
       armor20: [10, 15, 12, 8],
+      // 2027-01-01 Lv.25/30 추가 — K=50 연속: Lv.25 59(54.1%) · Lv.30 74(59.7%)
+      armor25: [13, 19, 16, 11],
+      armor30: [16, 24, 20, 14],
       // 2세트/4세트 (2027-01-01 % 통일) — 전사(탱커): 최대 체력 · 받는 피해 · 근접 피해 · 방어력
       setBonus: {
         lv10: { p2: { hp: 3 }, p4: { damageReduction: 0.04, armor: 2 } },
         lv15: { p2: { hp: 6 }, p4: { damageReduction: 0.07, meleeDmg: 0.06 } },
-        lv20: { p2: { hp: 10 }, p4: { damageReduction: 0.10, meleeDmg: 0.10 } }
+        lv20: { p2: { hp: 10 }, p4: { damageReduction: 0.10, meleeDmg: 0.10 } },
+        lv25: { p2: { hp: 14 }, p4: { damageReduction: 0.12, meleeDmg: 0.13 } },
+        lv30: { p2: { hp: 18 }, p4: { damageReduction: 0.15, meleeDmg: 0.16 } }
       },
       advancements: ['guardian', 'berserker'],
       gear: ['kubejs:warrior_sword', 'kubejs:warrior_helmet', 'kubejs:warrior_chestplate',
@@ -268,7 +284,13 @@ global.RpgJob = (function () {
       gear15Names: ['철벽 근위 투구', '철벽 근위 갑옷', '철벽 근위 바지', '철벽 근위 신발'],
       gear20: ['kubejs:lv20_warrior_helmet', 'kubejs:lv20_warrior_chestplate',
         'kubejs:lv20_warrior_leggings', 'kubejs:lv20_warrior_boots'],
-      gear20Names: ['성전 판금 투구', '성전 판금 갑옷', '성전 판금 바지', '성전 판금 신발']
+      gear20Names: ['성전 판금 투구', '성전 판금 갑옷', '성전 판금 바지', '성전 판금 신발'],
+      gear25: ['kubejs:lv25_warrior_helmet', 'kubejs:lv25_warrior_chestplate',
+        'kubejs:lv25_warrior_leggings', 'kubejs:lv25_warrior_boots'],
+      gear25Names: ['수호성자 투구', '수호성자 갑옷', '수호성자 바지', '수호성자 신발'],
+      gear30: ['kubejs:lv30_warrior_helmet', 'kubejs:lv30_warrior_chestplate',
+        'kubejs:lv30_warrior_leggings', 'kubejs:lv30_warrior_boots'],
+      gear30Names: ['용기사 투구', '용기사 갑옷', '용기사 바지', '용기사 신발']
     },
     {
       id: 'rogue', label: '도적', role: '근접 · 폭딜', color: 0x5D6D7E,
@@ -280,11 +302,16 @@ global.RpgJob = (function () {
       armor10: [3, 6, 4, 3],
       armor15: [5, 8, 6, 4],
       armor20: [7, 11, 8, 6],
+      // 2027-01-01 Lv.25/30 추가 — K=50 연속: Lv.25 42(45.7%) · Lv.30 54(51.9%)
+      armor25: [9, 14, 11, 8],
+      armor30: [12, 18, 14, 10],
       // 2세트/4세트 (2027-01-01 % 통일) — 도적(기동·치명): 치명타 확률 · 이동속도 / 치명타 데미지 · 백어택 피해
       setBonus: {
         lv10: { p2: { crit: 0.03, moveSpeed: 0.04 }, p4: { critDmg: 0.10 } },
         lv15: { p2: { crit: 0.05, moveSpeed: 0.06 }, p4: { critDmg: 0.18, backDmg: 0.08 } },
-        lv20: { p2: { hp: 4, crit: 0.07, moveSpeed: 0.08 }, p4: { critDmg: 0.25, backDmg: 0.12 } }
+        lv20: { p2: { hp: 4, crit: 0.07, moveSpeed: 0.08 }, p4: { critDmg: 0.25, backDmg: 0.12 } },
+        lv25: { p2: { hp: 6, crit: 0.09, moveSpeed: 0.10 }, p4: { critDmg: 0.32, backDmg: 0.16 } },
+        lv30: { p2: { hp: 8, crit: 0.11, moveSpeed: 0.12 }, p4: { critDmg: 0.40, backDmg: 0.20 } }
       },
       advancements: ['assassin', 'dualist'],
       gear: ['kubejs:rogue_dagger', 'kubejs:rogue_helmet', 'kubejs:rogue_chestplate',
@@ -298,7 +325,13 @@ global.RpgJob = (function () {
       gear15Names: ['검은달 두건', '검은달 가죽갑옷', '검은달 바지', '검은달 신발'],
       gear20: ['kubejs:lv20_rogue_helmet', 'kubejs:lv20_rogue_chestplate',
         'kubejs:lv20_rogue_leggings', 'kubejs:lv20_rogue_boots'],
-      gear20Names: ['밤그림자 두건', '밤그림자 가죽갑옷', '밤그림자 바지', '밤그림자 신발']
+      gear20Names: ['밤그림자 두건', '밤그림자 가죽갑옷', '밤그림자 바지', '밤그림자 신발'],
+      gear25: ['kubejs:lv25_rogue_helmet', 'kubejs:lv25_rogue_chestplate',
+        'kubejs:lv25_rogue_leggings', 'kubejs:lv25_rogue_boots'],
+      gear25Names: ['유령 칼날 두건', '유령 칼날 가죽갑옷', '유령 칼날 바지', '유령 칼날 신발'],
+      gear30: ['kubejs:lv30_rogue_helmet', 'kubejs:lv30_rogue_chestplate',
+        'kubejs:lv30_rogue_leggings', 'kubejs:lv30_rogue_boots'],
+      gear30Names: ['심연 그림자 두건', '심연 그림자 가죽갑옷', '심연 그림자 바지', '심연 그림자 신발']
     },
     {
       id: 'archer', label: '궁수', role: '원거리', color: 0x4E7A3A,
@@ -312,11 +345,16 @@ global.RpgJob = (function () {
       armor10: [4, 6, 5, 3],
       armor15: [6, 9, 7, 5],
       armor20: [8, 12, 10, 7],
+      // 2027-01-01 Lv.25/30 추가 — K=50 연속: Lv.25 48(49.0%) · Lv.30 60(54.5%)
+      armor25: [10, 16, 13, 9],
+      armor30: [13, 20, 16, 11],
       // 2세트/4세트 (2027-01-01 % 통일) — 궁수(원거리·화력): 치명타 확률 · 원거리 피해 / 공격속도 · 치명타 데미지
       setBonus: {
         lv10: { p2: { crit: 0.03, rangedDmg: 0.05 }, p4: { attackSpeed: 0.06 } },
         lv15: { p2: { crit: 0.05, rangedDmg: 0.09 }, p4: { attackSpeed: 0.10, critDmg: 0.12 } },
-        lv20: { p2: { hp: 6, crit: 0.07, rangedDmg: 0.14 }, p4: { attackSpeed: 0.14, critDmg: 0.20 } }
+        lv20: { p2: { hp: 6, crit: 0.07, rangedDmg: 0.14 }, p4: { attackSpeed: 0.14, critDmg: 0.20 } },
+        lv25: { p2: { hp: 8, crit: 0.09, rangedDmg: 0.18 }, p4: { attackSpeed: 0.17, critDmg: 0.26 } },
+        lv30: { p2: { hp: 10, crit: 0.11, rangedDmg: 0.22 }, p4: { attackSpeed: 0.20, critDmg: 0.32 } }
       },
       advancements: ['ranger', 'sniper'],
       gear: ['kubejs:archer_bow', 'kubejs:archer_helmet', 'kubejs:archer_chestplate',
@@ -330,7 +368,13 @@ global.RpgJob = (function () {
       gear15Names: ['폭풍 명사수 모자', '폭풍 명사수 코트', '폭풍 명사수 바지', '폭풍 명사수 신발'],
       gear20: ['kubejs:lv20_archer_helmet', 'kubejs:lv20_archer_chestplate',
         'kubejs:lv20_archer_leggings', 'kubejs:lv20_archer_boots'],
-      gear20Names: ['마녀사냥꾼 모자', '마녀사냥꾼 코트', '마녀사냥꾼 바지', '마녀사냥꾼 신발']
+      gear20Names: ['마녀사냥꾼 모자', '마녀사냥꾼 코트', '마녀사냥꾼 바지', '마녀사냥꾼 신발'],
+      gear25: ['kubejs:lv25_archer_helmet', 'kubejs:lv25_archer_chestplate',
+        'kubejs:lv25_archer_leggings', 'kubejs:lv25_archer_boots'],
+      gear25Names: ['천공 명사수 모자', '천공 명사수 코트', '천공 명사수 바지', '천공 명사수 신발'],
+      gear30: ['kubejs:lv30_archer_helmet', 'kubejs:lv30_archer_chestplate',
+        'kubejs:lv30_archer_leggings', 'kubejs:lv30_archer_boots'],
+      gear30Names: ['성운 사수 모자', '성운 사수 코트', '성운 사수 바지', '성운 사수 신발']
     },
     {
       id: 'mage', label: '법사', role: '원거리 · 광역', color: 0x6C3483,
@@ -343,11 +387,16 @@ global.RpgJob = (function () {
       armor10: [3, 5, 3, 2],
       armor15: [4, 7, 5, 4],
       armor20: [6, 10, 7, 5],
+      // 2027-01-01 Lv.25/30 추가 — K=50 연속: Lv.25 38(43.2%) · Lv.30 48(49.0%)
+      armor25: [8, 13, 10, 7],
+      armor30: [10, 16, 13, 9],
       // 2세트/4세트 (2027-01-01 % 통일) — 법사(마나·스킬): 마나 회복 · 최대 마나 / 스킬 피해 · 스킬 쿨타임 감소
       setBonus: {
         lv10: { p2: { manaRegen: 1, manaMax: 20 }, p4: { skillDmg: 0.06 } },
         lv15: { p2: { manaRegen: 1.5, manaMax: 35 }, p4: { skillDmg: 0.11, cdr: 0.04 } },
-        lv20: { p2: { hp: 4, manaRegen: 2, manaMax: 50 }, p4: { skillDmg: 0.16, cdr: 0.08 } }
+        lv20: { p2: { hp: 4, manaRegen: 2, manaMax: 50 }, p4: { skillDmg: 0.16, cdr: 0.08 } },
+        lv25: { p2: { hp: 6, manaRegen: 2.5, manaMax: 65 }, p4: { skillDmg: 0.21, cdr: 0.10 } },
+        lv30: { p2: { hp: 8, manaRegen: 3, manaMax: 80 }, p4: { skillDmg: 0.26, cdr: 0.12 } }
       },
       advancements: ['elementalist', 'priest'],
       gear: ['kubejs:mage_staff', 'kubejs:mage_helmet', 'kubejs:mage_chestplate',
@@ -361,7 +410,13 @@ global.RpgJob = (function () {
       gear15Names: ['신비의 현자 모자', '신비의 현자 로브', '신비의 현자 바지', '신비의 현자 신발'],
       gear20: ['kubejs:lv20_mage_helmet', 'kubejs:lv20_mage_chestplate',
         'kubejs:lv20_mage_leggings', 'kubejs:lv20_mage_boots'],
-      gear20Names: ['성운 대법관 모자', '성운 대법관 로브', '성운 대법관 바지', '성운 대법관 신발']
+      gear20Names: ['성운 대법관 모자', '성운 대법관 로브', '성운 대법관 바지', '성운 대법관 신발'],
+      gear25: ['kubejs:lv25_mage_helmet', 'kubejs:lv25_mage_chestplate',
+        'kubejs:lv25_mage_leggings', 'kubejs:lv25_mage_boots'],
+      gear25Names: ['아크메이지 모자', '아크메이지 로브', '아크메이지 바지', '아크메이지 신발'],
+      gear30: ['kubejs:lv30_mage_helmet', 'kubejs:lv30_mage_chestplate',
+        'kubejs:lv30_mage_leggings', 'kubejs:lv30_mage_boots'],
+      gear30Names: ['천체 대현자 모자', '천체 대현자 로브', '천체 대현자 바지', '천체 대현자 신발']
     }
   ]
 
@@ -664,9 +719,13 @@ global.RpgJob = (function () {
     TIER_LV5: TIER_LV5,
     TIER_LV10: TIER_LV10,
     TIER_LV15: TIER_LV15,
+    TIER_LV25: TIER_LV25,
+    TIER_LV30: TIER_LV30,
     LV5_REQ_LEVEL: LV5_REQ_LEVEL,
     LV10_REQ_LEVEL: LV10_REQ_LEVEL,
     LV15_REQ_LEVEL: LV15_REQ_LEVEL,
+    LV25_REQ_LEVEL: LV25_REQ_LEVEL,
+    LV30_REQ_LEVEL: LV30_REQ_LEVEL,
     TIER_DEFS: TIER_DEFS,
     LV1_COMMON: LV1_COMMON,
     tierLevelOf: tierLevelOf,
@@ -778,7 +837,7 @@ global.RpgJob = (function () {
           try { b.rarity('uncommon') } catch (e3) {}
         }
       }
-      // ── Lv.10 · Lv.15 · Lv.20 직업 방어구 (2026-12-30 Lv.10·15 추가 · Lv.20 은 2026-12-25) ──
+      // ── Lv.10 · Lv.15 · Lv.20 · Lv.25 · Lv.30 직업 방어구 (2026-12-30 Lv.10·15 · 2026-12-25 Lv.20 · 2027-01-01 Lv.25·30) ──
       //   kubejs:lv10_<job>_<part> · kubejs:lv15_<job>_<part> · kubejs:lv20_<job>_<part>
       //   기본(Lv.5) 방어구와 같은 가죽 재질 ArmorItem — RRPG 방어력은 RpgJob.JOBS[].armor10/armor15/armor20 을
       //   RpgJob_Server.applyJob · RpgGearStats.pieceDefense 가 계산한다(필요 레벨 Lv.10/15/20 · 해당 직업 전용).
@@ -787,7 +846,9 @@ global.RpgJob = (function () {
       var TIER_ITEM = {
         lv10: { durability: 420, rarity: 'rare' },
         lv15: { durability: 520, rarity: 'epic' },
-        lv20: { durability: 600, rarity: 'epic' }
+        lv20: { durability: 600, rarity: 'epic' },
+        lv25: { durability: 700, rarity: 'epic' },
+        lv30: { durability: 800, rarity: 'epic' }
       }
       try {
         for (var ti = 1; ti < J.TIER_DEFS.length; ti++) {

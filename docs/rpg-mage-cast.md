@@ -165,3 +165,16 @@ KJS_REPO=work/Create_magecast python3 rpgskill_qa/run_qa.py              # 법�
 - 캐스팅 바의 실제 GUI 스케일(자동 HUD 크기·픽셀 폰트) 및 핫바·RRPG 경험치 바와의 겹침 여부 · 176×32 로 커진 바와 스킬명 폭.
 - HUD 슬롯의 `▶우클릭` 미니 태그(24px 슬롯 안 부면 21px) 실제 가독성.
 - 키보드 `keyUse` 누름/뗌 감지의 체감(짧은 클릭 취소·GUI 열림 취소) · SkillTab 단축키 → prime 지연.
+
+## 2027-01-01 갱신 — 법사 Lv.10/15/20/25/30 지팡이 5종 (`RpgMageCast`)
+
+| ID | 이름 | 원소 | 등급(캐스팅 단축) | atk |
+|---|---|---|---|---|
+| `kubejs:lv10_mage_staff` | 별의 학도 지팡이 | wind (바람) | rare (-70ms) | 2.4 |
+| `kubejs:lv15_mage_staff` | 신비의 현자 지팡이 | ice (얼음) | epic (-100ms) | 3.6 |
+| `kubejs:lv20_mage_staff` | 성운 대법관 지팡이 | thunder (번개) | epic (-100ms) | 4.8 |
+| `kubejs:lv25_mage_staff` | 아크메이지 지팡이 | fire (불) | epic (-100ms) | 6.2 |
+| `kubejs:lv30_mage_staff` | 천체 대현자 지팡이 | sky (천공) | epic (-100ms) | 8.0 |
+
+- `STAFFS` 5종 추가 · `STAFF_IDS` 6종(기본 포함). `kind staff` → `RpgMageStyle` 지팡이(스태프) 트리.
+- Epic Fight 카테고리는 WOM 지팡이 `wom:staff` — `docs/rpg-lv25-30-gear.md` 참고.

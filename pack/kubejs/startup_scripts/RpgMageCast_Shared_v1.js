@@ -124,14 +124,22 @@ global.RpgMageCast = (function () {
   }
   var DEFAULT_ELEMENT = 'arcane'
 
-  // ── 법사 지팡이 — 남는 법사 무기는 기본 지팡이(kubejs:mage_staff) 하나 ──
+  // ── 법사 지팡이 — 기본 지팡이(kubejs:mage_staff) + 2027-01-01 Lv.10~30 신규 지팡이 5종 ──
   //   ※ 2026-12-24 구형 2D 커스텀 법사 무기 10종(지팡이·완드·마도서) 삭제.
   //   atk 는 RpgCustomWeapons 가 있으면 그 표의 atk 를 읽는다(단일 출처) — 아래 atk 는 폴백.
   //   rarity 는 캐스팅 시간 단축용 등급 표(기본 지팡이는 common = 기본 650ms).
   var STAFFS = {
-    'kubejs:mage_staff': { name: '법사 지팡이', el: 'arcane', rarity: 'common', atk: 1.0 }
+    'kubejs:mage_staff': { name: '법사 지팡이', el: 'arcane', rarity: 'common', atk: 1.0 },
+    // 2027-01-01 법사 Lv.10/15/20/25/30 신규 지팡이 5종 — 원소: 바람 → 얼음 → 번개 → 불 → 천공
+    //   atk 는 RpgCustomWeapons 표와 같은 값(단일 출처 · 아래 atk 는 폴백) · rarity 는 캐스팅 단축 등급
+    'kubejs:lv10_mage_staff': { name: '별의 학도 지팡이', el: 'wind', rarity: 'rare', atk: 2.4 },
+    'kubejs:lv15_mage_staff': { name: '신비의 현자 지팡이', el: 'ice', rarity: 'epic', atk: 3.6 },
+    'kubejs:lv20_mage_staff': { name: '성운 대법관 지팡이', el: 'thunder', rarity: 'epic', atk: 4.8 },
+    'kubejs:lv25_mage_staff': { name: '아크메이지 지팡이', el: 'fire', rarity: 'epic', atk: 6.2 },
+    'kubejs:lv30_mage_staff': { name: '천체 대현자 지팡이', el: 'sky', rarity: 'epic', atk: 8.0 }
   }
-  var STAFF_IDS = ['kubejs:mage_staff']
+  var STAFF_IDS = ['kubejs:mage_staff', 'kubejs:lv10_mage_staff', 'kubejs:lv15_mage_staff',
+    'kubejs:lv20_mage_staff', 'kubejs:lv25_mage_staff', 'kubejs:lv30_mage_staff']
 
   function round2(v) { return Math.round(Number(v) * 100) / 100 }
   function round4(v) { return Math.round(Number(v) * 10000) / 10000 }

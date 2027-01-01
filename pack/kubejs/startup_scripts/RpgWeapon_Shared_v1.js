@@ -1,5 +1,5 @@
 // kubejs/startup_scripts/RpgWeapon_Shared_v1.js
-// ⚔️ RRPG 직업별 무기 제한 — 공용 무기 · 직업 전용 무기 분류표 (2026-12-21)
+// ⚔️ RRPG 직업별 무기 제한 — 공용 무기 · 직업 전용 무기 분류표 (2026-12-21 → 2027-01-01 신규 19종 Lv.10~30 추가)
 //
 // ── 규칙 ─────────────────────────────────────────────────────────
 //   · 직업별 무기 제한은 RRPG 차원(kubejs:rrpg) 안에서만 작동한다.
@@ -30,18 +30,18 @@
 //     RpgGearStats 없이 도는 단위 검사용으로 맞춰 둔 것이다.
 //
 // ── 직업 전용 무기 (RRPG 전용 제한) ──────────────────────────────
-//   ★ 2026-12-24 구형 2D 무기 완전 삭제 — 남는 커스텀 무기는 3D 무기 5종뿐이다.
-//     (RpgCustomWeapons 49종 · 옛 도사 부적검 shaman_talisman · 균사왕의 도끼창 mycelia_halberd 삭제)
-//   전사  kubejs:warrior_sword (Lv.5) · 바닐라 mace · trident
-//   도적  kubejs:rogue_dagger (Lv.5)
-//   궁수  kubejs:archer_bow (Lv.5) · 바닐라 bow · crossbow
-//   법사  kubejs:mage_staff (Lv.5)
+//   ★ 2026-12-24 구형 2D 무기 완전 삭제 — 2027-01-01 신규 19종은 RpgCustomWeapons.WEAPONS 표에 있어
+//     아래 JOB_WEAPONS 각 직업 목록에 자동으로 합류한다(직업·필요 레벨 포함).
+//   전사  kubejs:warrior_sword (Lv.5) + Lv.10/15/20/25/30 신규 5종 · 바닐라 mace · trident
+//   도적  kubejs:rogue_dagger (Lv.5) + 초승달 쌍단검(Lv.10) + Lv.15/20/25/30 신규 4종
+//   궁수  kubejs:archer_bow (Lv.5) + Lv.10/15/20/25/30 신규 5종 · 바닐라 bow · crossbow
+//   법사  kubejs:mage_staff (Lv.5) + Lv.10/15/20/25/30 신규 5종
 //   공용  kubejs:novice_wooden_sword (Lv.0 · COMMON_WEAPONS) · 바닐라 검 6종 (SHARED_SWORDS)
 //
 //   ※ startup 파일이라 바꾸면 게임을 "재시작"해야 적용됩니다.
 //   Rhino 규칙: var 만 · 화살표 함수/템플릿 금지.
 global.RpgWeapon = (function () {
-  var VERSION = 4
+  var VERSION = 5
   var DIM = 'kubejs:rrpg'
   var MSG_NO_JOB = '§e직업을 먼저 선택해 주세요'
   var MSG_WRONG_PREFIX = '§c이 무기는 '
@@ -134,12 +134,16 @@ global.RpgWeapon = (function () {
   for (rqKey in MOD_REQ_LEVEL) {
     if (MOD_REQ_LEVEL.hasOwnProperty(rqKey)) REQ_LEVEL[rqKey] = MOD_REQ_LEVEL[rqKey]
   }
+  //   2027-01-01 신규 무기 19종(Lv.10/15/20/25/30) — 항목에 reqLevel 이 있으면 그 값이 우선이다
+  //   (등급표로는 Lv.20/25/30 을 표현할 수 없어서). reqLevel 이 없는 기존 무기(초승달 쌍단검 등)는 등급표 그대로.
   var rqCW = (typeof global !== 'undefined' && global) ? global.RpgCustomWeapons : null
   if (rqCW && rqCW.WEAPONS) {
     for (var rqCi = 0; rqCi < rqCW.WEAPONS.length; rqCi++) {
       var rqW = rqCW.WEAPONS[rqCi]
       if (!rqW || !rqW.id) continue
       if (REQ_LEVEL[rqW.id] !== undefined) continue
+      var rqExp = Number(rqW.reqLevel)
+      if (isFinite(rqExp) && rqExp > 0) { REQ_LEVEL[rqW.id] = Math.floor(rqExp); continue }
       var rqRarLv = RARITY_LEVEL[rqW.rarity]
       REQ_LEVEL[rqW.id] = (rqRarLv === undefined) ? 1 : rqRarLv
     }

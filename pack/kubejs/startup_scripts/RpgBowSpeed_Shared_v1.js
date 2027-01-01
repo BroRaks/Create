@@ -1,5 +1,5 @@
 // kubejs/startup_scripts/RpgBowSpeed_Shared_v1.js
-// 🏹 RRPG 활 공격속도(즉시 연사 간격) 공용 표 — 서버(발사 쿨타임) · 클라(툴팁·차징 차단) 단일 기준 (2026-12-22 · 2026-12-24 차원 2곳·차징 차단 보강)
+// 🏹 RRPG 활 공격속도(즉시 연사 간격) 공용 표 — 서버(발사 쿨타임) · 클라(툴팁·차징 차단) 단일 기준 (2026-12-22 · 2026-12-24 차원 2곳·차징 차단 보강 · 2027-01-01 Lv.10~30 활 5종 추가)
 //
 // ── 무엇 ────────────────────────────────────────────────────────
 //   · RRPG 차원(kubejs:rrpg · 보스 전용 kubejs:rrpg_boss)에서 활은 차징 없이 바로 발사되고,
@@ -33,7 +33,7 @@
 //
 //   Rhino 규칙: var 만 · 화살표 함수/템플릿 금지.
 global.RpgBowSpeed = (function () {
-  var VERSION = 2
+  var VERSION = 3
   var DIM = 'kubejs:rrpg'
   var RRPG_DIMS = ['kubejs:rrpg', 'kubejs:rrpg_boss']
   var DEFAULT_BASE_MS = 500
@@ -50,8 +50,20 @@ global.RpgBowSpeed = (function () {
     { id: 'minecraft:bow', name: '활', tier: '표준', tierLabel: '표준 활', rarity: '', atk: 0, spd: 0, baseMs: 500,
       note: '바닐라 활 — 균형 잡힌 표준 연사' },
     { id: 'kubejs:archer_bow', name: '궁수 활', tier: '표준', tierLabel: '표준 활', rarity: 'uncommon', atk: 0, spd: 0, baseMs: 500,
-      note: '궁수 기본 활(3D 모델) — 바닐라 활과 같은 표준 연사' }
-    // 2026-12-24 구형 2D 커스텀 활 8종 삭제 — 표에 남는 커스텀 활은 archer_bow 하나다.
+      note: '궁수 기본 활(3D 모델) — 바닐라 활과 같은 표준 연사' },
+    // 2027-01-01 궁수 Lv.10/15/20/25/30 신규 활 5종 — RpgCustomWeapons.WEAPONS 와 같은 atk · 연사 간격(baseMs)
+    //   단궁(Lv.10·Lv.20)은 빠른 연사(480·470ms), 장궁(Lv.15·Lv.25·Lv.30)은 묵직한 한 발(500·490·460ms).
+    //   itemDeltaOf 는 spd 0(활 고유 공속 모디파이어 없음 · ÷ 4.0) — 민첩 비율만 반영한다.
+    { id: 'kubejs:lv10_archer_bow', name: '숲의 사냥꾼 단궁', tier: '단궁', tierLabel: '단궁', rarity: 'rare', atk: 4.4, spd: 0, baseMs: 480,
+      note: 'Lv.10 궁수 전용 단궁 — 빠른 연사' },
+    { id: 'kubejs:lv15_archer_bow', name: '폭풍 명사수 장궁', tier: '장궁', tierLabel: '장궁', rarity: 'epic', atk: 5.8, spd: 0, baseMs: 500,
+      note: 'Lv.15 궁수 전용 장궁 — 표준 연사' },
+    { id: 'kubejs:lv20_archer_bow', name: '마녀사냥꾼 단궁', tier: '단궁', tierLabel: '단궁', rarity: 'epic', atk: 7.4, spd: 0, baseMs: 470,
+      note: 'Lv.20 궁수 전용 단궁 — 속사 연사' },
+    { id: 'kubejs:lv25_archer_bow', name: '천공 명사수 장궁', tier: '장궁', tierLabel: '장궁', rarity: 'epic', atk: 9.2, spd: 0, baseMs: 490,
+      note: 'Lv.25 궁수 전용 장궁 — 묵직한 연사' },
+    { id: 'kubejs:lv30_archer_bow', name: '성운 사수 장궁', tier: '장궁', tierLabel: '장궁', rarity: 'epic', atk: 11.2, spd: 0, baseMs: 460,
+      note: 'Lv.30 궁수 전용 장궁 — 최상위 연사' }
   ]
   // BowItem 을 상속한 다른 모드 활(표 밖 · 기본 500ms). instanceof 가 안 되는 환경의 폴백용 ID 목록.
   var EXTRA_BOW_IDS = []

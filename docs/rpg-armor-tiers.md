@@ -150,3 +150,18 @@ ID 규칙: `kubejs:<tier>_<job>_<part>` · 공용 `kubejs:lv1_common_<part>` · 
 - 임시 PNG 36종 전수: 16×16 · RGBA · 8-bit · 알파 0/255 · 불투명 검정 0픽셀.
 - 이전 티어 QA 스냅샷(`lv20armor_qa`·`rpg_gear_stats_qa`·`rpgshop_qa`)은 당시 기대값(기본 세트 tier 없음·법사 Lv.5 4·갑옷 32종)을 담고 있어 이번 변경 뒤에는 그 기대값과 달라진다.
 - **적용 조건**: startup(`RpgJob_Shared_v1.js`·`RpgGearStats_Shared_v1.js`·`RpgShop_Shared_v1.js`)이 바뀌었으므로 서버·클라이언트 **게임 재시작** 후 반영(클라도 startup을 받으므로 접속자 재접속 필요).
+
+## 2027-01-01 갱신 — Lv.25 / Lv.30 세트 32종 추가 (7단계 체계)
+
+`1번`(Lv.25/30 직업 방어구·무기 세트) 반영으로 `TIER_DEFS` 에 `lv25` · `lv30` 이 더해져 방어구는 **7단계 100종**이 되었다.
+수치·세트 효과·가격표·이름 전체는 **`docs/rpg-lv25-30-gear.md`** 참고.
+
+| 직업 | Lv.25 합계(감소율) | Lv.30 합계(감소율) | 세트 이름 |
+|---|---|---|---|
+| 전사 | 59 (54.1%) | 74 (59.7%) | 수호성자 / 용기사 |
+| 도적 | 42 (45.7%) | 54 (51.9%) | 유령 칼날 / 심연 그림자 |
+| 궁수 | 48 (49.0%) | 60 (54.5%) | 천공 명사수 / 성운 사수 |
+| 법사 | 38 (43.2%) | 48 (49.0%) | 아크메이지 / 천체 대현자 |
+
+- `RpgJob_Server.setBonusOf` 티어 목록 `['lv10','lv15','lv20','lv25','lv30']` · `RpgDetail.baseline` 30→lv30 · 25→lv25 · `RpgShop_Shared` v3 (가격표 `ARMOR_PRICE_LV25_BY_DEF` · `ARMOR_PRICE_LV30_BY_DEF`, rarity epic).
+- 위 본문의 "5단계 68종" 서술은 이 확장으로 "7단계 100종"이 되었다.

@@ -143,7 +143,7 @@ global.RpgDetail = (function () {
 
   // ── 같은 레벨 기준(baseline) ────────────────────────────────────────
   //   현재 플레이어와 '같은 레벨'의 권장 기준 한 벌을 실제 게임 표로 만든다.
-  //   · 방어구  : 직업 방어구 티어 중 지금 레벨이 입을 수 있는 가장 높은 세트 (Lv.5/10/15/20)
+  //   · 방어구  : 직업 방어구 티어 중 지금 레벨이 입을 수 있는 가장 높은 세트 (Lv.5/10/15/20/25/30)
   //               직업이 없거나 Lv.5 미만이면 Lv.1 공용 세트(부위별 [1,2,1,1] · 합계 5)
   //   · 무기    : 직업 기본 무기(RRPG 공격력 · 직업 무기 보너스 + 레벨 곡선), 무직은 초보자의 나무검(2.2)
   //               궁수는 직업 무기 보너스가 원거리(투사체) 쪽에 붙는다 — 실서버와 같은 규칙
@@ -175,7 +175,10 @@ global.RpgDetail = (function () {
       }
     } else {
       var arr = job.armor || []
-      if (lv >= 20 && job.armor20) { arr = job.armor20; tier = 'lv20' }
+      // 2027-01-01 Lv.25/30 세트 추가 — 레벨 구간별 가장 높은 티어(30 → 25 → 20 → 15 → 10 → 5)
+      if (lv >= 30 && job.armor30) { arr = job.armor30; tier = 'lv30' }
+      else if (lv >= 25 && job.armor25) { arr = job.armor25; tier = 'lv25' }
+      else if (lv >= 20 && job.armor20) { arr = job.armor20; tier = 'lv20' }
       else if (lv >= 15 && job.armor15) { arr = job.armor15; tier = 'lv15' }
       else if (lv >= 10 && job.armor10) { arr = job.armor10; tier = 'lv10' }
       else { arr = job.armor || []; tier = 'lv5' }

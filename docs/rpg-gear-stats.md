@@ -273,3 +273,9 @@ NeoForge 1.21.1 / KubeJS 2101.7.2 기준. 2026-12-22 형락님 요청
 - **`audit_qa/run_all.py`** — 9/9 PASS
 - **적용**: `RpgGearStats_Shared_v1.js` 는 `startup_scripts` 이므로 **게임(서버·클라) 재시작 필요** (`/reload`만으로는 부족).
   서버·클라이언트 `RpgGearStats_*` · `Tooltip_Client_v1.js` 는 재시작 후 함께 반영. `RpgHud_Client_v1.js` 변경 없음.
+
+## 2027-01-01 갱신 — Lv.25/30 방어구 · 신규 무기 19종 (`RpgGearStats_Shared` v6)
+
+- 방어력 표에 Lv.25(전사 59 · 도적 42 · 궁수 48 · 법사 38) · Lv.30(전사 74 · 도적 54 · 궁수 60 · 법사 48) 세트가 더해졌다 — `def/(def+50)` 곡선 연속.
+- `attackClassOf` 가 신규 커스텀 무기 kind 를 매핑한다: `sword→sword(1.5~1.7)` · `greatsword/longsword/tachi→greatsword(0.80~0.95)` · `spear→spear(1.2~1.4)` · `staff→staff(1.3~1.5)` · `dagger→dagger(2.0~2.5)`.
+- 무기 공격력·공속은 `RpgCustomWeapons.WEAPONS` 항목의 `atk`·`spd` 를 그대로 읽는다(신규 19종 포함 24종). 전체 표는 `docs/rpg-lv25-30-gear.md`.

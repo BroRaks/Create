@@ -133,3 +133,16 @@ RRPG 차원(**`kubejs:rrpg` · 보스 전용 `kubejs:rrpg_boss`**)에서 **모�
 - 알려진 연동: `RpgWeaponFx_Server_v1.js` 의 활 발사 섬광(`emitBowShot`)은 바닐라 `isUsingItem` 전환(False→True→False)을
   감지하는 방식이라, 차징을 없앤 뒤에는 자동으로 뜨지 않는다(화살 궤적 `tickArrows` 는 이 화살에도 그대로 적용 — 화살 타입·주인·차원 조건 동일).
   발사 섬광이 필요하면 RpgWeaponFx 쪽에 훅을 하나 열어 RpgFastBow 가 호출하는 후속 작업이 필요하다.
+
+## 2027-01-01 갱신 — 궁수 Lv.10/15/20/25/30 활 5종 (`RpgBowSpeed` v3)
+
+| ID | 이름 | 등급 | atk | 기본 간격 | 초당 발수 | 궁수 자세 |
+|---|---|---|---|---|---|---|
+| `kubejs:lv10_archer_bow` | 숲의 사냥꾼 단궁 | rare | 4.4 | 480ms | 2.08발 | shortbow |
+| `kubejs:lv15_archer_bow` | 폭풍 명사수 장궁 | epic | 5.8 | 500ms | 2.00발 | longbow |
+| `kubejs:lv20_archer_bow` | 마녀사냥꾼 단궁 | epic | 7.4 | 470ms | 2.13발 | shortbow |
+| `kubejs:lv25_archer_bow` | 천공 명사수 장궁 | epic | 9.2 | 490ms | 2.04발 | longbow |
+| `kubejs:lv30_archer_bow` | 성운 사수 장궁 | epic | 11.2 | 460ms | 2.17발 | longbow |
+
+- `RpgArcherStyle`: lv10·lv20 = `SHORTBOW_IDS`, lv15·lv25·lv30 = `LONGBOW_IDS` (전직 전에도 단궁/장궁 자세 선택 가능).
+- `kubejs:archer_bow`(기본 · 500ms · 표준) 유지. `itemDeltaOf` 는 신규 활 모두 `spd 0` → ÷ 4.0(민첩 비율만).

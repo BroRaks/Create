@@ -143,6 +143,11 @@
   var SUB_RIGHT = 1506
   var GRID_TOP = 252
   var GRID_BOT = 838
+  // 2027-01-01 페이지네이션 — 한 페이지 6줄(카드 높이 91 · 줄 간격 8 = 252~838 꽉 참) · 6줄 넘으면 페이지 넘김
+  var GRID_ROWS_PER_PAGE = 6
+  var GRID_GAPY = 8
+  var PAGE_Y = 843
+  var PAGE_H = 20
   var JOB_GX = 222
   var JOB_CW = 204
   var JOB_GAPX = 12
@@ -606,7 +611,7 @@
   // 4. 상태 · 레이아웃(스케일) · 데이터
   // ══════════════════════════════════════════════════════════════
   var st = {
-    open: false, tab: 'warrior', sub: 'armor', part: 'all', qty: 1,
+    open: false, tab: 'warrior', sub: 'armor', part: 'all', qty: 1, page: 0,
     selId: '', hoverId: '', hoverClose: false,
     balance: 0, status: '', statusOk: true, hasStatus: false
   }
@@ -718,6 +723,16 @@
     return ''
   }
 
+  // 페이지 정보 — 현재 탭/필터의 전체 줄 목록과 페이지 수. st.page 를 항상 유효 범위로 맞춘다.
+  function jobPageInfo() {
+    var all = CORE.jobRows(st.tab, st.sub, st.part)
+    var pages = Math.max(1, Math.ceil(all.length / GRID_ROWS_PER_PAGE))
+    var page = Math.floor(Number(st.page) || 0)
+    if (page < 0) page = 0
+    if (page >= pages) page = pages - 1
+    st.page = page
+    return { all: all, pages: pages, page: page, total: all.length }
+  }
   function meta() { return CORE.shopOf(CORE.SHOP_KEY) || CORE.SHOPS[0] }
   function isGeneral() { return st.tab === 'general' }
   function entryOf(id) { return id ? CORE.findItem(CORE.SHOP_KEY, id) : null }
@@ -846,6 +861,7 @@
     st.tab = defaultJobTab()
     st.sub = 'armor'
     st.part = 'all'
+    st.page = 0
     st.qty = 1
     st.selId = ''
     st.hoverId = ''
@@ -883,12 +899,38 @@
       switchDockTab(a)
       return
     }
+    if (kind === 'page') {
+      if (isGeneral()) return
+      var pinfo = jobPageInfo()
+      var moved = false
+      if (a === 'next' && pinfo.page < pinfo.pages - 1) {
+        st.page = pinfo.page + 1
+        moved = true
+        sound('UI_BUTTON_CLICK', 1.08)
+      } else if (a === 'prev' && pinfo.page > 0) {
+        st.page = pinfo.page - 1
+        moved = true
+        sound('UI_BUTTON_CLICK', 0.96)
+      }
+      if (moved) {
+        // 페이지를 넘기면 그 페이지 첫 카드를 선택한다 (상세 패널이 이전 페이지 상품을 붙들고 있지 않게)
+        var pinfo2 = jobPageInfo()
+        var firstRow = pinfo2.all[pinfo2.page * GRID_ROWS_PER_PAGE]
+        if (firstRow && firstRow.items && firstRow.items.length > 0) {
+          st.selId = firstRow.items[0].id
+          st.status = ''
+          st.hasStatus = false
+        }
+      }
+      return
+    }
     if (kind === 'jtab') {
       if (st.tab === a) return
       var fromGeneral = (st.tab === 'general')
       var toGeneral = (a === 'general')
       st.tab = a
       st.part = 'all'
+      st.page = 0
       if (toGeneral || fromGeneral) {
         st.sub = toGeneral ? 'all' : 'armor'
         st.qty = 1
@@ -905,6 +947,7 @@
     if (kind === 'sub') {
       st.sub = a
       st.part = 'all'
+      st.page = 0
       st.status = ''
       st.hasStatus = false
       syncSelection()
@@ -913,6 +956,7 @@
     }
     if (kind === 'part') {
       st.part = a
+      st.page = 0
       st.status = ''
       st.hasStatus = false
       syncSelection()
@@ -1146,13 +1190,14 @@
       jtxt = '무기 ' + CORE.jobWeaponsOf(st.tab).length + '종 · 필요 레벨순'
     } else if (st.sub === 'all') {
       var wn = CORE.jobWeaponsOf(st.tab).length
-      jtxt = '무기 ' + wn + ' + 방어구 20 = ' + (wn + 20) + '종 · Lv.1 공용 + 직업 Lv.5/10/15/20'
+      var an = CORE.entriesFor(st.tab, 'armor', 'all').length
+      jtxt = '무기 ' + wn + ' + 방어구 ' + an + ' = ' + (wn + an) + '종 · Lv.1 공용 + 직업 Lv.5~30'
     } else if (st.part !== 'all') {
       var pLabel = String(st.part)
       for (i = 0; i < parts.length; i++) if (String(parts[i].id) === String(st.part)) pLabel = String(parts[i].label)
-      jtxt = pLabel + ' 5종 · Lv.1 공용 + 직업 Lv.5/10/15/20'
+      jtxt = pLabel + ' ' + CORE.entriesFor(st.tab, 'armor', st.part).length + '종 · Lv.1 공용 + 직업 Lv.5~30'
     } else {
-      jtxt = '방어구 20종 · Lv.1 공용 + 직업 Lv.5/10/15/20'
+      jtxt = '방어구 ' + CORE.entriesFor(st.tab, 'armor', 'all').length + '종 · Lv.1 공용 + 직업 Lv.5~30'
     }
     var rightMax = SUB_RIGHT - (x + 10)
     if (rightMax < 120) rightMax = 120
@@ -1280,17 +1325,26 @@
     textFitC(g, font, String(label), x + 21, y + 14.5, 10.6, 38, col, false, 0.72)
   }
   function drawJobGrid(g, font, mx, my) {
-    var rows = CORE.jobRows(st.tab, st.sub, st.part)
+    var info = jobPageInfo()
+    var allRows = info.all
     st.hoverId = ''
-    if (rows.length === 0) {
+    if (allRows.length === 0) {
       textC(g, font, '판매 중인 상품이 없습니다.', (JOB_MED_X + DP_X) / 2, GRID_TOP + 80, 14, FAINT, false)
       return
     }
+    var start = info.page * GRID_ROWS_PER_PAGE
+    var rows = allRows.slice(start, start + GRID_ROWS_PER_PAGE)
     var R = rows.length
-    var gapY = R >= 6 ? 8 : 11
-    var ch = Math.floor((GRID_BOT - GRID_TOP - (R - 1) * gapY) / R)
-    if (ch > 108) ch = 108
-    if (ch < 60) ch = 60
+    var gapY = (info.pages > 1 || R >= 6) ? GRID_GAPY : 11
+    var ch
+    if (info.pages > 1) {
+      // 여러 페이지 — 6줄 고정 높이(91)로 페이지마다 같은 카드 크기
+      ch = Math.floor((GRID_BOT - GRID_TOP - (GRID_ROWS_PER_PAGE - 1) * gapY) / GRID_ROWS_PER_PAGE)
+    } else {
+      ch = Math.floor((GRID_BOT - GRID_TOP - (R - 1) * gapY) / R)
+      if (ch > 108) ch = 108
+      if (ch < 60) ch = 60
+    }
     var selE = entryOf(st.selId)
     var r, ci
     for (r = 0; r < R; r++) {
@@ -1313,6 +1367,35 @@
         clickPool.push({ x: cx, y: ry, w: JOB_CW, h: ch, kind: 'card', arg: e.id })
       }
     }
+    drawPageBar(g, font, info)
+  }
+  // 페이지 바 — 그리드 아래 창 안쪽(843~863). 2페이지 이상일 때만 그린다.
+  function drawPageBar(g, font, info) {
+    if (!info || info.pages <= 1) return
+    var y = PAGE_Y
+    var h = PAGE_H
+    var cy = y + h / 2
+    var cx = (JOB_MED_X + DP_X) / 2
+    var prevLabel = '◀ 이전'
+    var nextLabel = '다음 ▶'
+    var infoTxt = '페이지 ' + String(info.page + 1) + ' / ' + String(info.pages)
+    var prevW = twOf(font, prevLabel, 10.5) + 20
+    var nextW = twOf(font, nextLabel, 10.5) + 20
+    var infoW = twOf(font, infoTxt, 10.5)
+    var gap = 10
+    var total = prevW + gap + infoW + gap + nextW
+    var x = cx - total / 2
+    var canPrev = info.page > 0
+    box(g, 'chipOff', x, y, prevW, h, canPrev ? argb(18, 255, 255, 255) : argb(8, 255, 255, 255), canPrev ? argb(56, 255, 255, 255) : argb(22, 255, 255, 255))
+    textC(g, font, prevLabel, x + prevW / 2, cy - 0.5, 10.5, canPrev ? T(240, 244, 250, 0.95) : T(146, 155, 170, 0.55), false)
+    if (canPrev) clickPool.push({ x: x, y: y, w: prevW, h: h, kind: 'page', arg: 'prev' })
+    x += prevW + gap
+    textC(g, font, infoTxt, x + infoW / 2, cy - 0.5, 10.5, T(176, 184, 197, 0.95), false)
+    x += infoW + gap
+    var canNext = info.page < info.pages - 1
+    box(g, 'chipOff', x, y, nextW, h, canNext ? argb(18, 255, 255, 255) : argb(8, 255, 255, 255), canNext ? argb(56, 255, 255, 255) : argb(22, 255, 255, 255))
+    textC(g, font, nextLabel, x + nextW / 2, cy - 0.5, 10.5, canNext ? T(240, 244, 250, 0.95) : T(146, 155, 170, 0.55), false)
+    if (canNext) clickPool.push({ x: x, y: y, w: nextW, h: h, kind: 'page', arg: 'next' })
   }
   function drawGeneralGrid(g, font, mx, my) {
     var sections = CORE.generalSections(st.sub)
@@ -1752,6 +1835,16 @@
         }
       },
       mouseScrolled(mx, my, scrollX, scrollY) {
+        // 2027-01-01 페이지네이션 — 휠 아래(-)/위(+) 로 페이지 넘김 (여러 페이지일 때만)
+        try {
+          if (!isGeneral() && scrollY) {
+            var info = jobPageInfo()
+            if (info.pages > 1) {
+              handleClick('page', scrollY < 0 ? 'next' : 'prev')
+              return true
+            }
+          }
+        } catch (eSc) {}
         try {
           if (this.super$mouseScrolled) return this.super$mouseScrolled(mx, my, scrollX, scrollY)
         } catch (e) {}
@@ -1858,6 +1951,7 @@
     screen: function () { return currentScreen },
     clicks: function () { return clickPool.slice() },
     entries: entriesNow,
+    pageInfo: function () { return isGeneral() ? { all: [], pages: 1, page: 0, total: 0 } : jobPageInfo() },
     resetCaches: function () { detailCache = {}; itemCache = {} },
     boxes: {
       W: GW, H: GH, WIN_X: WIN_X, WIN_Y: WIN_Y, WIN_W: WIN_W, WIN_H: WIN_H,
@@ -1865,5 +1959,5 @@
     }
   }
 
-  console.info(TAG + '클라이언트 준비 완료 — 모험 상점 RS-A (모노 다크 글래스 · 1600×900 · 5직업 탭 · 통합 85종 · 텍스처 shop_rsa)')
+  console.info(TAG + '클라이언트 준비 완료 — 모험 상점 RS-A (모노 다크 글래스 · 1600×900 · 5직업 탭 · 통합 136종 · 6줄 페이지네이션 · 텍스처 shop_rsa)')
 })()

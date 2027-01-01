@@ -169,3 +169,9 @@ NeoForge 1.21.1 / KubeJS 2101.7.2 기준. 2026-12-21 형락님 요청
 - **`rpgjob_qa/run_qa.py`** (`KJS_REPO=work/Create_lvlimit`) — ALL PASS (직업 1회 선택 · 초기화권 · Lv.100 회귀 없음).
 - **`rpgskill_qa/run_qa.py`** (`KJS_REPO=work/Create_lvlimit`) — ALL PASS (스킬 10종 · 해금 · 마나 회귀 없음 — 테스트는 Lv.1 기본 무기만 사용).
 - 미검증: 실제 NeoForge 서버 기동에서의 인게임 확인(툴팁 카드 안 줄 배치 포함).
+
+## 2027-01-01 갱신 — Lv.10~30 신규 무기 19종 · `reqLevel` 우선 (`RpgWeapon` v5)
+
+- 직업별 Lv.10/15/20/25/30 무기 19종(전사 5 · 도적 4(Lv.10 초승달 유지) · 궁수 5 · 법사 5)이 `RpgCustomWeapons.WEAPONS` 표에서 자동 합류해 직업 무기는 **24종**이 되었다.
+- 각 항목의 `reqLevel`(10/15/20/25/30)이 등급표보다 우선해 `REQ_LEVEL` 에 들어간다(초승달 쌍단검 10 · 기본 무기 5 유지) — `RpgWeapon.jobOfItem`·`reqLevelOf`·`restrictionOfStack` 이 그대로 판정한다.
+- 목록·EF 카테고리·수치는 `docs/rpg-lv25-30-gear.md`.

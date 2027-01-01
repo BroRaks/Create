@@ -51,11 +51,13 @@
 //     RRPG 몹·보스도 같은 곡선(damageReduction)을 쓴다 — 상대 피해가 커져도 경감률이 일정하다.
 //   · 직업 전용 방어구(RpgJob):
 //       해당 직업이 RRPG에서 입을 때만 직업별 목표 방어력
-//       2027-01-01 5단계 체계 — 필요 레벨 Lv.5 / 10 / 15 / 20 (부위별 투구·갑옷·바지·신발):
+//       2027-01-01 7단계 체계 — 필요 레벨 Lv.5 / 10 / 15 / 20 / 25 / 30 (부위별 투구·갑옷·바지·신발):
 //         Lv.5  전사 [3,5,4,2]=14 · 도적 [2,3,3,1]=9  · 궁수 [2,4,3,2]=11 · 법사 [1,3,2,1]=7
 //         Lv.10 전사 [5,8,6,4]=23 · 도적 [3,6,4,3]=16 · 궁수 [4,6,5,3]=18 · 법사 [3,5,3,2]=13
 //         Lv.15 전사 [7,11,9,6]=33 · 도적 [5,8,6,4]=23 · 궁수 [6,9,7,5]=27 · 법사 [4,7,5,4]=20
 //         Lv.20 전사 [10,15,12,8]=45 · 도적 [7,11,8,6]=32 · 궁수 [8,12,10,7]=37 · 법사 [6,10,7,5]=28
+//         Lv.25 전사 [13,19,16,11]=59 · 도적 [9,14,11,8]=42 · 궁수 [10,16,13,9]=48 · 법사 [8,13,10,7]=38  (2027-01-01 추가)
+//         Lv.30 전사 [16,24,20,14]=74 · 도적 [12,18,14,10]=54 · 궁수 [13,20,16,11]=60 · 법사 [10,16,13,9]=48  (2027-01-01 추가)
 //       다른 직업·무직이 입으면 0 (기존 규칙과 같음). 각 세트는 레벨 미달(level 인자)도 0.
 //   · Lv.1 공용 방어구(kubejs:lv1_common_*, 2026-12-30 — "1렙은 공용으로"):
 //       전 직업·무직 공용 · 필요 레벨 Lv.1 · 부위별 [1,2,1,1] 합계 5 (9.1%). 직업 제한이 없어 RpgJob.gearOf 에는 잡히지 않고
@@ -82,7 +84,7 @@
 //   ※ startup 파일이라 바꾸면 게임을 "재시작"해야 적용됩니다.
 //   Rhino 규칙: var 만 · 화살표 함수/템플릿 금지 · 8자리 색은 |0.
 global.RpgGearStats = (function () {
-  var VERSION = 5
+  var VERSION = 6
   var DIM = 'kubejs:rrpg'
   var COMMON_ARMOR_TIER = 'lv1'
   var CH_SYNC = 'rpg:gear'
@@ -255,6 +257,10 @@ global.RpgGearStats = (function () {
       if (kind === 'dagger') return 'dagger'
       if (kind === 'talisman') return 'sword'
       if (kind === 'staff' || kind === 'tome' || kind === 'charm' || kind === 'fan' || kind === 'beads' || kind === 'bell' || kind === 'rod' || kind === 'gohei') return 'staff'
+      // 2027-01-01 신규 무기 19종 — 무기군 → 공속 구간 키 (sword 1.5~1.7 · greatsword 0.80~0.95 · spear 1.2~1.4)
+      if (kind === 'sword') return 'sword'
+      if (kind === 'greatsword' || kind === 'longsword' || kind === 'tachi') return 'greatsword'
+      if (kind === 'spear') return 'spear'
     }
     return ''
   }
@@ -599,7 +605,7 @@ global.RpgGearStats = (function () {
     var v = Number(arr[gi.slot - 1])
     return (isFinite(v) && v > 0) ? round2(v) : 0
   }
-  // 직업 방어구인지 — Lv.20 세트(tier lv20) 포함
+  // 직업 방어구인지 — Lv.20 세트(tier lv20) 포함 (Lv.25·Lv.30 은 pieceDefense 가 info.armor 로 그대로 처리)
   function isLv20JobArmor(itemId) {
     var gi = jobGearOf(normId(itemId))
     return !!(gi && gi.slot >= 1 && gi.slot <= 4 && gi.tier === 'lv20')
@@ -623,7 +629,7 @@ global.RpgGearStats = (function () {
     }
     return d
   }
-  // 방어구 한 부위의 RRPG 방어력 — 직업 갑옷은 직업 일치 시 목표값(job.armor · armor10 · armor15 · armor20),
+  // 방어구 한 부위의 RRPG 방어력 — 직업 갑옷은 직업 일치 시 목표값(job.armor · armor10 · armor15 · armor20 · armor25 · armor30),
   // 바닐라 철·다이아·네더라이트는 부위당 2/4/6 · Lv.1 공용 방어구는 [1,2,1,1] (level 인자가 있으면 레벨 미달 시 0),
   // 그 외 일반·모드 방어구는 0(외형만)이다. rawArmor/rawToughness 는 쓰지 않는다.
   // 2026-12-25: 직업 Lv.20 갑옷은 level 인자가 있고 레벨 < 20 이면 그 부위 0(외형만).

@@ -523,7 +523,7 @@
 
   // ── 직업 보정 적용 (1초 점검 + 전직/접속/리스폰 때) ──────────────
   var APPLIED = {}
-  // 직업 방어구 1부위의 RRPG 목표 방어력 — info.armor(티어 배열: lv5 job.armor · lv10 armor10 · lv15 armor15 · lv20 armor20)
+  // 직업 방어구 1부위의 RRPG 목표 방어력 — info.armor(티어 배열: lv5 job.armor · lv10 armor10 · lv15 armor15 · lv20 armor20 · lv25 armor25 · lv30 armor30)
   function jobArmorValue(aInfo, slotIdx) {
     if (!aInfo) return 0
     var arr = aInfo.armor || (aInfo.job && aInfo.job.armor) || []
@@ -577,7 +577,8 @@
       if (!t || t === 'lv1' || t === 'lv5') continue
       counts[t] = (counts[t] || 0) + 1
     }
-    var tiers = ['lv10', 'lv15', 'lv20']
+    // 2027-01-01 Lv.25/30 방어구 추가 — 티어 목록도 lv10~lv30 전부(2+2 혼용·4세트 중첩 동일 규칙)
+    var tiers = ['lv10', 'lv15', 'lv20', 'lv25', 'lv30']
     for (var k = 0; k < tiers.length; k++) {
       var tier = tiers[k]
       var n = counts[tier] || 0
@@ -639,7 +640,7 @@
     var eq = equippedStacks(p)
     var lvlNow = levelOf(p)
 
-    // 장비 조건 판정 — RRPG + 해당 직업 + 그 티어의 필요 레벨(Lv.5/10/15/20)일 때만 보정
+    // 장비 조건 판정 — RRPG + 해당 직업 + 그 티어의 필요 레벨(Lv.5/10/15/20/25/30)일 때만 보정
     //   레벨 미달이면 그 부위 방어 효과 0(기본 방어력까지 상쇄 — 외형만)
     var weaponOk = false
     var armorBonus = 0

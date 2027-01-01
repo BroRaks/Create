@@ -1,5 +1,5 @@
 // kubejs/startup_scripts/RpgShop_Shared_v1.js
-// 🏪 모험 상점 RS-A (모노 다크 글래스) — 통합 모험 상점 공용 정의 (v2 · 2027-01-01)
+// 🏪 모험 상점 RS-A (모노 다크 글래스) — 통합 모험 상점 공용 정의 (v3 · 2027-01-01)
 //   필요: server_scripts/RpgShop_Server_v1.js · client_scripts/RpgShop_Client_v1.js
 //
 // ── 무엇을 하나 ────────────────────────────────────────────────────
@@ -10,10 +10,14 @@
 //   '원' 지갑(global.RaksWallet)만 그대로 공유한다.
 //
 //   · 상단 직업별 메인 탭 5개 : 전사 · 도적 · 궁수 · 법사 · 잡화 (건수 표시)
-//       전사 21 · 도적 22 · 궁수 21 · 법사 21 · 잡화 12 = 총 85종
-//       (무기 5 = 직업 기본 4 + 도적 Lv.10 초승달 쌍단검 1
-//        방어구 68 = Lv.1 공용 4 + 직업별 Lv.5/10/15/20 각 16
+//       전사 34 · 도적 34 · 궁수 34 · 법사 34 · 잡화 12 = 총 136종 (공용 4 는 네 직업 탭에 거듭 노출)
+//       (무기 24 = 직업 기본 4 + 도적 Lv.10 초승달 쌍단검 1 + Lv.10/15/20/25/30 신규 19
+//        방어구 100 = Lv.1 공용 4 + 직업별 Lv.5/10/15/20/25/30 각 16 (6티어 × 4직업 × 4부위 = 96)
 //        잡화 12 = 포션 8 + 초기화권 4)
+//   · 2027-01-01 Lv.25/30 방어구 32종 + Lv.10~30 신규 무기 19종 추가:
+//       무기는 필요 레벨(Lv.10/15/20/25/30)로 가격·badge 를 정하고, 직업 탭 무기 줄은 4종씩 여러 줄로 나눠 그린다(weaponRowsOf).
+//       방어구 Lv.25/30 은 가격표를 새 방어 수치(def) 기준으로 읽는다(ARMOR_PRICE_LV25_BY_DEF · ARMOR_PRICE_LV30_BY_DEF).
+//       Lv.5~20 가격·등급은 기존 그대로(ARMOR_LEGACY_DEF 기준).
 //   · 직업 탭 서브 필터 : 전체 / 무기 / 방어구 + 부위(전체 / 투구 / 갑옷 / 바지 / 신발)
 //       Lv.1 공용 4종(초보 모험가)은 모든 직업 탭의 방어구 맨 위에 노출된다.
 //   · 잡화 탭 서브 필터 : 전체 / 포션 / 초기화권 + 수량 ×1 / ×5 / ×10 (최대 10개)
@@ -22,9 +26,9 @@
 //       ② 방어구 flavor 가 투구·바지·신발에도 '전용 갑옷'으로 찍히던 것 → 실제 부위(slotLabel) 문구
 //
 // ── 가격표 (원 · 기존 그대로) ────────────────────────────────────────
-//   무기: 직업 기본 무기 10,000 · Lv.10 150,000 (초승달 쌍단검)
+//   무기: 직업 기본 무기 10,000 · Lv.10 150,000 · Lv.15 500,000 · Lv.20 750,000 · Lv.25 1,100,000 · Lv.30 1,600,000
 //   갑옷: Lv.1 공용 6,000 / Lv.5 18,000·30,000·48,000 / Lv.10 55,000~170,000 /
-//         Lv.15 90,000~240,000 / Lv.20 120,000~320,000
+//         Lv.15 90,000~240,000 / Lv.20 120,000~320,000 / Lv.25 150,000~420,000 / Lv.30 270,000~720,000
 //   포션 120/320/800/650 · 초기화권 120,000/50,000/50,000/80,000
 //   ※ 2027-01-01 방어 공식 def/(def+50) 개편으로 방어 수치가 바뀌었지만 상점 가격·등급은
 //      기존 그대로 유지한다 — 가격표·등급은 아래 ARMOR_LEGACY_DEF(개편 전 방어 수치) 기준으로 읽는다.
@@ -38,7 +42,7 @@
 //   ※ startup 파일이라 바꾸면 게임을 \"재시작\"해야 적용됩니다.
 //   Rhino 규칙: var 만 · 화살표 함수/템플릿 금지.
 global.RpgShop = (function () {
-  var VERSION = 2
+  var VERSION = 3
   var DIM = 'kubejs:rrpg'
   var DIMS = ['kubejs:rrpg', 'kubejs:rrpg_boss']
   var SHOP_KEY = 'adventure'
@@ -71,12 +75,13 @@ global.RpgShop = (function () {
   ]
   // 통합 상점 1개 — Shop_* (생활 월드 상점)과 무관
   var SHOPS = [
-    { key: SHOP_KEY, title: '모험 상점', sub: '모험가 마을 상인 3인 통합 · 무기 5 · 방어구 68 · 잡화 12 (총 85종)',
+    { key: SHOP_KEY, title: '모험 상점', sub: '모험가 마을 상인 3인 통합 · 무기 24 · 방어구 100 · 잡화 12 (총 136종)',
       icon: 'kubejs:warrior_sword', tabs: TABS, filters: JOB_SUBS, hasQty: true }
   ]
 
   // ── 가격표 (임시 가격 · 원) ───────────────────────────────────────
-  var WEAPON_PRICE_BY_LEVEL = { '1': 10000, '5': 45000, '10': 150000, '12': 220000, '15': 500000 }
+  // 무기 가격 계단(필요 레벨): 기본 10,000 → Lv.10 150,000 → Lv.15 500,000 → Lv.20 750,000 → Lv.25 1,100,000 → Lv.30 1,600,000
+  var WEAPON_PRICE_BY_LEVEL = { '1': 10000, '5': 45000, '10': 150000, '12': 220000, '15': 500000, '20': 750000, '25': 1100000, '30': 1600000 }
   // 아이템별 별도 가격 예외 표 — 현재 비어 있다(필요 레벨 기준 가격을 쓴다).
   var WEAPON_PRICE = {
   }
@@ -85,6 +90,16 @@ global.RpgShop = (function () {
   var ARMOR_PRICE_LV10_BY_DEF = { '1': 55000, '2': 85000, '3': 120000, '4': 170000 }           // Lv.10 직업 세트
   var ARMOR_PRICE_LV15_BY_DEF = { '1': 90000, '2': 130000, '3': 180000, '4': 240000 }          // Lv.15 직업 세트
   var ARMOR_PRICE_LV20_BY_DEF = { '2': 120000, '3': 180000, '4': 240000, '5': 320000 }         // Lv.20 직업 세트
+  // 2027-01-01 Lv.25/30 세트 — 개편 후 방어 수치(def) 기준 가격표 (Lv.20 대비 자연스럽게 상승)
+  //   Lv.25: 대략 방어 1당 22,000원 · Lv.30: 방어 1당 30,000원 (1만 원 단위 반올림)
+  var ARMOR_PRICE_LV25_BY_DEF = {
+    '7': 150000, '8': 180000, '9': 200000, '10': 220000, '11': 240000,
+    '13': 290000, '14': 310000, '16': 350000, '19': 420000
+  }
+  var ARMOR_PRICE_LV30_BY_DEF = {
+    '9': 270000, '10': 300000, '11': 330000, '12': 360000, '13': 390000, '14': 420000,
+    '16': 480000, '18': 540000, '20': 600000, '24': 720000
+  }
   // 2027-01-01 K=50 개편 이전의 방어 수치(부위별 [투구, 갑옷, 바지, 신발]) — 가격·Lv.5 등급 산정 전용.
   //   실제 아이템의 방어력(def)은 RpgJob.JOBS[].armor* 의 새 수치를 쓰고, 여기 표는 가격표 키(1~5)를 찾을 때만 쓴다.
   var ARMOR_LEGACY_DEF = {
@@ -188,14 +203,17 @@ global.RpgShop = (function () {
         })
       }
     }
-    // 2) 커스텀 RPG 무기 표 (RpgCustomWeapons) — 현재 초승달 쌍단검 1종(도적 · Lv.10)
+    // 2) 커스텀 RPG 무기 표 (RpgCustomWeapons) — 20종: 초승달 쌍단검(도적 · Lv.10) + 2027-01-01 신규 19종(Lv.10/15/20/25/30)
     if (CW && CW.WEAPONS) {
       for (i = 0; i < CW.WEAPONS.length; i++) {
         var w = CW.WEAPONS[i]
         if (!w || !w.id) continue
         lv = RARITY_LEVEL[w.rarity]
         if (lv === undefined) lv = 1
-        reqLv = weaponReqLevelOf(w.id)
+        // 2027-01-01 신규 무기 19종 — 항목의 reqLevel(Lv.10/15/20/25/30)이 우선이다.
+        //   (RpgShop 은 RpgWeapon 보다 먼저 로드되므로 여기서 RpgWeapon.reqLevelOf 를 기대지 않는다)
+        reqLv = Number(w.reqLevel) || 0
+        if (!(reqLv > 0)) reqLv = weaponReqLevelOf(w.id)
         if (!(reqLv > 0)) reqLv = lv
         price = WEAPON_PRICE[w.id] || WEAPON_PRICE_BY_LEVEL[String(reqLv)] || WEAPON_PRICE_BY_LEVEL[String(lv)] || 10000
         addWeapon({
@@ -225,7 +243,7 @@ global.RpgShop = (function () {
     return String(x.name) < String(y.name)
   }
 
-  // ── 갑옷 목록 — 5단계 68종: Lv.1 공용 4 + Lv.5 기본 16 + Lv.10 16 + Lv.15 16 + Lv.20 16 ──
+  // ── 갑옷 목록 — 7단계 100종: Lv.1 공용 4 + Lv.5 기본 16 + Lv.10 16 + Lv.15 16 + Lv.20 16 + Lv.25 16 + Lv.30 16 ──
   var ARMORS = []
   ;(function buildArmors() {
     var J = (typeof global !== 'undefined' && global) ? global.RpgJob : null
@@ -251,7 +269,7 @@ global.RpgShop = (function () {
         })
       }
     }
-    // 2) 직업 세트 — Lv.5(기본) → Lv.10 → Lv.15 → Lv.20 순으로 티어·직업·부위 순
+    // 2) 직업 세트 — Lv.5(기본) → Lv.10 → Lv.15 → Lv.20 → Lv.25 → Lv.30 순으로 티어·직업·부위 순
     for (var td0 = 0; td0 < J.TIER_DEFS.length; td0++) {
       var td = J.TIER_DEFS[td0]
       var tierKey = String(td.tier || 'lv5')
@@ -301,9 +319,11 @@ global.RpgShop = (function () {
             })
             continue
           }
-          var rarityT = (tierKey === 'lv20') ? 'epic' : 'rare'
+          var rarityT = (tierKey === 'lv20' || tierKey === 'lv25' || tierKey === 'lv30') ? 'epic' : 'rare'
           if (tierKey === 'lv10') price = ARMOR_PRICE_LV10_BY_DEF[String(legacyDef)] || 55000
           else if (tierKey === 'lv15') price = ARMOR_PRICE_LV15_BY_DEF[String(legacyDef)] || 90000
+          else if (tierKey === 'lv25') price = ARMOR_PRICE_LV25_BY_DEF[String(def)] || 150000
+          else if (tierKey === 'lv30') price = ARMOR_PRICE_LV30_BY_DEF[String(def)] || 270000
           else price = ARMOR_PRICE_LV20_BY_DEF[String(legacyDef)] || 120000
           flavor = tierLabel + ' ' + jl + ' 전용 ' + slLabel + ' — RRPG에서 ' + jl + '가 착용할 때만 방어력 +' + def +
             ' (4부위 세트 합계 ' + setTotal + ').'
@@ -351,7 +371,7 @@ global.RpgShop = (function () {
     }
   })()
 
-  // 통합 카탈로그 — 'adventure' = 무기 + 방어구 + 잡화 (85종). 기존 키(weapon/armor/general)도 유지.
+  // 통합 카탈로그 — 'adventure' = 무기 24 + 방어구 100 + 잡화 12 (136종). 기존 키(weapon/armor/general)도 유지.
   var ALL_ITEMS = WEAPONS.concat(ARMORS).concat(GENERAL)
   var CATALOG = { weapon: WEAPONS, armor: ARMORS, general: GENERAL, adventure: ALL_ITEMS }
   var BY_ID = { weapon: {}, armor: {}, general: {}, adventure: {} }
@@ -408,8 +428,10 @@ global.RpgShop = (function () {
     for (var i = 0; i < ARMORS.length; i++) if (ARMORS[i].job === 'common') out.push(ARMORS[i])
     return out
   }
-  var TIER_KEYS = ['lv5', 'lv10', 'lv15', 'lv20']
-  var TIER_LABELS = { lv1: 'Lv.1', lv5: 'Lv.5', lv10: 'Lv.10', lv15: 'Lv.15', lv20: 'Lv.20' }
+  var TIER_KEYS = ['lv5', 'lv10', 'lv15', 'lv20', 'lv25', 'lv30']
+  var TIER_LABELS = { lv1: 'Lv.1', lv5: 'Lv.5', lv10: 'Lv.10', lv15: 'Lv.15', lv20: 'Lv.20', lv25: 'Lv.25', lv30: 'Lv.30' }
+  // 직업 탭 무기 줄 한 줄에 넣는 최대 카드 수 — 4 (그 이상은 다음 줄로 나눠 그린다 · 클라이언트 4열 그리드와 같은 폭)
+  var WEAPON_ROW_MAX = 4
   function jobTierArmors(job, tierKey, part) {
     var out = []
     var p = String(part || 'all')
@@ -429,15 +451,25 @@ global.RpgShop = (function () {
     return out
   }
   // 직업 탭 그리드 줄 — [{ key, label, kind:'weapon'|'armor', items:[...] }]
-  //   무기 줄(전체·무기) → 방어구 줄: Lv.1 공용(모든 직업 탭 맨 위) → Lv.5 → Lv.10 → Lv.15 → Lv.20
+  //   무기 줄(전체·무기 · 4종씩 여러 줄) → 방어구 줄: Lv.1 공용(모든 직업 탭 맨 위) → Lv.5 → Lv.10 → Lv.15 → Lv.20 → Lv.25 → Lv.30
+  // 무기 줄 — 직업 무기가 4종을 넘으면 4종씩 여러 줄로 나눈다 (2027-01-01 신규 19종 · 직업당 6종 → 2줄)
+  function weaponRowsOf(job) {
+    var ws = jobWeaponsOf(job)
+    var out = []
+    for (var i = 0; i < ws.length; i += WEAPON_ROW_MAX) {
+      out.push({ key: 'weapon', label: '무기', kind: 'weapon', items: ws.slice(i, i + WEAPON_ROW_MAX) })
+    }
+    return out
+  }
   function jobRows(job, sub, part) {
     var j = String(job || 'warrior')
     var s = String(sub || 'all')
     var p = String(part || 'all')
     var rows = []
+    var wr = []
     if (s === 'all' || s === 'weapon') {
-      var ws = jobWeaponsOf(j)
-      if (ws.length > 0) rows.push({ key: 'weapon', label: '무기', kind: 'weapon', items: ws })
+      wr = weaponRowsOf(j)
+      for (var wri = 0; wri < wr.length; wri++) rows.push(wr[wri])
     }
     if (s === 'all' || s === 'armor') {
       var c1 = filterPart(commonArmors(), p)
@@ -634,6 +666,8 @@ global.RpgShop = (function () {
     ARMOR_PRICE_LV10_BY_DEF: ARMOR_PRICE_LV10_BY_DEF,
     ARMOR_PRICE_LV15_BY_DEF: ARMOR_PRICE_LV15_BY_DEF,
     ARMOR_PRICE_LV20_BY_DEF: ARMOR_PRICE_LV20_BY_DEF,
+    ARMOR_PRICE_LV25_BY_DEF: ARMOR_PRICE_LV25_BY_DEF,
+    ARMOR_PRICE_LV30_BY_DEF: ARMOR_PRICE_LV30_BY_DEF,
     ARMOR_LEGACY_DEF: ARMOR_LEGACY_DEF,
     legacyArmorDef: legacyArmorDef,
     POTION_PRICE: POTION_PRICE,
@@ -644,6 +678,8 @@ global.RpgShop = (function () {
     findItem: findItem,
     filterEntries: filterEntries,
     jobWeaponsOf: jobWeaponsOf,
+    weaponRowsOf: weaponRowsOf,
+    WEAPON_ROW_MAX: WEAPON_ROW_MAX,
     commonArmors: commonArmors,
     jobTierArmors: jobTierArmors,
     jobRows: jobRows,

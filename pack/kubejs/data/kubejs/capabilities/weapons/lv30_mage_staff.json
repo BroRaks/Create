@@ -1,0 +1,9 @@
+{
+  "attributes": {
+    "two_hand": {
+      "impact": 4.0,
+      "max_strikes": 4
+    }
+  },
+  "type": "wom:staff"
+}

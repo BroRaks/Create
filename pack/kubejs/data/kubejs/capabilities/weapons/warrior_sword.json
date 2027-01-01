@@ -1,6 +1,7 @@
 {
   "attributes": {
     "common": {
+      "armor_negation": 10.0,
       "impact": 2.8,
       "max_strikes": 4
     }
