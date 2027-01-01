@@ -1,22 +1,34 @@
 // kubejs/client_scripts/InvSee_Client_v1.js
+// v3 (2027-01-01) — 모노 다크 글래스 리뉴얼 (RS-A · PF-C · AT-B v2 디자인 언어)
 // ══════════════════════════════════════════════════════════════════════
-//  인벤토리 조회·수정 — 화면 (다크 베이지 & 올리브 · invsee_parchment)
+//  인벤토리 조회·수정 — 화면 (모노 다크 글래스 · invsee_glass)
 //  탭: 인벤토리 / 엔더상자 · 왼쪽 갑옷·보조손 · 오른쪽 악세서리(Curios)
 //  아래: 내 인벤토리. 클릭 선택→놓기, 드래그, 우클릭 절반/1개, Shift 빠른 이동.
 //  필요: startup InvSee_Shared_v1.js · Mail_Shared_v1.js(표시용 아이템)
 //
-//  v2 (2026-12-18) — 인벤토리(Life_Client_v18)·ESC(Pause_Client_v1)와 같은
-//    '다크 베이지 & 올리브' 카드형 텍스처로 전면 교체.
-//    · 텍스처 assets/kubejs/textures/gui/invsee_parchment/ (4배 슈퍼샘플 → 설계 px×2)
-//    · 바깥 틀은 창 크기(winW×winH)에 맞춰 9조각으로 늘린다 (frame.png · win)
-//    · 갑옷 · 대상 인벤토리 · 악세서리 · 내 인벤토리를 둥근 구획 카드로 나눈다
-//    · 슬롯 홈은 들어간 입체 홈(B0A58C 계열 · 핫바 한 톤 진함),
-//      호버·선택은 세이지 올리브 그린 하이라이트
-//    · 헤더: 대상 이름 + [온라인]/[오프라인] 배지 · 새로고침 · 닫기 텍스처 버튼
-//    · 탭: 선택 = 세이지 올리브(#506B3E) + 오프화이트(#F4F1EA),
-//          비선택 = #B1A58D + #2E2A22
-//    · 텍스처가 없거나 blit 이 실패하면 그 조각만 기존 fill 그리기로 폴백한다
-//    · 동작(선택/이동 · 드래그 · 우클릭 · Shift · 스크롤 · 툴팁 · 상태)은 v1 그대로
+//  화면 구성 (모노 다크 글래스 — 반투명 옵시디언 유리 + 1px 하이라이트 보더 · 독립 창)
+//    창      옵시디언 유리 (12,13,17 · 90%) · 흰 1px 하이라이트 보더 22% · 안쪽 헤어라인
+//    카드    갑옷 / 대상(엔더상자) / 악세서리 — 한 단계 밝은 유리 (17,19,24 · 76%)
+//            내 인벤토리 — 에메랄드 틴트의 밝은 유리 (20,27,30 · 84% · 에메랄드 보더 30%)
+//    포인트  에메랄드 #34D399 (활성 탭·선택·온라인·내 인벤토리) · 골드 #F0C878 (조회 대상·악세서리)
+//            레드 #FF7A70 (오류 · 닫기 호버)
+//    글자    #F2F5FA / #AEB8C6 / #7C8796
+//    슬롯    들어간 옵시디언 홈 · 핫바는 한 단계 진한 홈 · 호버 = 흰 유리 · 선택 = 에메랄드
+//    헤더    눈 아이콘(골드) + 대상 이름 + [✓ 온라인]/[오프라인] 알약 · 새로고침(고스트) · 닫기
+//    탭      선택 = 에메랄드 유리 + 흰 글자(+ 에메랄드 다이아) · 비선택 = 고스트 유리 + 회색 글자
+//    툴팁    짙은 옵시디언 유리 카드 (등급색 이름 · 인챈트 하늘색 · 내구도 막대)
+//
+//  텍스처: invsee_glass/ 전용 (논리 px×2 PNG · 9조각은 4×corner px)
+//    win9·card·cardMe·slot·slotHot·slotHov·slotSel·tabOn/tabOff/tabHov·pillOn/pillOff·
+//    btnGhost/btnGhostHov·closeC/closeCHov·tipBg·glow·icons.png 아틀라스(Phosphor 7종, 셰이더 색 틴트)
+//    텍스처가 없거나 blit 이 실패하면 그 조각만 fill 그리기로 폴백한다 (검정 뭉개짐 방지)
+//
+//  KubeJS Rhino 1.21.1 규칙
+//    · 변수는 전부 var (블록 안 선언 금지) · 8자리 색은 | 0
+//    · 모든 blit 은 rawBlit 하나를 거친다 — RenderSystem.enableBlend() · defaultBlendFunc() ·
+//      setShaderColor(1,1,1,1) → (틴트 있으면 setShaderColor) → g.blit(11인자) → finally 복원
+//    · drawString 은 6인자 명시 시그니처 + 폴백 · g.fill 은 끝점 → fillRect(g, x, y, w, h, col) 로만
+//    · 동작(선택/이동 · 드래그 · 우클릭 · Shift · 스크롤 · 툴팁 · 상태 · 주기 새로고침)은 v2 그대로
 // ══════════════════════════════════════════════════════════════════════
 (() => {
   var IS = global.InvSee
@@ -30,27 +42,21 @@
   var McScreen = Java.loadClass('net.minecraft.client.gui.screens.Screen')
   var mc = McMinecraft.getInstance()
   var logTag = '[인벤토리] '
+  var RenderSysCls = null
+  try { RenderSysCls = Java.loadClass('com.mojang.blaze3d.systems.RenderSystem') } catch (eRS) { RenderSysCls = null }
+  var McRL = null
+  try { McRL = Java.loadClass('net.minecraft.resources.ResourceLocation') } catch (eRL) { McRL = null }
 
-  // ── 팔레트 — 다크 베이지 & 올리브 (life_parchment · pause_parchment 와 같은 값) ──
-  var C = {
-    dim: (0xB016130E | 0), shadow: (0x66000000 | 0),
-    ink: (0xFF2E2A22 | 0), inkSoft: (0xFF57503F | 0), inkFaint: (0xFF7A7260 | 0),
-    paper: (0xFFC5B9A1 | 0), paperHi: (0xFFD6CCB7 | 0), paperDk: (0xFFB6AA92 | 0),
-    outerHi: (0xFFD6CCB7 | 0), outerLo: (0xFFB6AA92 | 0),
-    line: (0xFF6E6654 | 0), edgeDark: (0xFF4A4232 | 0), edgeMid: (0xFF6E6654 | 0),
-    gold: (0xFF6E5A2C | 0), goldLo: (0xFF6E5A2C | 0),
-    cream: (0xFFF4F1EA | 0), white: (0xFFFFF9EC | 0),
-    green: (0xFF3F6B3A | 0), red: (0xFFA1453C | 0), blue: (0xFF425E78 | 0),
-    amber: (0xFF8A6420 | 0),
-    sage: (0xFF506B3E | 0), sageHi: (0xFF92B27A | 0), sageDk: (0xFF33462A | 0),
-    offwhite: (0xFFF4F1EA | 0), inkDark: (0xFF2E2A22 | 0),
-    slotBg: (0xFFB0A58C | 0), slotEdge: (0xFF6E6654 | 0), slotInk: (0xFF5A5140 | 0),
-    card: (0xFFC8BCA4 | 0), cardHi: (0xFFD0C5AF | 0)
+  var logged = {}
+  function logOnce(what, err) {
+    var k = what + ':' + String(err)
+    if (logged[k]) return
+    logged[k] = true
+    try { console.error(logTag + what + ': ' + err) } catch (e0) {}
   }
-
   function safe(label, fn) {
     try { return fn() } catch (e) {
-      console.error(logTag + label + ': ' + e)
+      try { console.error(logTag + label + ': ' + e) } catch (e2) {}
       return undefined
     }
   }
@@ -61,55 +67,308 @@
   }
   function hit(mx, my, x, y, w, h) { return mx >= x && mx < x + w && my >= y && my < y + h }
 
-  // ── 그리기 도구 ────────────────────────────────────────────────
-  function fillRect(g, x, y, w, h, col) {
-    if (!(w > 0) || !(h > 0)) return
-    try { g.fill(Math.round(x), Math.round(y), Math.round(x + w), Math.round(y + h), (col | 0)) } catch (e) {}
+  // ══════════════════════════════════════════════════════════════
+  //  텍스처 — kubejs/assets/kubejs/textures/gui/invsee_glass/
+  //    size = 실제 PNG px · corner = 9조각 모서리 논리 px (텍스처 한 변 = 4×corner px = 2×corner 논리)
+  //    InvSee_Client_v1.js 의 TEXDEF(size · corner) · ICON_IDX 는 invsee_glass_art/build_textures.py 와 맞춰야 한다
+  // ══════════════════════════════════════════════════════════════
+  var IG = 'kubejs:textures/gui/invsee_glass/'
+  var TEXDEF = {
+    win9: { path: IG + 'win9.png', size: [48, 48], corner: 12 },
+    card: { path: IG + 'card.png', size: [36, 36], corner: 9 },
+    cardMe: { path: IG + 'cardMe.png', size: [36, 36], corner: 9 },
+    slot: { path: IG + 'slot.png', size: [20, 20], corner: 5 },
+    slotHot: { path: IG + 'slotHot.png', size: [20, 20], corner: 5 },
+    slotHov: { path: IG + 'slotHov.png', size: [20, 20], corner: 5 },
+    slotSel: { path: IG + 'slotSel.png', size: [20, 20], corner: 5 },
+    tabOn: { path: IG + 'tabOn.png', size: [24, 24], corner: 6 },
+    tabOff: { path: IG + 'tabOff.png', size: [24, 24], corner: 6 },
+    tabHov: { path: IG + 'tabHov.png', size: [24, 24], corner: 6 },
+    pillOn: { path: IG + 'pillOn.png', size: [28, 28], corner: 7 },
+    pillOff: { path: IG + 'pillOff.png', size: [28, 28], corner: 7 },
+    btnGhost: { path: IG + 'btnGhost.png', size: [32, 32], corner: 8 },
+    btnGhostHov: { path: IG + 'btnGhostHov.png', size: [32, 32], corner: 8 },
+    closeC: { path: IG + 'closeC.png', size: [32, 32], corner: 8 },
+    closeCHov: { path: IG + 'closeCHov.png', size: [32, 32], corner: 8 },
+    tipBg: { path: IG + 'tipBg.png', size: [32, 32], corner: 8 },
+    glow: { path: IG + 'glow.png', size: [128, 128], corner: 0 },
+    icons: { path: IG + 'icons.png', size: [448, 64], corner: 0 }
   }
+  // icons.png 칸 순서 — build_textures.py 의 ICONS 와 같아야 한다
+  var ICON_IDX = { refresh: 0, close: 1, eye: 2, me: 3, target: 4, curio: 5, check: 6 }
+  var ICON_CELL = 64
+  var ICON_COUNT = 7
+  var TX = { tried: false, map: {} }
+
+  function txRl(path) {
+    try {
+      if (!McRL) return null
+      if (typeof McRL.parse === 'function') return McRL.parse(path)
+      if (typeof McRL.fromNamespaceAndPath === 'function') return McRL.fromNamespaceAndPath('kubejs', path.substring('kubejs:'.length))
+      return new McRL(path)
+    } catch (e) { return null }
+  }
+
+  function resPresent(rm, rl) {
+    try {
+      var res = rm.getResource(rl)
+      return !!(res && (typeof res.isPresent === 'function' ? res.isPresent() : true))
+    } catch (e) { return false }
+  }
+
+  function txInit() {
+    if (TX.tried) return
+    TX.tried = true
+    try {
+      var rm = null
+      try { rm = mc.getResourceManager() } catch (eRm) { rm = null }
+      if (!rm) { TX.tried = false; return }
+      for (var k in TEXDEF) {
+        if (!Object.prototype.hasOwnProperty.call(TEXDEF, k)) continue
+        try {
+          var rl = txRl(TEXDEF[k].path)
+          if (rl && resPresent(rm, rl)) TX.map[k] = rl
+        } catch (e1) {}
+      }
+    } catch (e2) {}
+  }
+
+  // ── 블렌드 가드 — 모든 blit 은 rawBlit 하나로 ─────────────────
+  function blendBegin() {
+    var prev = null
+    if (!RenderSysCls) return prev
+    try {
+      var c = RenderSysCls.getShaderColor()
+      if (c && c.length >= 4) prev = [Number(c[0]), Number(c[1]), Number(c[2]), Number(c[3])]
+    } catch (eC) { prev = null }
+    try { RenderSysCls.enableBlend() } catch (eB) { logOnce('blend', eB) }
+    try { RenderSysCls.defaultBlendFunc() } catch (eF) {}
+    try { RenderSysCls.setShaderColor(1, 1, 1, 1) } catch (eS) {}
+    return prev
+  }
+  function blendEnd(prev) {
+    if (!RenderSysCls) return
+    try {
+      if (prev && prev.length >= 4) RenderSysCls.setShaderColor(prev[0], prev[1], prev[2], prev[3])
+      else RenderSysCls.setShaderColor(1, 1, 1, 1)
+    } catch (e0) {}
+    try { RenderSysCls.enableBlend() } catch (e1) {}
+    try { RenderSysCls.defaultBlendFunc() } catch (e2) {}
+  }
+
+  // 11인자 blit + 틴트(셰이더 색 배율) — 전후 블렌드·셰이더 색을 강제하고 finally 로 되돌린다
+  function rawBlit(g, rl, dx, dy, dw, dh, u, v, uw, vh, twx, thx, tr, tg, tb, ta) {
+    if (!rl) return false
+    dx = Math.round(dx); dy = Math.round(dy); dw = Math.round(dw); dh = Math.round(dh)
+    if (dw <= 0 || dh <= 0 || !(uw > 0) || !(vh > 0)) return true
+    var prev = blendBegin()
+    try {
+      if (RenderSysCls && (tr !== 1 || tg !== 1 || tb !== 1 || ta !== 1)) {
+        RenderSysCls.setShaderColor(tr, tg, tb, ta)
+      }
+      g.blit(rl, dx, dy, dw, dh, u, v, uw, vh, twx, thx)
+      return true
+    } catch (e) {
+      logOnce('blit', e)
+      return false
+    } finally {
+      blendEnd(prev)
+    }
+  }
+
+  // 파일 전체 blit (틴트 = 0..1 배율) — key 의 실제 PNG 크기를 그대로 쓴다
+  function txFull(g, key, x, y, w, h, tr, tg, tb, ta) {
+    if (!TX.tried) txInit()
+    var rl = TX.map[key]
+    var def = TEXDEF[key]
+    if (!rl || !def) return false
+    return rawBlit(g, rl, x, y, w, h, 0, 0, def.size[0], def.size[1], def.size[0], def.size[1],
+      tr === undefined ? 1 : tr, tg === undefined ? 1 : tg, tb === undefined ? 1 : tb, ta === undefined ? 1 : ta)
+  }
+
+  // 9조각 — 모서리 C 논리 px 고정 · 가운데는 텍스처 중심 2px 를 늘린다
+  function txNine(g, key, x, y, w, h, tr, tg, tb, ta) {
+    if (!TX.tried) txInit()
+    var rl = TX.map[key]
+    var def = TEXDEF[key]
+    if (!rl || !def || !def.corner) return false
+    var r2 = tr === undefined ? 1 : tr
+    var g2 = tg === undefined ? 1 : tg
+    var b2 = tb === undefined ? 1 : tb
+    var a2 = ta === undefined ? 1 : ta
+    x = Math.round(x); y = Math.round(y); w = Math.round(w); h = Math.round(h)
+    if (w <= 0 || h <= 0) return true
+    var twx = def.size[0]
+    var thx = def.size[1]
+    var C = def.corner
+    var cs = Math.round(twx / 2)
+    var mx0 = Math.round(twx / 2) - 1
+    var my0 = Math.round(thx / 2) - 1
+    if (w <= C * 2 && h <= C * 2) {
+      return rawBlit(g, rl, x, y, w, h, 0, 0, twx, thx, twx, thx, r2, g2, b2, a2)
+    }
+    if (h <= C * 2) {
+      var midW1 = w - C * 2
+      if (!rawBlit(g, rl, x, y, C, h, 0, 0, cs, thx, twx, thx, r2, g2, b2, a2)) return false
+      if (!rawBlit(g, rl, x + w - C, y, C, h, twx - cs, 0, cs, thx, twx, thx, r2, g2, b2, a2)) return false
+      if (midW1 > 0) {
+        if (!rawBlit(g, rl, x + C, y, midW1, h, mx0, 0, 2, thx, twx, thx, r2, g2, b2, a2)) return false
+      }
+      return true
+    }
+    if (w <= C * 2) {
+      var midH1 = h - C * 2
+      if (!rawBlit(g, rl, x, y, w, C, 0, 0, twx, cs, twx, thx, r2, g2, b2, a2)) return false
+      if (!rawBlit(g, rl, x, y + h - C, w, C, 0, thx - cs, twx, cs, twx, thx, r2, g2, b2, a2)) return false
+      if (midH1 > 0) {
+        if (!rawBlit(g, rl, x, y + C, w, midH1, 0, my0, twx, 2, twx, thx, r2, g2, b2, a2)) return false
+      }
+      return true
+    }
+    var midW = w - C * 2
+    var midH = h - C * 2
+    if (!rawBlit(g, rl, x, y, C, C, 0, 0, cs, cs, twx, thx, r2, g2, b2, a2)) return false
+    if (!rawBlit(g, rl, x + w - C, y, C, C, twx - cs, 0, cs, cs, twx, thx, r2, g2, b2, a2)) return false
+    if (!rawBlit(g, rl, x, y + h - C, C, C, 0, thx - cs, cs, cs, twx, thx, r2, g2, b2, a2)) return false
+    if (!rawBlit(g, rl, x + w - C, y + h - C, C, C, twx - cs, thx - cs, cs, cs, twx, thx, r2, g2, b2, a2)) return false
+    if (!rawBlit(g, rl, x + C, y, midW, C, mx0, 0, 2, cs, twx, thx, r2, g2, b2, a2)) return false
+    if (!rawBlit(g, rl, x + C, y + h - C, midW, C, mx0, thx - cs, 2, cs, twx, thx, r2, g2, b2, a2)) return false
+    if (!rawBlit(g, rl, x, y + C, C, midH, 0, my0, cs, 2, twx, thx, r2, g2, b2, a2)) return false
+    if (!rawBlit(g, rl, x + w - C, y + C, C, midH, twx - cs, my0, cs, 2, twx, thx, r2, g2, b2, a2)) return false
+    return rawBlit(g, rl, x + C, y + C, midW, midH, mx0, my0, 2, 2, twx, thx, r2, g2, b2, a2)
+  }
+
+  // 색 틴트 파일 blit — col 은 0xAARRGGBB, am 은 추가 알파 배율
+  function txTint(g, key, x, y, w, h, col, am) {
+    var c = rgbOf(col)
+    var a = (c.a / 255) * (am === undefined ? 1 : am)
+    return txFull(g, key, x, y, w, h, c.r / 255, c.g / 255, c.b / 255, a)
+  }
+
+  // 아이콘 아틀라스 — 가운데(cx,cy) 기준 size 정사각형
+  function txIcon(g, name, cx, cy, size, col, am) {
+    var idx = ICON_IDX[name]
+    if (idx === undefined) return false
+    if (!TX.tried) txInit()
+    var rl = TX.map.icons
+    if (!rl) return false
+    var c = rgbOf(col)
+    var a = (c.a / 255) * (am === undefined ? 1 : am)
+    return rawBlit(g, rl, cx - size / 2, cy - size / 2, size, size, idx * ICON_CELL, 0,
+      ICON_CELL, ICON_CELL, ICON_CELL * ICON_COUNT, ICON_CELL, c.r / 255, c.g / 255, c.b / 255, a)
+  }
+
+  // 방사형 글로우 — 가운데(cx,cy) 기준 size 정사각형
+  function txGlow(g, cx, cy, size, col, am) {
+    return txTint(g, 'glow', cx - size / 2, cy - size / 2, size, size, col, am)
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 색 · 그리기 도구 — 모노 다크 글래스 (어두운 옵시디언 위 밝은 글자)
+  // ══════════════════════════════════════════════════════════════
+  function rgbOf(col) {
+    var c = col | 0
+    return { r: (c >> 16) & 0xFF, g: (c >> 8) & 0xFF, b: c & 0xFF, a: (c >>> 24) & 0xFF }
+  }
+
+  var C = {
+    dim: (0xC0060810 | 0),          // 전체 어둠 베일
+    txt: (0xFFF2F5FA | 0),           // 본문 흰 글자
+    txtDim: (0xFFAEB8C6 | 0),
+    txtFaint: (0xFF7C8796 | 0),
+    gold: (0xFFF0C878 | 0),
+    goldHi: (0xFFFFE4A5 | 0),
+    cream: (0xFFF5F7FA | 0),
+    white: (0xFFF5F7FA | 0),
+    ink: (0xFF06231C | 0),
+    red: (0xFFFF7A70 | 0),
+    redHi: (0xFFFFA8A0 | 0),
+    green: (0xFF34D399 | 0),         // 에메랄드
+    greenHi: (0xFF6EE7B7 | 0),
+    blue: (0xFF7CC8FF | 0),
+    amber: (0xFFF0C878 | 0),
+    shadow: (0x80030508 | 0),
+    tipShadow: (0x73030508 | 0),
+    hair: (0x16FFFFFF | 0),          // 구분선 헤어라인 (white 9%)
+    softLine: (0x0FFFFFFF | 0),
+    dotOff: (0xFF8A94A3 | 0),        // 오프라인 점
+    track: (0xFF1E2430 | 0),         // 스크롤 트랙
+    barTrack: (0xFF1B2029 | 0),      // 내구도 막대 트랙
+    countShadow: (0xCC06080C | 0)
+  }
+
+  function fillRect(g, x, y, w, h, col) {
+    var ww = Math.round(Number(w) || 0)
+    var hh = Math.round(Number(h) || 0)
+    if (!(ww > 0) || !(hh > 0)) return false
+    var x0 = Math.round(Number(x) || 0)
+    var y0 = Math.round(Number(y) || 0)
+    try { g.fill(x0, y0, x0 + ww, y0 + hh, col) } catch (e) { return false }
+    return true
+  }
+
   function box(g, x, y, w, h, col) {
+    if (!(w > 0) || !(h > 0)) return
     fillRect(g, x, y, w, 1, col)
     fillRect(g, x, y + h - 1, w, 1, col)
     fillRect(g, x, y, 1, h, col)
     fillRect(g, x + w - 1, y, 1, h, col)
   }
-  function mixColor(a, b, t) {
-    function ch(c, s) { return (c >> s) & 0xFF }
-    var r = Math.round(ch(a, 16) + (ch(b, 16) - ch(a, 16)) * t)
-    var g2 = Math.round(ch(a, 8) + (ch(b, 8) - ch(a, 8)) * t)
-    var bl = Math.round(ch(a, 0) + (ch(b, 0) - ch(a, 0)) * t)
-    return ((0xFF000000 | (r << 16) | (g2 << 8) | bl) | 0)
+
+  function mixColor(c1, c2, t) {
+    var a1 = (c1 >> 24) & 0xFF
+    var r1 = (c1 >> 16) & 0xFF
+    var g1 = (c1 >> 8) & 0xFF
+    var b1 = c1 & 0xFF
+    var a2 = (c2 >> 24) & 0xFF
+    var r2 = (c2 >> 16) & 0xFF
+    var g2 = (c2 >> 8) & 0xFF
+    var b2 = c2 & 0xFF
+    var k = Math.max(0, Math.min(1, Number(t) || 0))
+    var a = Math.round(a1 + (a2 - a1) * k)
+    var r = Math.round(r1 + (r2 - r1) * k)
+    var gg = Math.round(g1 + (g2 - g1) * k)
+    var b = Math.round(b1 + (b2 - b1) * k)
+    return ((a << 24) | (r << 16) | (gg << 8) | b) | 0
   }
-  function vgrad(g, x, y, w, h, top, bot) {
-    var steps = Math.min(24, Math.max(1, Math.floor(h)))
-    var band = Math.ceil(h / steps)
-    for (var i = 0; i < h; i += band) {
-      fillRect(g, x, y + i, w, Math.min(band, h - i), mixColor(top, bot, h <= 1 ? 0 : i / h))
-    }
-  }
-  function bevel(g, x, y, w, h, top, bot, edge) {
-    vgrad(g, x, y, w, h, top, bot)
-    box(g, x, y, w, h, edge)
-    fillRect(g, x + 1, y + 1, w - 2, 1, mixColor(edge, C.cream, 0.5))
-  }
+
   var DRAW_STR_SIG = 'drawString(net.minecraft.client.gui.Font,java.lang.String,int,int,int,boolean)'
-  function drawStr(g, font, text, x, y, color) {
+
+  function drawStr(g, font, text, x, y, color, shadow) {
     var s = String(text === undefined || text === null ? '' : text)
     if (!s) return
-    // 그림자 없음 — 밝은 베이지에서 두 겹으로 보인다
+    var x0 = Math.round(x)
+    var y0 = Math.round(y)
+    var sh = !!shadow
     try {
       if (typeof g[DRAW_STR_SIG] === 'function') {
-        g[DRAW_STR_SIG](font, s, Math.round(x), Math.round(y), (color | 0), false)
+        g[DRAW_STR_SIG](font, s, x0, y0, (color | 0), sh)
         return
       }
     } catch (e0) {}
-    try { g.drawString(font, s, Math.round(x), Math.round(y), (color | 0), false) } catch (e1) {}
+    try {
+      g.drawString(font, s, x0, y0, (color | 0), sh)
+      return
+    } catch (e1) {}
+    try { g.drawString(font, s, x0, y0, (color | 0)) } catch (e2) {}
   }
+
   function strW(font, text) {
-    try { return font.width(String(text === undefined || text === null ? '' : text)) } catch (e) { return 0 }
+    var w = 0
+    try { w = font.width(String(text === undefined || text === null ? '' : text)) } catch (e) { w = 0 }
+    return w
   }
-  function drawCenter(g, font, text, cx, y, color) {
-    drawStr(g, font, text, Math.round(cx - strW(font, text) / 2), y, color)
+
+  function drawCenter(g, font, text, cx, y, color, shadow) {
+    var s = String(text === undefined || text === null ? '' : text)
+    drawStr(g, font, s, Math.round(cx - strW(font, s) / 2), y, color, shadow)
   }
+
+  function drawRight(g, font, text, right, y, color, shadow) {
+    var s = String(text === undefined || text === null ? '' : text)
+    drawStr(g, font, s, Math.round(right - strW(font, s)), y, color, shadow)
+  }
+
   // 좁은 칸의 이름표 — 폭이 넘치면 글자를 살짝 줄여서라도 끝까지 보여 준다
   function drawCenterFit(g, font, text, cx, y, maxW, color) {
     var s = String(text === undefined || text === null ? '' : text)
@@ -128,6 +387,7 @@
       if (pushed) { try { g.pose().popPose() } catch (e2) {} }
     }
   }
+
   function fitText(font, text, maxW) {
     var s = String(text === undefined || text === null ? '' : text)
     if (!(maxW > 0)) return ''
@@ -136,150 +396,42 @@
     while (out.length > 1 && strW(font, out + '…') > maxW) out = out.substring(0, out.length - 1)
     return out + '…'
   }
-  // 개수 — 아이콘(renderItem Z)보다 앞, 툴팁(400)보다 뒤. 밝은 홈에서도 보이게 그림자 + 밝은 숫자
-  function drawCount(g, font, count, right, y, z) {
-    var pushed = false
-    try {
-      g.pose().pushPose(); pushed = true; g.pose().translate(0, 0, z || 300)
-    } catch (e) { pushed = false }
-    try {
-      var s = String(count)
-      var tx = Math.round(right - strW(font, s))
-      drawStr(g, font, s, tx + 1, y + 1, (0xB32A251C | 0))
-      drawStr(g, font, s, tx, y, C.white)
-    } catch (e2) {} finally {
-      if (pushed) { try { g.pose().popPose() } catch (e3) {} }
+
+  // 작은 마름모 장식 (아이콘 폴백 · 활성 탭 표식) — r = 반지름(px)
+  function diamond(g, cx, cy, r, col) {
+    var rr = Math.max(1, Math.floor(r))
+    for (var dy = -rr; dy <= rr; dy++) {
+      var half = rr - Math.abs(dy)
+      fillRect(g, cx - half, cy + dy, half * 2 + 1, 1, col)
     }
   }
 
-  // ══════════════════════════════════════════════════════════════
-  //  텍스처 — assets/kubejs/textures/gui/invsee_parchment/
-  //    · N9 좌표는 '설계 px' — blit 할 때 TS(2)배 텍셀 좌표로 바꾼다
-  //    · 9조각: 모서리 c 는 1:1, 변·가운데는 늘린다 (txNineScale)
-  //    · 텍스처가 없거나 blit 이 실패하면 그 조각만 fill 그리기로 폴백
-  // ══════════════════════════════════════════════════════════════
-  var TS = 2
-  var TEX = {
-    frame: 'kubejs:textures/gui/invsee_parchment/frame.png',
-    refresh: 'kubejs:textures/gui/invsee_parchment/btn_refresh.png',
-    refreshHover: 'kubejs:textures/gui/invsee_parchment/btn_refresh_hover.png',
-    close: 'kubejs:textures/gui/invsee_parchment/btn_close.png',
-    closeHover: 'kubejs:textures/gui/invsee_parchment/btn_close_hover.png'
-  }
-  var TEX_SIZE = {
-    frame: [512, 512],
-    refresh: [124, 36],
-    refreshHover: [124, 36],
-    close: [36, 36],
-    closeHover: [36, 36]
-  }
-  // frame.png 9조각 — [x, y, 모서리 c, 변 e] (설계 px)
-  var N9 = {
-    win: [0, 0, 14, 16],
-    card: [48, 0, 6, 6],
-    cardHi: [68, 0, 6, 6],
-    well: [88, 0, 4, 8],
-    wellHot: [106, 0, 4, 8],
-    wellHover: [124, 0, 4, 8],
-    wellSel: [142, 0, 4, 8],
-    shadow: [162, 0, 14, 8],
-    tab_on: [0, 48, 6, 8],
-    tab_off: [24, 48, 6, 8],
-    tab_hover: [48, 48, 6, 8],
-    badge_on: [72, 48, 4, 4],
-    badge_off: [88, 48, 4, 4],
-    tooltip: [104, 48, 6, 8]
-  }
-  var TX = { tried: false, map: {}, n: 0, fail: 0 }
-
-  function txRl(path) {
-    try {
-      var RL = Java.loadClass('net.minecraft.resources.ResourceLocation')
-      try { return RL.fromNamespaceAndPath('kubejs', path) } catch (e1) {}
-      try { return RL.parse('kubejs:' + path) } catch (e2) {}
-      return null
-    } catch (e) { return null }
+  // ── 유리 판 폴백 (텍스처가 없을 때만) ─────────────────────────
+  function fallbackPanel(g, x, y, w, h, fillCol, edgeCol) {
+    fillRect(g, x, y, w, h, fillCol)
+    box(g, x, y, w, h, edgeCol)
+    fillRect(g, x + 1, y + 1, w - 2, 1, C.softLine)
   }
 
-  function txInit() {
-    if (TX.tried) return
-    TX.tried = true
-    try {
-      var rm = null
-      try { rm = mc.getResourceManager() } catch (eRm) { rm = null }
-      if (!rm) {
-        TX.tried = false
-        return
-      }
-      for (var k in TEX) {
-        try {
-          var p = String(TEX[k])
-          if (p.indexOf('kubejs:') === 0) p = p.substring(7)
-          var rl = txRl(p)
-          if (!rl) continue
-          var res = rm.getResource(rl)
-          var present = !!(res && (typeof res.isPresent === 'function' ? res.isPresent() : true))
-          if (present) TX.map[k] = rl
-        } catch (e1) {}
-      }
-    } catch (e) {}
-  }
-
-  // 11인자 blit — u/v/sw/sh 는 설계 px 로 넘기고 여기서 TS 배 한다
-  function txBlit(g, key, dx, dy, dw, dh, u, v, sw, sh) {
-    if (!TX.tried) txInit()
-    var rl = TX.map[key]
-    var sz = TEX_SIZE[key]
-    if (!rl || !sz) return false
-    dx = Math.round(dx); dy = Math.round(dy)
-    dw = Math.round(dw); dh = Math.round(dh)
-    if (dw <= 0 || dh <= 0 || sw <= 0 || sh <= 0) return true
-    try {
-      g.blit(rl, dx, dy, dw, dh, u * TS, v * TS, sw * TS, sh * TS, sz[0], sz[1])
-      TX.n++
-      return true
-    } catch (e) {
-      TX.fail++
-      delete TX.map[key]
-      console.error(logTag + '텍스처 blit 실패(' + key + ') → 기본 그리기로 전환: ' + e)
-      return false
+  function drawWindowBg(g, x, y, w, h) {
+    var ok = txNine(g, 'win9', x, y, w, h)
+    if (!ok) {
+      fillRect(g, x, y, w, h, (0xE60C0D11 | 0))
+      box(g, x, y, w, h, (0x38FFFFFF | 0))
+      box(g, x + 1, y + 1, w - 2, h - 2, (0x0FFFFFFF | 0))
     }
+    return ok
   }
 
-  // 고정 크기 PNG — 파일 전체를 표시 크기로
-  function txSprite(g, key, x, y, w, h) {
-    var sz = TEX_SIZE[key]
-    if (!sz) return false
-    return txBlit(g, key, x, y, w, h, 0, 0, sz[0] / TS, sz[1] / TS)
-  }
-
-  // 9조각 — 모서리 1:1, 변·가운데는 늘린다
-  function txNineScale(g, reg, x, y, w, h) {
-    if (!reg) return false
-    var sx = reg[0], sy = reg[1], c = reg[2], e = reg[3]
-    x = Math.round(x); y = Math.round(y); w = Math.round(w); h = Math.round(h)
-    if (w <= 0 || h <= 0) return true
-    var full = 2 * c + e
-    if (w < 2 * c + 2 || h < 2 * c + 2) return txBlit(g, 'frame', x, y, w, h, sx, sy, full, full)
-    var mw = w - 2 * c
-    var mh = h - 2 * c
-    if (!txBlit(g, 'frame', x, y, c, c, sx, sy, c, c)) return false
-    if (!txBlit(g, 'frame', x + w - c, y, c, c, sx + c + e, sy, c, c)) return false
-    if (!txBlit(g, 'frame', x, y + h - c, c, c, sx, sy + c + e, c, c)) return false
-    if (!txBlit(g, 'frame', x + w - c, y + h - c, c, c, sx + c + e, sy + c + e, c, c)) return false
-    if (!txBlit(g, 'frame', x + c, y, mw, c, sx + c, sy, e, c)) return false
-    if (!txBlit(g, 'frame', x + c, y + h - c, mw, c, sx + c, sy + c + e, e, c)) return false
-    if (!txBlit(g, 'frame', x, y + c, c, mh, sx, sy + c, c, e)) return false
-    if (!txBlit(g, 'frame', x + w - c, y + c, c, mh, sx + c + e, sy + c, c, e)) return false
-    if (!txBlit(g, 'frame', x + c, y + c, mw, mh, sx + c, sy + c, e, e)) return false
-    return true
-  }
-
-  // 구획 카드 — 밝은 카드(cardHi)는 내 인벤토리
-  function drawCard(g, x, y, w, h, hi) {
-    if (txNineScale(g, hi ? N9.cardHi : N9.card, x, y, w, h)) return
-    fillRect(g, x, y, w, h, hi ? C.cardHi : C.card)
-    box(g, x, y, w, h, C.line)
+  // 구획 카드 — me=true 면 내 인벤토리(밝은 에메랄드 틴트 유리)
+  function drawCard(g, x, y, w, h, me) {
+    var ok = txNine(g, me ? 'cardMe' : 'card', x, y, w, h)
+    if (!ok) {
+      fillRect(g, x, y, w, h, me ? (0xE6141B1E | 0) : (0xE6111318 | 0))
+      box(g, x, y, w, h, me ? (0x4D6EE7B7 | 0) : (0x1FFFFFFF | 0))
+      if (me) box(g, x + 1, y + 1, w - 2, h - 2, C.softLine)
+    }
+    return ok
   }
 
   // ── 아이템 표시 ────────────────────────────────────────────────
@@ -367,13 +519,29 @@
       var p2 = false
       try {
         g.pose().pushPose(); p2 = true; g.pose().translate(0, 0, zBase ? zBase + 160 : 300)
-        fillRect(g, x, y, w, 2, (0xFF2A251C | 0))
+        fillRect(g, x, y, w, 2, C.barTrack)
         fillRect(g, x, y, Math.max(1, Math.round(w * d.ratio)), 1, durColorOf(d.ratio))
       } catch (e4) {} finally {
         if (p2) { try { g.pose().popPose() } catch (e5) {} }
       }
     }
     return true
+  }
+
+  // 개수 — 아이콘(renderItem Z)보다 앞, 툴팁(400)보다 뒤. 어두운 홈에서도 보이게 그림자 + 밝은 숫자
+  function drawCount(g, font, count, right, y, z) {
+    var pushed = false
+    try {
+      g.pose().pushPose(); pushed = true; g.pose().translate(0, 0, z || 300)
+    } catch (e) { pushed = false }
+    try {
+      var s = String(count)
+      var tx = Math.round(right - strW(font, s))
+      drawStr(g, font, s, tx + 1, y + 1, C.countShadow, false)
+      drawStr(g, font, s, tx, y, C.txt, false)
+    } catch (e2) {} finally {
+      if (pushed) { try { g.pose().popPose() } catch (e3) {} }
+    }
   }
 
   // ── 툴팁 ───────────────────────────────────────────────────────
@@ -431,15 +599,16 @@
       base = []
       var st = stackFor(rec)
       var name = displayName(rec)
-      var nameColor = C.ink
-      try { if (Mail) nameColor = mixColor(Mail.gradeColorHi(rec.grade), C.ink, 0.45) } catch (e) {}
+      // 어두운 유리 위라 등급의 밝은 색을 그대로 쓴다
+      var nameColor = C.txt
+      try { if (Mail) nameColor = Mail.gradeColorHi(rec.grade) | 0 } catch (e) {}
       base.push({ text: name, color: nameColor })
       var gname = ''
       try { if (Mail) gname = Mail.gradeName(rec.grade) } catch (e2) {}
       if (gname || rec.enh > 0) {
         base.push({
           text: (gname || '') + (rec.enh > 0 ? ((gname ? ' · ' : '') + '강화 +' + rec.enh) : ''),
-          color: C.inkSoft
+          color: C.txtDim
         })
       }
       var ench = []
@@ -454,12 +623,12 @@
         for (i = 1; i < real.length && base.length < 24; i++) {
           var t = String(real[i] || '')
           if (!t.replace(/\s/g, '')) {
-            if (!lastSpacer) { base.push({ text: '', color: C.inkFaint, spacer: true }); lastSpacer = true }
+            if (!lastSpacer) { base.push({ text: '', color: C.txtFaint, spacer: true }); lastSpacer = true }
             continue
           }
           if (t === name) continue
           if (/^내구도\s*[:：]?\s*\d+\s*\/\s*\d+/.test(t)) continue
-          var col = C.inkSoft
+          var col = C.txtDim
           if (ench.indexOf(t) >= 0 || /^\s*\+/.test(t)) col = C.blue
           else if (/^\s*-\d/.test(t)) col = C.red
           base.push({ text: t, color: col })
@@ -468,7 +637,7 @@
         while (base.length && base[base.length - 1].spacer) base.pop()
       }
       if (/(^|[,[])(minecraft:)?unbreakable=/.test(String(rec.comps || ''))) {
-        base.push({ text: '파괴 불가', color: C.inkSoft })
+        base.push({ text: '파괴 불가', color: C.txtDim })
       } else {
         var d = durabilityOf(rec, st)
         if (d) base.push({ text: '내구도 ' + d.remain + ' / ' + d.max, color: durColorOf(d.ratio), bar: d.ratio })
@@ -479,8 +648,8 @@
       }
     }
     var lines = base.slice()
-    if (rec.count > 1) lines.push({ text: '수량 ' + rec.count + '개', color: C.inkSoft })
-    if (slotLabel) lines.push({ text: slotLabel, color: C.inkFaint })
+    if (rec.count > 1) lines.push({ text: '수량 ' + rec.count + '개', color: C.txtDim })
+    if (slotLabel) lines.push({ text: slotLabel, color: C.txtFaint })
     return { lines: lines }
   }
   function drawTooltip(g, font, mx, my, sw, sh, tip) {
@@ -506,12 +675,11 @@
       g.pose().pushPose(); pushed = true; g.pose().translate(0, 0, 400)
     } catch (e) { pushed = false }
     try {
-      if (!txNineScale(g, N9.shadow, tx - 7, ty - 6, boxW + 14, boxH + 14)) {
-        fillRect(g, tx - 1, ty - 1, boxW + 2, boxH + 2, (0x70000000 | 0))
-      }
-      if (!txNineScale(g, N9.tooltip, tx, ty, boxW, boxH)) {
-        vgrad(g, tx, ty, boxW, boxH, (0xFFF7F4EE | 0), (0xFFE9E1D0 | 0))
-        box(g, tx, ty, boxW, boxH, C.edgeDark)
+      fillRect(g, tx - 2, ty - 2, boxW + 4, boxH + 4, C.tipShadow)
+      if (!txNine(g, 'tipBg', tx, ty, boxW, boxH)) {
+        fillRect(g, tx, ty, boxW, boxH, (0xF80A0B0F | 0))
+        box(g, tx, ty, boxW, boxH, (0x47FFFFFF | 0))
+        fillRect(g, tx + 1, ty + 1, boxW - 2, 1, C.softLine)
       }
       var ly = ty + 4
       for (i = 0; i < lines.length; i++) {
@@ -521,7 +689,7 @@
         ly += 11
         if (lines[i].bar !== undefined) {
           var bw = boxW - 10
-          fillRect(g, tx + 5, ly - 3, bw, 3, C.ink)
+          fillRect(g, tx + 5, ly - 3, bw, 3, C.barTrack)
           fillRect(g, tx + 5, ly - 3, Math.max(1, Math.round(bw * lines[i].bar)), 3, durColorOf(lines[i].bar))
           ly += 5
         }
@@ -606,6 +774,12 @@
     try { mc.player.sendData(CH.ACT, data) } catch (e) {}
   }
 
+  // 아이콘 아틀라스가 실제로 있을 때만 좁은 창의 아이콘-only 버튼을 쓴다 (없으면 글자 버튼)
+  function iconsReady() {
+    if (!TX.tried) txInit()
+    return !!TX.map.icons
+  }
+
   // ── 배치 ───────────────────────────────────────────────────────
   //  가로: [갑옷 카드] 8 [대상 인벤토리 카드] 8 [악세서리 카드]
   //  세로: 헤더 → 탭 → 구획 카드(갑옷 · 대상 · 악세서리) → 내 인벤토리 카드 → 안내 두 줄
@@ -663,8 +837,12 @@
     var contentX = x + Math.round((winW - contentW) / 2)
     var tabY = y + headerH - 2
     var btnY = y + (compact ? 4 : 9)
+    // 아주 좁은 창(427×240)에서는 새로고침을 아이콘만으로 줄여 제목 자리를 남긴다
+    var narrow = winW < 270 && iconsReady()
+    var refreshW = narrow ? 18 : 62
     return {
       c: c, x: x, y: y, w: winW, h: winH, fits: fits, compact: compact,
+      headerH: headerH,
       contentX: contentX, contentW: contentW,
       cardTop: y + cardTopOff, labelY: y + cardTopOff + 5, slotsY: y + slotsOff,
       targetCardB: y + targetCardBOff, meCardTop: y + meCardTopOff,
@@ -672,8 +850,10 @@
       armorCardX: contentX + xArmorCard, armorCardW: armorColW, armorCardB: y + armorCardBOff,
       gridCardX: contentX + xGridCard, gridCardW: gridColW,
       curioCardX: contentX + xCurioCard, curioCardW: curioColW,
-      titleY: y + (compact ? 7 : 11),
-      refresh: { x: x + winW - 98, y: btnY, w: 62, h: 18 },
+      titleY: y + (compact ? 9 : 14),
+      headLineY: y + headerH - 4,
+      narrow: narrow,
+      refresh: { x: x + winW - 30 - 6 - refreshW, y: btnY, w: refreshW, h: 18 },
       close: { x: x + winW - 30, y: btnY, w: 18, h: 18 },
       tabInv: { x: x + 16, y: tabY, w: 92, h: tabH - 2 },
       tabEnder: { x: x + 114, y: tabY, w: 92, h: tabH - 2 },
@@ -693,13 +873,24 @@
     var rec = st.items[ref] || null
     var hov = hit(mx, my, x, y, w, h)
     var selected = st.selected && st.selected.ref === ref
-    var reg = selected ? N9.wellSel : (hov ? N9.wellHover : (hot ? N9.wellHot : N9.well))
-    var sx = x, sy = y, sw2 = w, sh2 = h
-    if (selected) { sx = x - 1; sy = y - 1; sw2 = w + 2; sh2 = h + 2 }
-    if (!txNineScale(g, reg, sx, sy, sw2, sh2)) {
-      fillRect(g, x, y, w, h, selected ? (0xFF9FB185 | 0) : (hov ? (0xFFB5C1A2 | 0) : (hot ? (0xFFA69A82 | 0) : C.slotBg)))
-      box(g, x, y, w, h, selected ? C.sageDk : (hov ? (0xFF5E7646 | 0) : C.slotEdge))
-      if (selected) box(g, x + 1, y + 1, w - 2, h - 2, C.sage)
+    // 선택 칸 뒤 은은한 에메랄드 글로우
+    if (selected) txGlow(g, x + w / 2, y + h / 2, w + 10, C.green, 0.26)
+    var key = selected ? 'slotSel' : (hov ? 'slotHov' : (hot ? 'slotHot' : 'slot'))
+    if (!txNine(g, key, x, y, w, h)) {
+      if (selected) {
+        fillRect(g, x, y, w, h, (0xE610221E | 0))
+        box(g, x, y, w, h, (0xE66EE7B7 | 0))
+        box(g, x + 1, y + 1, w - 2, h - 2, (0x8034D399 | 0))
+      } else if (hov) {
+        fillRect(g, x, y, w, h, (0x26FFFFFF | 0))
+        box(g, x, y, w, h, (0x7AFFFFFF | 0))
+      } else if (hot) {
+        fillRect(g, x, y, w, h, (0xE007080B | 0))
+        box(g, x, y, w, h, (0x1FFFFFFF | 0))
+      } else {
+        fillRect(g, x, y, w, h, (0xE00A0B0F | 0))
+        box(g, x, y, w, h, (0x2BFFFFFF | 0))
+      }
     }
     var iconCy = labelBelow ? y + (h - 9) / 2 : y + h / 2
     if (rec) {
@@ -707,10 +898,12 @@
       if (rec.count > 1) drawCount(g, font, rec.count, x + w - 2, (labelBelow ? y + h - 18 : y + h - 10))
       if (hov) st.hoverTip = tooltipFor(rec, labelBelow || emptyLabel || '')
     } else if (emptyLabel && !labelBelow) {
-      drawCenterFit(g, font, emptyLabel, x + w / 2, y + h / 2 - 4, w - 3, C.slotInk)
+      drawCenterFit(g, font, emptyLabel, x + w / 2, y + h / 2 - 4, w - 3,
+        (selected || hov) ? C.txtDim : C.txtFaint)
     }
     if (labelBelow) {
-      drawCenterFit(g, font, labelBelow, x + w / 2, y + h - 9, w - 1, C.slotInk)
+      drawCenterFit(g, font, labelBelow, x + w / 2, y + h - 9, w - 1,
+        selected ? C.greenHi : (hov ? C.txt : C.txtDim))
     }
     clicks.push({ x: x, y: y, w: w, h: h, kind: 'slot', ref: ref })
   }
@@ -728,84 +921,117 @@
     }
   }
 
+  // 구역 이름표 — 작은 아이콘 + 글자 (아이콘이 없으면 마름모로 폴백)
+  function drawLabel(g, font, iconName, iconCol, text, x, y, col, maxW) {
+    var ok = txIcon(g, iconName, x + 4, y + 4.5, 8, iconCol, 1)
+    if (!ok) diamond(g, Math.round(x + 4), Math.round(y + 4.5), 2, iconCol)
+    drawStr(g, font, fitText(font, text, maxW - 10), x + 10, y, col)
+  }
+
   function drawAll(g, screen, st, mx, my, clicks) {
     var font = screen.font
     var sw = screen.width, sh = screen.height
     var L = layoutOf(sw, sh, st)
     var c = L.c
     st.hoverTip = null
+
+    // 배경 베일 + 옵시디언 유리 창
     fillRect(g, 0, 0, sw, sh, C.dim)
+    drawWindowBg(g, L.x, L.y, L.w, L.h)
 
-    // 창 바깥 그림자 · 창 틀 (winW×winH 에 맞춰 9조각)
-    if (!txNineScale(g, N9.shadow, L.x - 13, L.y - 11, L.w + 26, L.h + 26)) {
-      fillRect(g, L.x - 5, L.y + 4, L.w + 10, L.h + 6, C.shadow)
-    }
-    if (!txNineScale(g, N9.win, L.x, L.y, L.w, L.h)) {
-      vgrad(g, L.x, L.y, L.w, L.h, C.outerHi, C.outerLo)
-      box(g, L.x, L.y, L.w, L.h, C.edgeDark)
-      vgrad(g, L.x + 8, L.y + 8, L.w - 16, L.h - 16, C.paperHi, C.paper)
-      box(g, L.x + 8, L.y + 8, L.w - 16, L.h - 16, C.line)
-    }
-
-    // ── 헤더: 대상 이름 + 온라인/오프라인 배지 ─────────────────
+    // ── 헤더: 눈 아이콘 + 대상 이름 + 온라인/오프라인 알약 ──────
+    var titleCy = L.titleY + 4.5
+    txIcon(g, 'eye', L.x + 22, titleCy, 11, C.gold, 1)
     var bText = st.online ? '온라인' : '오프라인'
     var btw = strW(font, bText)
-    var bDot = 5
-    var bPad = 5
+    var bPad = 6
+    var bIcon = 8
+    var bGap = 3
     var bH = 13
-    var bW = bPad + bDot + 3 + btw + bPad + 1
-    var maxTitleW = L.refresh.x - 6 - (L.x + 18) - 7 - bW
-    if (maxTitleW < 40) maxTitleW = 40
-    var titleFit = fitText(font, st.targetName + ' 님 인벤토리', maxTitleW)
-    drawStr(g, font, titleFit, L.x + 18, L.titleY, C.ink)
+    var bW = bPad + bIcon + bGap + btw + bPad
+    var titleX = L.x + 31
+    var maxTitleW = L.refresh.x - 8 - titleX - 8 - bW
+    if (maxTitleW < 24) maxTitleW = 24
+    // 긴 이름은 이름만 줄여 '…' 로 끝내고 ' 님 인벤토리' 꼬리는 최대한 남긴다
+    var suffix = ' 님 인벤토리'
+    var sufW = strW(font, suffix)
+    var titleFit
+    if (maxTitleW >= sufW + 12) titleFit = fitText(font, st.targetName, maxTitleW - sufW) + suffix
+    else titleFit = fitText(font, st.targetName + suffix, maxTitleW)
+    drawStr(g, font, titleFit, titleX, L.titleY, C.txt)
     var tw = strW(font, titleFit)
-    var bX = L.x + 18 + tw + 7
+    var bX = Math.min(titleX + tw + 8, L.refresh.x - 6 - bW)
     var bY = L.titleY - 2
-    if (!txNineScale(g, st.online ? N9.badge_on : N9.badge_off, bX, bY, bW, bH)) {
-      vgrad(g, bX, bY, bW, bH, st.online ? (0xFF5E7D50 | 0) : (0xFFA29783 | 0),
-        st.online ? C.sage : (0xFF968B77 | 0))
-      box(g, bX, bY, bW, bH, st.online ? C.sageDk : C.edgeMid)
+    if (!txNine(g, st.online ? 'pillOn' : 'pillOff', bX, bY, bW, bH)) {
+      fillRect(g, bX, bY, bW, bH, st.online ? (0x3D34D399 | 0) : (0x0EFFFFFF | 0))
+      box(g, bX, bY, bW, bH, st.online ? (0xA86EE7B7 | 0) : (0x29FFFFFF | 0))
     }
-    fillRect(g, bX + bPad, bY + (bH - bDot) / 2, bDot, bDot, st.online ? (0xFFD9E8C6 | 0) : (0xFFEDE5D5 | 0))
-    drawStr(g, font, bText, bX + bPad + bDot + 3, bY + 2, C.offwhite)
+    var bCx = bX + bPad + bIcon / 2
+    var bCy = bY + bH / 2
+    if (st.online) {
+      txGlow(g, bCx, bCy, 14, C.green, 0.45)
+      if (!txIcon(g, 'check', bCx, bCy, 8, C.greenHi, 1)) fillRect(g, bCx - 2, bCy - 2, 4, 4, C.greenHi)
+    } else {
+      fillRect(g, bCx - 2, bCy - 2, 4, 4, C.dotOff)
+    }
+    drawStr(g, font, bText, bX + bPad + bIcon + bGap, bY + 2, st.online ? C.txt : C.txtDim)
 
-    // 새로고침 · 닫기 — 텍스처 버튼
+    // 새로고침 — 고스트 유리 버튼 (아이콘 + 글자)
     var rb = L.refresh
     var hovRefresh = hit(mx, my, rb.x, rb.y, rb.w, rb.h)
-    if (!txSprite(g, hovRefresh ? 'refreshHover' : 'refresh', rb.x, rb.y, rb.w, rb.h)) {
-      bevel(g, rb.x, rb.y, rb.w, rb.h, C.paperHi, C.paperDk, hovRefresh ? C.sage : C.edgeMid)
-      drawCenter(g, font, '새로고침', rb.x + rb.w / 2, rb.y + rb.h / 2 - 4, C.ink)
-    } else {
-      // 왼쪽 아이콘(0..16)을 비켜 가운데 정렬
-      drawCenter(g, font, '새로고침', rb.x + 39, rb.y + rb.h / 2 - 4, hovRefresh ? C.sageDk : C.ink)
+    if (!txNine(g, hovRefresh ? 'btnGhostHov' : 'btnGhost', rb.x, rb.y, rb.w, rb.h)) {
+      fallbackPanel(g, rb.x, rb.y, rb.w, rb.h, hovRefresh ? (0x1AFFFFFF | 0) : (0x0EFFFFFF | 0),
+        hovRefresh ? (0x5CFFFFFF | 0) : (0x33FFFFFF | 0))
     }
+    var rty = rb.y + (rb.h - 9) / 2
+    var rIcOk = txIcon(g, 'refresh', rb.w < 34 ? rb.x + rb.w / 2 : rb.x + 11, rb.y + rb.h / 2, 9,
+      hovRefresh ? C.greenHi : C.txtDim, 1)
+    if (rb.w < 34) {
+      // 좁은 창 — 아이콘만 (글자 생략)
+      if (!rIcOk) drawCenter(g, font, 'R', rb.x + rb.w / 2, rty, hovRefresh ? C.txt : C.txtDim)
+    } else if (rIcOk) drawStr(g, font, '새로고침', rb.x + 19, rty, hovRefresh ? C.txt : C.txtDim)
+    else drawCenter(g, font, '새로고침', rb.x + rb.w / 2, rty, hovRefresh ? C.txt : C.txtDim)
     clicks.push({ x: rb.x, y: rb.y, w: rb.w, h: rb.h, kind: 'refresh' })
+
+    // 닫기 — 유리 버튼 (호버 = 레드)
     var cb = L.close
     var hovClose = hit(mx, my, cb.x, cb.y, cb.w, cb.h)
-    if (!txSprite(g, hovClose ? 'closeHover' : 'close', cb.x, cb.y, cb.w, cb.h)) {
-      bevel(g, cb.x, cb.y, cb.w, cb.h, C.paperHi, C.paperDk, hovClose ? (0xFF684E42 | 0) : C.edgeMid)
-      drawCenter(g, font, '✕', cb.x + cb.w / 2, cb.y + cb.h / 2 - 4, C.red)
+    if (!txNine(g, hovClose ? 'closeCHov' : 'closeC', cb.x, cb.y, cb.w, cb.h)) {
+      fillRect(g, cb.x, cb.y, cb.w, cb.h, hovClose ? (0x38FF7A70 | 0) : (0x140E1014 | 0))
+      box(g, cb.x, cb.y, cb.w, cb.h, hovClose ? (0xC7FF7A70 | 0) : (0x58FFFFFF | 0))
     }
+    var cIcOk = txIcon(g, 'close', cb.x + cb.w / 2, cb.y + cb.h / 2, 10, hovClose ? C.red : C.txtDim, 1)
+    if (!cIcOk) drawCenter(g, font, '✕', cb.x + cb.w / 2, cb.y + (cb.h - 9) / 2, hovClose ? C.red : C.txtDim)
     clicks.push({ x: cb.x, y: cb.y, w: cb.w, h: cb.h, kind: 'close' })
 
-    // ── 탭: 선택 = 세이지 올리브(#506B3E) + 오프화이트(#F4F1EA) ──
+    // 헤더 아래 헤어라인
+    fillRect(g, L.x + 14, L.headLineY, L.w - 28, 1, C.hair)
+
+    // ── 탭: 선택 = 에메랄드 유리 + 흰 글자 · 비선택 = 고스트 ──────
     var tabs = [
-      { rect: L.tabInv, id: 'inv', label: '인벤토리' },
-      { rect: L.tabEnder, id: 'ender', label: '엔더상자' }
+      { rect: L.tabInv, id: 'inv', label: '인벤토리', icon: 'me' },
+      { rect: L.tabEnder, id: 'ender', label: '엔더상자', icon: 'target' }
     ]
     for (var ti = 0; ti < tabs.length; ti++) {
       var t = tabs[ti]
       var on = st.tab === t.id
       var thov = !on && hit(mx, my, t.rect.x, t.rect.y, t.rect.w, t.rect.h)
-      if (!txNineScale(g, on ? N9.tab_on : (thov ? N9.tab_hover : N9.tab_off),
+      if (!txNine(g, on ? 'tabOn' : (thov ? 'tabHov' : 'tabOff'),
           t.rect.x, t.rect.y, t.rect.w, t.rect.h)) {
-        bevel(g, t.rect.x, t.rect.y, t.rect.w, t.rect.h,
-          on ? (0xFF6A8D51 | 0) : (0xFFC4B8A0 | 0), on ? C.sage : (0xFFB1A58D | 0),
-          on ? C.sageDk : C.line)
+        fillRect(g, t.rect.x, t.rect.y, t.rect.w, t.rect.h,
+          on ? (0x3834D399 | 0) : (thov ? (0x18FFFFFF | 0) : (0x0BFFFFFF | 0)))
+        box(g, t.rect.x, t.rect.y, t.rect.w, t.rect.h,
+          on ? (0xBF6EE7B7 | 0) : (thov ? (0x4DFFFFFF | 0) : (0x21FFFFFF | 0)))
       }
-      var tlabel = (on ? '◆ ' : '') + t.label
-      drawCenter(g, font, tlabel, t.rect.x + t.rect.w / 2, t.rect.y + t.rect.h / 2 - 4,
-        on ? C.offwhite : C.inkDark)
+      var ty = t.rect.y + (t.rect.h - 9) / 2
+      if (on) {
+        var tlcx = t.rect.x + t.rect.w / 2
+        var tlw = strW(font, t.label)
+        drawCenter(g, font, t.label, tlcx + 4, ty, C.txt)
+        diamond(g, Math.round(tlcx - tlw / 2 - 4), Math.round(t.rect.y + t.rect.h / 2), 2, C.greenHi)
+      } else {
+        drawCenter(g, font, t.label, t.rect.x + t.rect.w / 2, ty, thov ? C.txt : C.txtDim)
+      }
       clicks.push({ x: t.rect.x, y: t.rect.y, w: t.rect.w, h: t.rect.h, kind: 'tab', tab: t.id })
     }
 
@@ -815,10 +1041,12 @@
     drawCard(g, L.curioCardX, L.cardTop, L.curioCardW, L.targetCardB - L.cardTop, false)
     drawCard(g, L.gridCardX, L.meCardTop, L.gridCardW, L.meCardB - L.meCardTop, true)
 
-    // 구역 이름
-    drawCenter(g, font, '갑옷', L.armorX + (c - 2) / 2, L.labelY, C.inkSoft)
-    drawStr(g, font, st.tab === 'ender' ? '엔더상자' : '대상 인벤토리', L.gridX, L.labelY, C.inkSoft)
-    drawStr(g, font, '악세서리', L.curioX, L.labelY, C.inkSoft)
+    // 구역 이름 — 아이콘 + 글자
+    drawCenterFit(g, font, '갑옷', L.armorX + (c - 2) / 2, L.labelY, L.armorCardW - 6, C.txtDim)
+    drawLabel(g, font, 'target', C.gold, st.tab === 'ender' ? '엔더상자' : '대상 인벤토리',
+      L.gridX, L.labelY, C.txtDim, L.gridCardW - 8)
+    drawLabel(g, font, 'curio', C.gold, '악세서리', L.curioX, L.labelY, C.txtDim, L.curioCardW - 8)
+    drawLabel(g, font, 'me', C.greenHi, '내 인벤토리', L.meX, L.meLabelY, C.txt, L.gridCardW - 8)
 
     // 갑옷 + 보조손
     for (var ai = 0; ai < 4; ai++) {
@@ -854,44 +1082,47 @@
       }
     }
     if (idx === 0) {
-      drawStr(g, font, '악세서리 칸 없음', L.curioX, L.curioY + 4, C.inkFaint)
+      drawStr(g, font, '악세서리 칸 없음', L.curioX, L.curioY + 4, C.txtFaint)
     } else if (maxScroll > 0) {
-      // 스크롤바 (슬롯보다 앞, 툴팁보다 뒤) — 카드 오른쪽 여백에 세운다
+      // 휠 스크롤 안내 — 이름표 오른쪽에 들어갈 자리가 있을 때만
+      var hintW = strW(font, '휠 스크롤')
+      var avail = (L.curioCardX + L.curioCardW - 6) - (L.curioX + 10 + strW(font, '악세서리') + 3)
+      if (avail >= hintW) drawRight(g, font, '휠 스크롤', L.curioCardX + L.curioCardW - 6, L.labelY, C.txtFaint)
+      // 스크롤바 (슬롯보다 앞, 툴팁보다 뒤) — 카드 오른쪽 안쪽
       var trackH = L.curioVisibleRows * L.curioCellH - 2
       var thumbH = Math.max(12, Math.round(trackH * L.curioVisibleRows / L.curioRows))
       var thumbY = L.curioY + Math.round((trackH - thumbH) * st.curioScroll / maxScroll)
-      var trackX = L.curioX + L.curioCols * L.curioCellW - 2
+      var trackX = L.curioX + L.curioCols * L.curioCellW - 5
       var sp = false
       try {
         g.pose().pushPose(); sp = true; g.pose().translate(0, 0, 320)
-        fillRect(g, trackX, L.curioY, 3, trackH, (0xFF8C816C | 0))
-        fillRect(g, trackX, thumbY, 3, thumbH, C.sage)
-        fillRect(g, trackX, thumbY, 1, thumbH, C.sageHi)
+        fillRect(g, trackX, L.curioY, 3, trackH, C.track)
+        fillRect(g, trackX, thumbY, 3, thumbH, C.green)
+        fillRect(g, trackX, thumbY, 1, thumbH, C.greenHi)
       } catch (e) {} finally {
         if (sp) { try { g.pose().popPose() } catch (e2) {} }
       }
-      drawStr(g, font, '휠 스크롤', L.curioX + 44, L.labelY, C.inkFaint)
     }
 
     // 내 인벤토리
-    drawStr(g, font, '내 인벤토리', L.meX, L.meLabelY, C.inkSoft)
     drawGrid(g, font, st, mx, my, clicks, 'me', L.meX, L.meY, c, 4, true)
 
     // 안내/메시지 (압축 화면에선 한 줄만 — 그리드와 겹치지 않게)
     var hint = '클릭 선택→놓기 · 드래그 · 우클릭 절반/1개 · Shift+클릭 빠른 이동'
     var msgLine = ''
-    var msgColor = C.inkSoft
+    var msgColor = C.greenHi
     if (st.msg && nowMs() - st.msgAt < 6000) {
       msgLine = st.msg
       msgColor = st.msgErr ? C.red : C.green
     } else if (st.selected) {
       var sel0 = st.items[st.selected.ref]
       msgLine = '선택: ' + (sel0 ? displayName(sel0) : '') + ' — 놓을 칸을 클릭하세요 (ESC 취소)'
+      msgColor = C.greenHi
     }
     if (L.compact) {
-      drawStr(g, font, fitText(font, msgLine || hint, L.w - 36), L.x + 18, L.footerY, msgLine ? msgColor : C.inkFaint)
+      drawStr(g, font, fitText(font, msgLine || hint, L.w - 36), L.x + 18, L.footerY, msgLine ? msgColor : C.txtFaint)
     } else {
-      drawStr(g, font, fitText(font, hint, L.w - 36), L.x + 18, L.footerY, C.inkFaint)
+      drawStr(g, font, fitText(font, hint, L.w - 36), L.x + 18, L.footerY, C.txtFaint)
       if (msgLine) drawStr(g, font, fitText(font, msgLine, L.w - 36), L.x + 18, L.footerY + 12, msgColor)
     }
     // 선택한 아이템은 커서를 따라다닌다 (슬롯 개수보다 앞, 툴팁보다 뒤)
@@ -900,6 +1131,7 @@
       if (selRec) {
         var showCount = st.selected.amount === -1
           ? Math.ceil(selRec.count / 2) : selRec.count
+        txGlow(g, mx + 8, my + 8, 26, C.green, 0.28)
         drawItemAt(g, selRec, mx + 8, my + 8, 0.95, 180)
         if (showCount > 1) drawCount(g, font, showCount, mx + 17, my + 9, 345)
       }
