@@ -1,0 +1,11 @@
+청크 점령 CG «모노 다크 글래스» (chunk_glass) 텍스처 출처
+- 아이콘: Phosphor Icons — MIT License (https://phosphoricons.com)
+  map-trifold-fill · map-pin-fill · anchor-fill · flag-fill · user-fill · gear-fill ·
+  question-fill · x-fill · plus-fill · minus-fill · arrows-clockwise-fill · crosshair-fill ·
+  check-fill · arrow-fat-up-fill (방향 화살표 8칸 회전)
+- 9-slice 유리 패널(win9 · panel · modalBg · tipBg · chip · btnOff/btnHover · btnSky/btnSkyHov ·
+  btnGold/btnGoldHov · btnDanger/btnDangerHov · barTrack/barSky/barGold · ring · fillTint):
+  합성 제작 (RS-A / PF-C / AT-B v2 / EG 모노 다크 글래스 수치 — 반투명 옵시디언 + 1px 하이라이트 보더)
+- shadow9: 부드러운 드롭 섀도 (거리장 알파)
+- glow: 흰 방사형 · dot: 흰 원 · hatch: 흰 45° 빗금 (런타임 셰이더 색 틴트)
+- 전 파일 8-bit RGBA · 완전 검정(RGB 0,0,0 · A=255) 0픽셀 · rgb<4 0픽셀

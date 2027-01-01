@@ -1,19 +1,23 @@
 // kubejs/client_scripts/Chunk_Client_v1.js
 // 필요: kubejs/startup_scripts/Chunk_Shared_v1.js + 서버의 Chunk_Server_v1.js
-//        kubejs/assets/kubejs/textures/gui/chunk_parchment/*.png
+//        kubejs/assets/kubejs/textures/gui/chunk_glass/*.png
 //
-// 영토 보호 화면 (다크 베이지 & 올리브 카드형 · 2026-12-18 리뉴얼) — /청크
+// 영토 보호 화면 — CG «모노 다크 글래스» (2027-01-01 · 15번 UI 통일 리뉴얼) — /청크
+//   · 옛 다크 베이지 & 올리브 카드형(2026-12-18)을 버리고 RS-A / PF-C / AT-B v2 / EG 와
+//     같은 모노 다크 글래스로 전면 교체 — 반투명 옵시디언 유리 · 1px 하이라이트 보더 ·
+//     스카이(점령·해제 / 내 영토) · 골드(포스 로드) · 에메랄드(동맹 영토·보호 활성) · 로즈(타인 영토) · 레드(전체 해제).
+//   · 텍스처: assets/kubejs/textures/gui/chunk_glass/ (9-slice 19장 = win9·shadow9·panel·modalBg·tipBg·chip·
+//     단추 8종·막대 3종·ring·fillTint + glow·dot·hatch + Phosphor 아이콘 13칸 + 방향 화살표 8칸 · 8-bit RGBA · rgb<4 0픽셀)
+//     — 없으면 그 조각만 fill 폴백. 생성기: work/chunk_glass_art/build_textures.py
+//   · 모든 blit 은 rawBlit 하나를 거친다 (RenderSystem.enableBlend / defaultBlendFunc /
+//     setShaderColor(1,1,1,1) → 틴트 → g.blit → finally 복원).
+//   · 설계 캔버스·좌표·클릭 영역은 100% 그대로 (456×262 · Chunk_Shared_v1.js LAYOUT 무변경).
 //   · T 키 → FTB Chunks 기본 청크 점유 화면(ChunkScreen.openChunkScreen()) 바로 열기 (2026-12-20 전환)
 //   · /청크 → 이 커스텀 영토 보호 화면 (보조 수단 · ScreenEvent$Opening 가드 없음)
-//   · 바깥 틀 #C5B9A1 매트 다크 베이지 · 외곽 #4A4232 · 내부 라운드 카드 #D6CCB7
-//     활성/점령 세이지 올리브 #506B3E · 강제 로드 앰버/골드 · 타인 뮤트 테라코타 #B8968A · 글자 #2E2A22
-//     (인벤토리 · 우편함 · ESC · 프로필 · 상점 · 출석과 같은 팔레트 · 독립 창이라 9탭 사이드바 없음)
 //   · 헤더: 영토 보호 (FTB Chunks) · 서버/파티/보호 칩 · 점령·포스로드 프로그레스 · 설정·도움말·닫기
 //   · 좌  : 확대·축소·새로고침·내 위치 + 15x15 청크 지도(지형색 4분할 · 영토/포스로드 · 플레이어 화살표) + 범례
 //   · 우  : 클릭 모드 선택 · 파티 권한 설정 · 영역 관리(확인 창)
 //   · 클릭: 점령/해제 · Shift+클릭: 청크 로드 · Ctrl+클릭: 다중 선택(영역) · 휠: 확대/축소 · 우클릭 끌기: 이동
-//   · 텍스처 43장은 4배 슈퍼샘플 → 설계 px×2 PNG (생성기: work/chunk_parchment_art/build.py)
-//   · 텍스처가 없거나 blit 이 실패하면 그 조각만 fill 그리기로 폴백한다.
 //
 // Rhino 규칙: var 만 사용, 8자리 색은 |0, blit 은 11인자, drawString 은 시그니처 명시.
 (() => {
@@ -26,54 +30,93 @@
   var L = S.LAYOUT
   var CH = S.CH
   var REL = S.REL
-
-  // ── 다크 베이지 & 올리브 팔레트 (인벤토리 · 우편함 · ESC · 프로필 · 상점 · 출석과 같은 값) ──
+  // ══════════════════════════════════════════════════════════════
+  // 색 — CG «모노 다크 글래스» (RS-A · PF-C · AT-B v2 · EG 와 같은 팔레트)
+  //   반투명 옵시디언 유리(~#0D0E12) 위에 읽히는 밝은 글자 + 스카이/골드 포인트
+  //   · 스카이 = 점령·해제 / 내 영토 · 골드 = 포스 로드 · 에메랄드 = 동맹 영토 · 보호 활성
+  //   · 로즈 = 타인 영토 · 레드 = 전체 해제 / 오류 (옛 다크 베이지 & 올리브 톤 폐지)
+  // ══════════════════════════════════════════════════════════════
+  function argb(a, r, g, b) {
+    return (((a & 0xFF) << 24) | ((r & 0xFF) << 16) | ((g & 0xFF) << 8) | (b & 0xFF)) | 0
+  }
+  var BG_R = 11
+  var BG_G = 12
+  var BG_B = 15
+  // 글자 알파를 어두운 유리 배경(~11,12,15)에 미리 합성한 불투명 색
+  function T(r, g, b, a) {
+    var k = Math.max(0, Math.min(1, a === undefined || a === null ? 1 : a))
+    return argb(255, Math.round(r * k + BG_R * (1 - k)), Math.round(g * k + BG_G * (1 - k)),
+      Math.round(b * k + BG_B * (1 - k)))
+  }
+  var RGB = {
+    white: [245, 247, 250], muted: [176, 184, 197], faint: [146, 155, 170],
+    sky: [124, 200, 255], skyHi: [190, 231, 255],
+    gold: [240, 200, 120], goldHi: [255, 228, 165],
+    emerald: [52, 211, 153], emeraldHi: [110, 231, 183],
+    rose: [226, 152, 172], roseHi: [245, 196, 210],
+    red: [255, 122, 112], redSoft: [255, 190, 184],
+    ink: [7, 24, 38], inkGold: [40, 26, 6]
+  }
   var C = {
-    bg: (0xFFC9BDA6 | 0), bg2: (0xFFD2C7B0 | 0),
-    card: (0xFFD6CCB7 | 0), cardHi: (0xFFE2D9C8 | 0),
-    line: (0xFF6E6654 | 0), lineHi: (0xFF4A4232 | 0),
-    txt: (0xFF2E2A22 | 0), txtDim: (0xFF57503F | 0), txtFaint: (0xFF7C7361 | 0),
-    sky: (0xFF506B3E | 0), skyHi: (0xFF3D5A2C | 0), skyDk: (0xFF33462A | 0),
-    gold: (0xFF8A5C1C | 0), goldHi: (0xFF7A5214 | 0), goldDk: (0xFF5A3D16 | 0),
-    green: (0xFF41692F | 0), red: (0xFFA1453C | 0),
-    white: (0xFFFFF8E6 | 0), cream: (0xFFF4F1EA | 0),
-    shade: (0x55000000 | 0), shade2: (0x33000000 | 0),
-    grid: (0x343F372A | 0),
-    tintMine: (0x995C7E45 | 0), tintForce: (0x99C9933E | 0),
-    tintAlly: (0x994E8A74 | 0), tintOther: (0x99B07E70 | 0)
+    white: T(245, 247, 250, 1), muted: T(176, 184, 197, 1), faint: T(146, 155, 170, 1),
+    sky: T(124, 200, 255, 1), skyHi: T(190, 231, 255, 1),
+    gold: T(240, 200, 120, 1), goldHi: T(255, 228, 165, 1),
+    emerald: T(52, 211, 153, 1), emeraldHi: T(110, 231, 183, 1),
+    rose: T(226, 152, 172, 1), red: T(255, 122, 112, 1), redSoft: T(255, 190, 184, 1),
+    ink: argb(255, 7, 24, 38), inkGold: argb(255, 40, 26, 6),
+    // 반투명 오버레이 (유리 · 지형 위)
+    scrim: (0xB0070A0E | 0),        // 확인 창 뒤 딤
+    dimScreen: (0x66070A10 | 0),    // 창 바깥 화면 딤
+    wash: (0x5C070A0F | 0),         // 영토 칸 어두운 눌림
+    terrainDim: (0x46070A0F | 0),   // 지형 전체 다크 글레이즈
+    grid: (0x1CFFFFFF | 0),         // 격자선 (흰 11%)
+    rowHov: (0x14FFFFFF | 0),       // 권한 줄 호버
+    hair: (0x0FFFFFFF | 0),         // 권한 줄 구분선 (흰 6%)
+    shadow: (0x4404070B | 0)
   }
 
-  // ── 텍스처 — assets/kubejs/textures/gui/chunk_parchment/ (설계 px × 2) ──
-  var CP = 'kubejs:textures/gui/chunk_parchment/'
-  var TEX = {
-    window: CP + 'window.png', shadow: CP + 'shadow.png', panel: CP + 'panel.png',
-    barTrack: CP + 'bar_track.png', barSky: CP + 'bar_fill_sky.png', barGold: CP + 'bar_fill_gold.png',
-    btnOff: CP + 'btn_off.png', btnHover: CP + 'btn_hover.png', btnSky: CP + 'btn_sky.png', btnGold: CP + 'btn_gold.png',
-    checkOn: CP + 'check_on.png', checkOff: CP + 'check_off.png',
-    pin: CP + 'pin_sky.png', anchor: CP + 'anchor_gold.png', flag: CP + 'flag_ally.png', person: CP + 'person_other.png',
-    ring: CP + 'ring_cell.png', iconMap: CP + 'icon_map.png', tooltip: CP + 'tooltip.png', chip: CP + 'chip.png',
-    hatchSky: CP + 'hatch_sky.png', hatchGold: CP + 'hatch_gold.png', glowSky: CP + 'glow_sky.png', glowGold: CP + 'glow_gold.png',
-    icPlus: CP + 'ic_plus.png', icMinus: CP + 'ic_minus.png', icRefresh: CP + 'ic_refresh.png', icLocate: CP + 'ic_locate.png',
-    icGear: CP + 'ic_gear.png', icHelp: CP + 'ic_help.png', icClose: CP + 'ic_close.png',
-    pinInk: CP + 'pin_ink.png', pinCream: CP + 'pin_cream.png', anchorInk: CP + 'anchor_ink.png', anchorCream: CP + 'anchor_cream.png',
-    arrow_0: CP + 'arrow_0.png', arrow_1: CP + 'arrow_1.png', arrow_2: CP + 'arrow_2.png', arrow_3: CP + 'arrow_3.png',
-    arrow_4: CP + 'arrow_4.png', arrow_5: CP + 'arrow_5.png', arrow_6: CP + 'arrow_6.png', arrow_7: CP + 'arrow_7.png'
+  // ── 텍스처 — assets/kubejs/textures/gui/chunk_glass/ (CG «모노 다크 글래스»)
+  //   · TEXDEF = { path, size:[w,h], corner } — 9-slice 한 변 = 4×corner px (= 2×corner 논리)
+  //   · 모든 blit 은 rawBlit 하나를 거친다 (RenderSystem.enableBlend / defaultBlendFunc /
+  //     setShaderColor(1,1,1,1) → 틴트 → g.blit → finally 복원 · RS-A · PF-C · EG 와 같은 규칙)
+  //   · 텍스처가 없거나 blit 이 실패하면 그 조각만 fill 그리기로 폴백한다.
+  // ══════════════════════════════════════════════════════════════
+  var CG = 'textures/gui/chunk_glass/'
+  var TEXDEF = {
+    win9: { path: CG + 'win9.png', size: [56, 56], corner: 14 },
+    shadow9: { path: CG + 'shadow9.png', size: [56, 56], corner: 14 },
+    panel: { path: CG + 'panel.png', size: [40, 40], corner: 10 },
+    modalBg: { path: CG + 'modalBg.png', size: [56, 56], corner: 14 },
+    tipBg: { path: CG + 'tipBg.png', size: [40, 40], corner: 10 },
+    chip: { path: CG + 'chip.png', size: [24, 24], corner: 6 },
+    btnOff: { path: CG + 'btnOff.png', size: [16, 16], corner: 4 },
+    btnHover: { path: CG + 'btnHover.png', size: [16, 16], corner: 4 },
+    btnSky: { path: CG + 'btnSky.png', size: [16, 16], corner: 4 },
+    btnSkyHov: { path: CG + 'btnSkyHov.png', size: [16, 16], corner: 4 },
+    btnGold: { path: CG + 'btnGold.png', size: [16, 16], corner: 4 },
+    btnGoldHov: { path: CG + 'btnGoldHov.png', size: [16, 16], corner: 4 },
+    btnDanger: { path: CG + 'btnDanger.png', size: [16, 16], corner: 4 },
+    btnDangerHov: { path: CG + 'btnDangerHov.png', size: [16, 16], corner: 4 },
+    barTrack: { path: CG + 'barTrack.png', size: [12, 12], corner: 3 },
+    barSky: { path: CG + 'barSky.png', size: [12, 12], corner: 3 },
+    barGold: { path: CG + 'barGold.png', size: [12, 12], corner: 3 },
+    ring: { path: CG + 'ring.png', size: [12, 12], corner: 3 },
+    fillTint: { path: CG + 'fillTint.png', size: [8, 8], corner: 2 },
+    glow: { path: CG + 'glow.png', size: [128, 128] },
+    dot: { path: CG + 'dot.png', size: [32, 32] },
+    hatch: { path: CG + 'hatch.png', size: [22, 22] },
+    arrows: { path: CG + 'arrows.png', size: [256, 32] },
+    icons: { path: CG + 'icons.png', size: [832, 64] }
   }
-  // TEX_SIZE 는 PNG 픽셀 크기와 반드시 같다 (11인자 blit 의 texW/texH)
-  var TEX_SIZE = {
-    window: [912, 524], shadow: [944, 556], panel: [128, 128],
-    barTrack: [190, 16], barSky: [190, 16], barGold: [190, 16],
-    btnOff: [190, 36], btnHover: [190, 36], btnSky: [190, 36], btnGold: [190, 36],
-    checkOn: [18, 18], checkOff: [18, 18],
-    pin: [24, 28], anchor: [24, 24], flag: [22, 26], person: [22, 24], ring: [28, 28],
-    iconMap: [44, 44], tooltip: [96, 96], chip: [96, 28],
-    hatchSky: [22, 22], hatchGold: [22, 22], glowSky: [40, 40], glowGold: [40, 40],
-    icPlus: [24, 24], icMinus: [24, 24], icRefresh: [24, 24], icLocate: [24, 24],
-    icGear: [24, 24], icHelp: [24, 24], icClose: [24, 24],
-    pinInk: [16, 20], pinCream: [16, 20], anchorInk: [18, 18], anchorCream: [18, 18],
-    arrow_0: [28, 28], arrow_1: [28, 28], arrow_2: [28, 28], arrow_3: [28, 28],
-    arrow_4: [28, 28], arrow_5: [28, 28], arrow_6: [28, 28], arrow_7: [28, 28]
+  // icons.png 칸 순서 — chunk_glass_art/build_textures.py ICONS 와 같아야 한다
+  var ICON_IDX = {
+    map: 0, pin: 1, anchor: 2, flag: 3, user: 4, gear: 5, help: 6, close: 7,
+    plus: 8, minus: 9, refresh: 10, locate: 11, check: 12
   }
+  var ICON_CELL = 64
+  var ICON_N = 13
+  var ARROW_CELL = 32
+  var ARROW_N = 8
   var W = L.W
   var H = L.H
   var GN = L.GRID.n
@@ -101,92 +144,204 @@
   try { McInputConstants = Java.loadClass('com.mojang.blaze3d.platform.InputConstants') } catch (e5) { McInputConstants = null }
 
   // ══════════════════════════════════════════════════════════════
-  // 텍스처
+  // 텍스처 — chunk_glass/ (CG «모노 다크 글래스»)
   // ══════════════════════════════════════════════════════════════
-  var texCache = {}
-  var rlCache = {}
-  function texRL(name) {
-    if (rlCache[name] !== undefined) return rlCache[name]
-    var rl = null
+  var TX = { tried: false, map: {}, fail: 0 }
+
+  function txRl(path) {
     try {
-      var path = TEX[name]
-      if (path && McRL) {
-        if (typeof McRL.parse === 'function') rl = McRL.parse(path)
-        else rl = new McRL(path)
-      }
-    } catch (e) { rl = null }
-    rlCache[name] = rl
-    return rl
+      var RL = Java.loadClass('net.minecraft.resources.ResourceLocation')
+      try { if (typeof RL.fromNamespaceAndPath === 'function') return RL.fromNamespaceAndPath('kubejs', path) } catch (e0) {}
+      try { return RL.parse('kubejs:' + path) } catch (e1) {}
+      return null
+    } catch (e2) { return null }
   }
 
-  function texReady(name) {
-    if (texCache[name] !== undefined) return texCache[name]
-    var ok = false
+  function txInit() {
+    if (TX.tried) return
+    TX.tried = true
     try {
-      var rl = texRL(name)
-      if (rl && mc && typeof mc.getResourceManager === 'function') {
-        var res = mc.getResourceManager().getResource(rl)
-        if (res) ok = (typeof res.isPresent === 'function') ? !!res.isPresent() : !!res
+      var rm = null
+      try { rm = mc.getResourceManager() } catch (eRm) { rm = null }
+      if (!rm) { TX.tried = false; return }
+      for (var k in TEXDEF) {
+        if (!Object.prototype.hasOwnProperty.call(TEXDEF, k)) continue
+        try {
+          var p = String(TEXDEF[k].path)
+          if (p.indexOf('kubejs:') === 0) p = p.substring(7)
+          var rl = txRl(p)
+          if (!rl) continue
+          var res = rm.getResource(rl)
+          var present = !!(res && (typeof res.isPresent === 'function' ? res.isPresent() : true))
+          if (present) TX.map[k] = rl
+        } catch (e1) {}
       }
-    } catch (e2) { ok = false }
-    texCache[name] = ok
-    return ok
+      // 하나도 못 찾았으면(리소스 매니저 준비 전 등) 다음 기회에 다시 시도
+      var got = 0
+      for (var kk in TX.map) got++
+      if (got === 0) TX.tried = false
+    } catch (e2) {}
   }
 
-  function blitTex(g, name, x, y, w, h) {
-    if (!(w > 0) || !(h > 0)) return false
-    if (!texReady(name)) return false
-    var rl = texRL(name)
+  // ── 블렌드 가드 — 모든 blit 은 rawBlit 하나로 ─────────────────
+  var RenderSysCls = null
+  try { RenderSysCls = Java.loadClass('com.mojang.blaze3d.systems.RenderSystem') } catch (eRs) { RenderSysCls = null }
+  var blendWarned = false
+  function logOnce(what, err) {
+    if (blendWarned) return
+    blendWarned = true
+    try { console.error(logTag + what + ': ' + err) } catch (e0) {}
+  }
+  function blendBegin() {
+    var prev = null
+    if (!RenderSysCls) return prev
+    try {
+      var c = RenderSysCls.getShaderColor()
+      if (c && c.length >= 4) prev = [Number(c[0]), Number(c[1]), Number(c[2]), Number(c[3])]
+    } catch (eC) { prev = null }
+    try { RenderSysCls.enableBlend() } catch (eB) { logOnce('blend', eB) }
+    try { RenderSysCls.defaultBlendFunc() } catch (eF) {}
+    try { RenderSysCls.setShaderColor(1, 1, 1, 1) } catch (eS) {}
+    return prev
+  }
+  function blendEnd(prev) {
+    if (!RenderSysCls) return
+    try {
+      if (prev && prev.length >= 4) RenderSysCls.setShaderColor(prev[0], prev[1], prev[2], prev[3])
+      else RenderSysCls.setShaderColor(1, 1, 1, 1)
+    } catch (e0) {}
+    try { RenderSysCls.enableBlend() } catch (e1) {}
+    try { RenderSysCls.defaultBlendFunc() } catch (e2) {}
+  }
+  // 11인자 blit + 틴트(셰이더 색 배율) — 전후 블렌드·셰이더 색을 강제하고 finally 로 되돌린다
+  function rawBlit(g, rl, dx, dy, dw, dh, u, v, uw, vh, twx, thx, tr, tg, tb, ta) {
     if (!rl) return false
-    var sz = TEX_SIZE[name] || [64, 64]
-    var x0 = Math.round(x)
-    var y0 = Math.round(y)
-    var w0 = Math.round(w)
-    var h0 = Math.round(h)
-    var tw = Math.round(sz[0])
-    var th = Math.round(sz[1])
+    dx = Math.round(dx); dy = Math.round(dy); dw = Math.round(dw); dh = Math.round(dh)
+    if (dw <= 0 || dh <= 0 || !(uw > 0) || !(vh > 0)) return true
+    var prev = blendBegin()
     try {
-      g.blit(rl, x0, y0, w0, h0, 0, 0, tw, th, tw, th)
+      if (RenderSysCls && (tr !== 1 || tg !== 1 || tb !== 1 || ta !== 1)) {
+        RenderSysCls.setShaderColor(tr, tg, tb, ta)
+      }
+      g.blit(rl, dx, dy, dw, dh, u, v, uw, vh, twx, thx)
       return true
-    } catch (e1) {}
-    return false
+    } catch (e) {
+      TX.fail++
+      // 실패한 blit 은 false 를 돌려주고, 호출한 쪽이 같은 자리를 fill 폴백으로 그린다
+      logOnce('blit', e)
+      return false
+    } finally {
+      blendEnd(prev)
+    }
   }
 
-  // 9-슬라이스 — 모서리는 원본 그대로, 변만 늘린다
-  function blitNine(g, name, x, y, w, h, bsrc, bdst) {
-    if (!(w > 0) || !(h > 0)) return false
-    if (!texReady(name)) return false
-    var rl = texRL(name)
+  // 아이콘 아틀라스 — 가운데(cx,cy) 기준 size 정사각형 · col 은 0xAARRGGBB · am 추가 알파 배율
+  function txIcon(g, name, cx, cy, size, col, am) {
+    var idx = ICON_IDX[name]
+    if (idx === undefined) return false
+    if (!TX.tried) txInit()
+    var rl = TX.map.icons
     if (!rl) return false
-    var sz = TEX_SIZE[name] || [64, 64]
-    var tw = Math.round(sz[0])
-    var th = Math.round(sz[1])
-    var x0 = Math.round(x)
-    var y0 = Math.round(y)
-    var w0 = Math.round(w)
-    var h0 = Math.round(h)
-    var b = Math.max(2, Math.round(bdst || 6))
-    var bs = Math.max(2, Math.round(bsrc || b * 2))
-    if (w0 < b * 3 + 2 || h0 < b * 3 + 2) return blitTex(g, name, x0, y0, w0, h0)
-    if (bs * 2 > tw || bs * 2 > th) return blitTex(g, name, x0, y0, w0, h0)
-    var xs = [x0, x0 + b, x0 + w0 - b]
-    var ws = [b, w0 - b * 2, b]
-    var us = [0, bs, tw - bs]
-    var uw = [bs, tw - bs * 2, bs]
-    var ys = [y0, y0 + b, y0 + h0 - b]
-    var hs = [b, h0 - b * 2, b]
-    var vs = [0, bs, th - bs]
-    var vh = [bs, th - bs * 2, bs]
-    try {
-      for (var rr = 0; rr < 3; rr++) {
-        for (var cc = 0; cc < 3; cc++) {
-          if (ws[cc] <= 0 || hs[rr] <= 0) continue
-          g.blit(rl, xs[cc], ys[rr], ws[cc], hs[rr], us[cc], vs[rr], uw[cc], vh[rr], tw, th)
-        }
+    var c = col | 0
+    var a = (((c >>> 24) & 0xFF) / 255) * (am === undefined ? 1 : am)
+    return rawBlit(g, rl, cx - size / 2, cy - size / 2, size, size, idx * ICON_CELL, 0,
+      ICON_CELL, ICON_CELL, ICON_CELL * ICON_N, ICON_CELL,
+      ((c >> 16) & 0xFF) / 255, ((c >> 8) & 0xFF) / 255, (c & 0xFF) / 255, a)
+  }
+
+  // 방향 화살표 아틀라스 (idx 0 = 위 · 45° 간격) — 가운데(cx,cy) 기준 size 정사각형
+  function txArrow(g, idx, cx, cy, size, r, gg, b, a) {
+    if (!(idx >= 0) || idx >= ARROW_N) return false
+    if (!TX.tried) txInit()
+    var rl = TX.map.arrows
+    if (!rl) return false
+    return rawBlit(g, rl, cx - size / 2, cy - size / 2, size, size, idx * ARROW_CELL, 0,
+      ARROW_CELL, ARROW_CELL, ARROW_CELL * ARROW_N, ARROW_CELL,
+      r / 255, gg / 255, b / 255, a === undefined ? 1 : a)
+  }
+
+  // 방사형 글로우 (흰 텍스처 → 셰이더 색 틴트)
+  function txGlow(g, cx, cy, w, h, r, gg, b, am) {
+    if (!TX.tried) txInit()
+    var rl = TX.map.glow
+    if (!rl) return false
+    return rawBlit(g, rl, cx - w / 2, cy - h / 2, w, h, 0, 0, 128, 128, 128, 128,
+      r / 255, gg / 255, b / 255, am === undefined ? 1 : am)
+  }
+
+  // 원형 점 (흰 disc → 셰이더 색 틴트) — 칩 점 · 라디오 · 토스트 점
+  function txDot(g, cx, cy, size, r, gg, b, am) {
+    if (!TX.tried) txInit()
+    var rl = TX.map.dot
+    if (!rl) return false
+    var def = TEXDEF.dot
+    return rawBlit(g, rl, cx - size / 2, cy - size / 2, size, size, 0, 0, def.size[0], def.size[1], def.size[0], def.size[1],
+      r / 255, gg / 255, b / 255, am === undefined ? 1 : am)
+  }
+
+  // 지도 칸 빗금 (흰 45° 빗금 22×22 → 칸 크기로 늘려 그림 · 셰이더 색 틴트)
+  function txHatch(g, x, y, w, h, r, gg, b, am) {
+    if (!TX.tried) txInit()
+    var rl = TX.map.hatch
+    if (!rl) return false
+    return rawBlit(g, rl, x, y, w, h, 0, 0, 22, 22, 22, 22, r / 255, gg / 255, b / 255, am === undefined ? 1 : am)
+  }
+
+  // 9-slice — 텍스처 한 변 = 2 × corner(논리) · 가운데 스트립은 2px 소스(균일 영역)를 늘린다
+  function txNine(g, key, x, y, w, h, tr, tg, tb, ta) {
+    if (!TX.tried) txInit()
+    var rl = TX.map[key]
+    var def = TEXDEF[key]
+    if (!rl || !def || !def.corner) return false
+    var r2 = tr === undefined ? 1 : tr
+    var g2 = tg === undefined ? 1 : tg
+    var b2 = tb === undefined ? 1 : tb
+    var a2 = ta === undefined ? 1 : ta
+    x = Math.round(x); y = Math.round(y); w = Math.round(w); h = Math.round(h)
+    if (w <= 0 || h <= 0) return true
+    var twx = def.size[0]
+    var thx = def.size[1]
+    var Cc = def.corner
+    var cs = Math.round(twx / 2)
+    var mx0 = Math.round(twx / 2) - 1
+    var my0 = Math.round(thx / 2) - 1
+    if (w <= Cc * 2 && h <= Cc * 2) {
+      return rawBlit(g, rl, x, y, w, h, 0, 0, twx, thx, twx, thx, r2, g2, b2, a2)
+    }
+    if (h <= Cc * 2) {
+      var midW1 = w - Cc * 2
+      if (!rawBlit(g, rl, x, y, Cc, h, 0, 0, cs, thx, twx, thx, r2, g2, b2, a2)) return false
+      if (!rawBlit(g, rl, x + w - Cc, y, Cc, h, twx - cs, 0, cs, thx, twx, thx, r2, g2, b2, a2)) return false
+      if (midW1 > 0) {
+        if (!rawBlit(g, rl, x + Cc, y, midW1, h, mx0, 0, 2, thx, twx, thx, r2, g2, b2, a2)) return false
       }
       return true
-    } catch (eNine) {}
-    return blitTex(g, name, x0, y0, w0, h0)
+    }
+    if (w <= Cc * 2) {
+      var midH1 = h - Cc * 2
+      if (!rawBlit(g, rl, x, y, w, Cc, 0, 0, twx, cs, twx, thx, r2, g2, b2, a2)) return false
+      if (!rawBlit(g, rl, x, y + h - Cc, w, Cc, 0, thx - cs, twx, cs, twx, thx, r2, g2, b2, a2)) return false
+      if (midH1 > 0) {
+        if (!rawBlit(g, rl, x, y + Cc, w, midH1, 0, my0, twx, 2, twx, thx, r2, g2, b2, a2)) return false
+      }
+      return true
+    }
+    var midW = w - Cc * 2
+    var midH = h - Cc * 2
+    if (!rawBlit(g, rl, x, y, Cc, Cc, 0, 0, cs, cs, twx, thx, r2, g2, b2, a2)) return false
+    if (!rawBlit(g, rl, x + w - Cc, y, Cc, Cc, twx - cs, 0, cs, cs, twx, thx, r2, g2, b2, a2)) return false
+    if (!rawBlit(g, rl, x, y + h - Cc, Cc, Cc, 0, thx - cs, cs, cs, twx, thx, r2, g2, b2, a2)) return false
+    if (!rawBlit(g, rl, x + w - Cc, y + h - Cc, Cc, Cc, twx - cs, thx - cs, cs, cs, twx, thx, r2, g2, b2, a2)) return false
+    if (!rawBlit(g, rl, x + Cc, y, midW, Cc, mx0, 0, 2, cs, twx, thx, r2, g2, b2, a2)) return false
+    if (!rawBlit(g, rl, x + Cc, y + h - Cc, midW, Cc, mx0, thx - cs, 2, cs, twx, thx, r2, g2, b2, a2)) return false
+    if (!rawBlit(g, rl, x, y + Cc, Cc, midH, 0, my0, cs, 2, twx, thx, r2, g2, b2, a2)) return false
+    if (!rawBlit(g, rl, x + w - Cc, y + Cc, Cc, midH, twx - cs, my0, cs, 2, twx, thx, r2, g2, b2, a2)) return false
+    return rawBlit(g, rl, x + Cc, y + Cc, midW, midH, mx0, my0, 2, 2, twx, thx, r2, g2, b2, a2)
+  }
+
+  // RGB(0~255) 틴트 9-slice — 셀 테두리(ring) · 범례 스와치 · 체크박스(fillTint)
+  function txNineRgb(g, key, x, y, w, h, rgb, a) {
+    return txNine(g, key, x, y, w, h, rgb[0] / 255, rgb[1] / 255, rgb[2] / 255, a === undefined ? 1 : a)
   }
 
   function safe(label, fn) {
@@ -576,11 +731,14 @@
     var oy = Math.round(-LAY.oy / LAY.k)
     var overW = Math.round((LAY.ox / LAY.k) * 2 + W)
     var overH = Math.round((LAY.oy / LAY.k) * 2 + H)
-    fillRect(g, ox, oy, overW, overH, (0x40000000 | 0))
-    if (!blitTex(g, 'shadow', -8, -8, W + 16, H + 16)) fillRect(g, 2, 3, W, H, C.shade)
-    if (!blitTex(g, 'window', 0, 0, W, H)) {
-      vgrad(g, 0, 0, W, H, C.card, C.bg)
-      boxBorder(g, 0, 0, W, H, C.line)
+    fillRect(g, ox, oy, overW, overH, C.dimScreen)
+    // 드롭 섀도 (창 바깥 4px) — 없으면 옅은 fill
+    if (!txNine(g, 'shadow9', -4, -4, W + 8, H + 8)) fillRect(g, 2, 3, W, H, C.shadow)
+    // 옵시디언 유리 창 — 없으면 어두운 그라디언트 + 보더로 폴백
+    if (!txNine(g, 'win9', 0, 0, W, H)) {
+      vgrad(g, 0, 0, W, H, argb(0xE8, 14, 15, 18), argb(0xE8, 11, 12, 15))
+      boxBorder(g, 0, 0, W, H, argb(0x38, 255, 255, 255))
+      boxBorder(g, 1, 1, W - 2, H - 2, argb(0x10, 255, 255, 255))
     }
   }
 
@@ -594,80 +752,87 @@
     return s
   }
 
-  function drawChip(g, font, x, y, text, color, dotColor) {
-    var w = strW(font, text) + 12
-    if (dotColor) w += 7
-    if (!blitNine(g, 'chip', x, y, w, 12, 10, 3)) {
-      fillRect(g, x, y, w, 12, C.cardHi)
-      boxBorder(g, x, y, w, 12, C.line)
+  // 헤더 칩 — 다크 글래스 알약 (점 색 = 상태)
+  function drawChip(g, font, x, y, text, textCol, dotRgb, dotA) {
+    var hasDot = dotRgb !== null && dotRgb !== undefined
+    var w = strW(font, text) + 12 + (hasDot ? 7 : 0)
+    if (!txNine(g, 'chip', x, y, w, 12)) {
+      fillRect(g, x, y, w, 12, argb(0x0C, 255, 255, 255))
+      boxBorder(g, x, y, w, 12, argb(0x2A, 255, 255, 255))
     }
-    var tx = x + 5
-    if (dotColor) {
-      fillRect(g, tx, y + 4, 4, 4, dotColor)
-      tx += 7
+    var tx0 = x + 6
+    if (hasDot) {
+      if (!txDot(g, x + 9, y + 6, 4.5, dotRgb[0], dotRgb[1], dotRgb[2], dotA === undefined ? 1 : dotA)) {
+        fillRect(g, x + 7, y + 4, 4, 4, argb(255, dotRgb[0], dotRgb[1], dotRgb[2]))
+      }
+      tx0 = x + 13
     }
-    drawStr(g, font, text, tx, y + 2, color, false)
+    drawStr(g, font, text, tx0, y + 2, textCol, false)
     return w
   }
 
-  function drawBar(g, font, x, y, label, value, cur, max, fillTex) {
-    drawStr(g, font, label, x, y - 12, C.txtDim, false)
-    drawRight(g, font, value, x + L.BAR1.w, y - 12, C.txt, false)
-    if (!blitNine(g, 'barTrack', x, y, L.BAR1.w, L.BAR1.h, 8, 4)) {
-      fillRect(g, x, y, L.BAR1.w, L.BAR1.h, C.cardHi)
+  // 진행 막대 — 유리 홈(barTrack) + 스카이/골드 채움 + 칸 눈금
+  function drawBar(g, font, x, y, label, value, cur, max, kind) {
+    drawStr(g, font, label, x, y - 12, C.muted, false)
+    drawRight(g, font, value, x + L.BAR1.w, y - 12, C.white, false)
+    if (!txNine(g, 'barTrack', x, y, L.BAR1.w, L.BAR1.h)) {
+      fillRect(g, x, y, L.BAR1.w, L.BAR1.h, argb(0xCC, 8, 9, 12))
+      boxBorder(g, x, y, L.BAR1.w, L.BAR1.h, argb(0x24, 255, 255, 255))
     }
     var frac = 0
     if (max > 0) frac = cur / max
     if (frac < 0) frac = 0
     if (frac > 1) frac = 1
-    var fw = Math.round((L.BAR1.w - 0) * frac)
+    var fw = Math.round(L.BAR1.w * frac)
     if (fw > 0) {
-      if (!blitNine(g, fillTex, x, y, fw, L.BAR1.h, 8, 4)) {
-        fillRect(g, x, y, fw, L.BAR1.h, fillTex === 'barGold' ? C.gold : C.sky)
-      }
-    }
-    // 25칸 눈금 (설계 시안의 칸 표시)
-    if (max > 0 && max <= 40) {
-      var seg = max
-      for (var i = 1; i < seg; i++) {
-        var sx = x + Math.round(L.BAR1.w * i / seg)
-        fillRect(g, sx, y + 1, 1, L.BAR1.h - 2, (0x504A4232 | 0))
+      var key = kind === 'gold' ? 'barGold' : 'barSky'
+      if (!txNine(g, key, x, y, fw, L.BAR1.h)) {
+        fillRect(g, x, y, fw, L.BAR1.h, kind === 'gold' ? C.gold : C.sky)
       }
     }
   }
 
   function drawHeader(g, font, mx, my) {
-    // 아이콘 + 제목
-    if (!blitTex(g, 'iconMap', L.ICON.x, L.ICON.y, L.ICON.size, L.ICON.size)) {
-      fillRect(g, L.ICON.x, L.ICON.y, L.ICON.size, L.ICON.size, C.cardHi)
+    // 아이콘 배지 — 어두운 유리 타일 + 스카이 글로우 + 지도 글리프
+    var ib = L.ICON
+    var icx = ib.x + ib.size / 2
+    var icy = ib.y + ib.size / 2
+    txGlow(g, icx, icy, 28, 28, RGB.sky[0], RGB.sky[1], RGB.sky[2], 0.20)
+    if (!txNine(g, 'btnOff', ib.x, ib.y, ib.size, ib.size)) {
+      fillRect(g, ib.x, ib.y, ib.size, ib.size, argb(0x0C, 255, 255, 255))
+      boxBorder(g, ib.x, ib.y, ib.size, ib.size, argb(0x2A, 255, 255, 255))
     }
-    drawScaled(g, font, '영토 보호', L.TITLE.x, L.TITLE.y, 1.75, C.txt, true)
+    if (!txIcon(g, 'map', icx, icy, 14, argb(255, 190, 231, 255), 1)) {
+      drawCenter(g, font, 'M', icx, ib.y + 7, C.skyHi, false)
+    }
+    drawScaled(g, font, '영토 보호', L.TITLE.x, L.TITLE.y, 1.75, C.white, true)
     var titleW = strW(font, '영토 보호') * 1.75
-    drawStr(g, font, '(FTB Chunks)', L.TITLE.x + titleW + 6, L.TITLE.y + 6, C.sky, false)
+    // 부제 '(FTB Chunks)' 는 0.85배 작은 캡션 — 오른쪽 '점령한 청크' 라벨(x=180)과 부딪히지 않게 줄인다
+    drawScaled(g, font, '(FTB Chunks)', L.TITLE.x + titleW + 6, L.TITLE.y + 7, 0.85, C.sky, false)
 
     // 칩 줄
     var cx = L.TITLE.x
-    var w1 = drawChip(g, font, cx, L.CHIPS_Y, '서버: ' + fitText(font, serverLabel(), 90), C.txtDim, null)
+    var w1 = drawChip(g, font, cx, L.CHIPS_Y, '서버: ' + fitText(font, serverLabel(), 90), C.muted, null)
     cx += w1 + 4
     var partyText = st.party ? ('파티: ' + st.party) : '파티: 없음'
-    var w2 = drawChip(g, font, cx, L.CHIPS_Y, fitText(font, partyText, 96), st.party ? C.skyHi : C.txtDim, null)
+    var w2 = drawChip(g, font, cx, L.CHIPS_Y, fitText(font, partyText, 96), st.party ? C.skyHi : C.faint, null)
     cx += w2 + 4
     var guard = st.ready
       ? (st.bypass ? '보호: 관리자 우회' : '보호: 활성')
       : '보호: 모드 없음'
-    drawChip(g, font, cx, L.CHIPS_Y, guard, st.ready ? (st.bypass ? C.gold : C.green) : C.red,
-      st.ready ? (st.bypass ? C.gold : C.green) : C.red)
+    drawChip(g, font, cx, L.CHIPS_Y, guard, st.ready ? (st.bypass ? C.gold : C.emerald) : C.red,
+      st.ready ? (st.bypass ? RGB.gold : RGB.emerald) : RGB.red, 1)
 
-    // 프로그레스
+    // 프로그레스 — 점령(스카이) · 포스 로드(골드)
     var maxC = st.maxClaim
     var maxF = st.maxForce
-    drawBar(g, font, L.BAR1.x, L.BAR1.y, '점령한 청크', fmt2(st.claimed, maxC), st.claimed, maxC, 'barSky')
-    drawBar(g, font, L.BAR2.x, L.BAR2.y, '포스 로드', fmt2(st.forceCount, maxF), st.forceCount, maxF, 'barGold')
+    drawBar(g, font, L.BAR1.x, L.BAR1.y, '점령한 청크', fmt2(st.claimed, maxC), st.claimed, maxC, 'sky')
+    drawBar(g, font, L.BAR2.x, L.BAR2.y, '포스 로드', fmt2(st.forceCount, maxF), st.forceCount, maxF, 'gold')
 
-    // 오른쪽 단추
-    drawIconBtn(g, font, L.BTN_GEAR, 'icGear', mx, my, 'gear')
-    drawIconBtn(g, font, L.BTN_HELP, 'icHelp', mx, my, 'help')
-    drawIconBtn(g, font, L.BTN_CLOSE, 'icClose', mx, my, 'close')
+    // 오른쪽 단추 (설정 · 도움말 · 닫기)
+    drawIconBtn(g, font, L.BTN_GEAR, 'gear', mx, my, 'gear', RGB.muted, RGB.white, '')
+    drawIconBtn(g, font, L.BTN_HELP, 'help', mx, my, 'help', RGB.muted, RGB.white, '')
+    drawIconBtn(g, font, L.BTN_CLOSE, 'close', mx, my, 'close', RGB.redSoft, RGB.red, 'danger')
   }
 
   function fmt2(a, b) {
@@ -675,49 +840,58 @@
     return fmtNum(a) + ' / ' + fmtNum(b)
   }
 
-  function drawIconBtn(g, font, box, tex, mx, my, kind) {
+  // 아이콘 단추 — 12px 유리 타일 + Phosphor 글리프 (hover 밝아짐 · 닫기는 레드 유리)
+  function drawIconBtn(g, font, box, glyph, mx, my, kind, idleRgb, hovRgb, style) {
     var hov = hit(mx, my, box.x, box.y, box.w, box.h)
-    if (!blitNine(g, hov ? 'btnHover' : 'btnOff', box.x, box.y, box.w, box.h, 12, 4)) {
-      fillRect(g, box.x, box.y, box.w, box.h, hov ? C.cardHi : C.card)
-      boxBorder(g, box.x, box.y, box.w, box.h, hov ? C.lineHi : C.line)
+    var key = hov ? (style === 'danger' ? 'btnDangerHov' : 'btnHover') : 'btnOff'
+    if (!txNine(g, key, box.x, box.y, box.w, box.h)) {
+      fillRect(g, box.x, box.y, box.w, box.h, hov ? argb(0x18, 255, 255, 255) : argb(0x0A, 255, 255, 255))
+      boxBorder(g, box.x, box.y, box.w, box.h, hov ? argb(0x4C, 255, 255, 255) : argb(0x1E, 255, 255, 255))
     }
-    if (!blitTex(g, tex, box.x, box.y, box.w, box.h)) {
-      drawCenter(g, font, '?', box.x + box.w / 2, box.y + 2, C.txtDim, false)
+    var col = hov ? hovRgb : idleRgb
+    if (!txIcon(g, glyph, box.x + box.w / 2, box.y + box.h / 2, 8, argb(255, col[0], col[1], col[2]), 1)) {
+      drawCenter(g, font, '·', box.x + box.w / 2, box.y + 2, C.muted, false)
     }
     addClick(box.x, box.y, box.w, box.h, kind, '')
   }
 
   // ══════════════════════════════════════════════════════════════
-  // 지도 (15x15 청크)
+  // 지도 (15x15 청크) — 영토 색
   // ══════════════════════════════════════════════════════════════
   var showGrid = true
   var showHatch = true
 
   function cellColor(idx) {
-    if (!st.cols) return 0xFF5A6B58
+    if (!st.cols) return argb(255, 0x5A, 0x6B, 0x58)
     var v = st.cols[idx]
     if (v === undefined || v === null) v = 0x5A6B58
-    return (0xFF000000 | (v & 0xFFFFFF)) | 0
+    return argb(255, (v >> 16) & 0xFF, (v >> 8) & 0xFF, v & 0xFF)
   }
 
-  function tintOf(ch, fl) {
-    if (fl) return C.tintForce
-    var rel = relOf(ch)
-    if (rel === REL.MINE) return C.tintMine
-    if (rel === REL.ALLY) return C.tintAlly
-    if (rel === REL.OTHER) return C.tintOther
+  // 영토 종류별 색 — 포스 로드(골드)가 있으면 골드, 아니면 관계별 (내=스카이 · 동맹=에메랄드 · 타인=로즈)
+  function accentRgb(rel, fl) {
+    if (fl) return RGB.goldHi
+    if (rel === REL.MINE) return RGB.skyHi
+    if (rel === REL.ALLY) return RGB.emeraldHi
+    if (rel === REL.OTHER) return RGB.roseHi
+    return null
+  }
+
+  function glowRgb(rel, fl) {
+    if (fl) return RGB.gold
+    if (rel === REL.MINE) return RGB.sky
+    if (rel === REL.ALLY) return RGB.emerald
+    if (rel === REL.OTHER) return RGB.rose
+    return null
+  }
+
+  function washCol(rel, fl) {
+    if (fl) return argb(0x4E, 240, 200, 120)
+    if (rel === REL.MINE) return argb(0x52, 124, 200, 255)
+    if (rel === REL.ALLY) return argb(0x48, 52, 211, 153)
+    if (rel === REL.OTHER) return argb(0x40, 226, 152, 172)
     return 0
   }
-
-  function accentOf(ch, fl) {
-    if (fl) return (0xFFF6CE7E | 0)
-    var rel = relOf(ch)
-    if (rel === REL.MINE) return (0xFFDCEBC0 | 0)
-    if (rel === REL.ALLY) return (0xFFBFE4D2 | 0)
-    if (rel === REL.OTHER) return (0xFFEBD7CC | 0)
-    return 0
-  }
-
   // ══════════════════════════════════════════════════════════════
   // FTB Chunks 지형 레이어 (방안 A — 픽셀 복사 → 우리 동적 텍스처 blit)
   // ══════════════════════════════════════════════════════════════
@@ -904,17 +1078,11 @@
     }
     if (FT.cells <= 0) return 0
     var G = L.GRID
-    var gw = GN * CELL
-    try {
-      g.blit(FT.rl, G.x, G.y, gw, gw, 0, 0, FT_SZ, FT_SZ, FT_SZ, FT_SZ)
-      return FT.cells
-    } catch (eBl) {
-      FT.fail = 1
-      console.error(logTag + 'FTB 지형 blit 실패 → 서버 지형색 격자로 그립니다: ' + eBl)
-    }
+    if (rawBlit(g, FT.rl, G.x, G.y, gw, gw, 0, 0, FT_SZ, FT_SZ, FT_SZ, FT_SZ, 1, 1, 1, 1)) return FT.cells
+    FT.fail = 1
+    console.error(logTag + 'FTB 지형 blit 실패 → 서버 지형색 격자로 그립니다: ' + FT.rl)
     return 0
   }
-
   // 칸의 폴백 지형 — 서버가 보낸 4분할 지형색 (FTB 지형이 없거나 덮지 않은 곳에 보인다)
   function drawCellTerrain(g, i, j) {
     var x = gridX(i)
@@ -926,47 +1094,54 @@
     fillRect(g, x + 6, y + 6, 5, 5, cellColor(b + 3))
   }
 
-  // 칸 위에 얹는 우리 표시 — 점령 틴트 · 빗금 · 테두리 · 아이콘 · 선택 · 호버
+  // 칸 위에 얹는 우리 표시 — 글로우 · 어두운 눌림 + 영토 틴트 · 빗금 · 링 · 글리프 · 선택 · 호버
   function drawCellOverlay(g, i, j, hovered, selected) {
     var x = gridX(i)
     var y = gridY(j)
     var ch = claimAt(i, j)
     var fl = forceAt(i, j) === '1'
     var rel = relOf(ch)
-    var tint = tintOf(ch, fl)
-    if (tint) {
-      blitTex(g, fl ? 'glowGold' : 'glowSky', x - 3, y - 3, CELL + 6, CELL + 6)
-      // 영토 칸은 지형을 조금 눌러 두고 색을 얹는다 — 초록 지형 위에서도 한눈에 구분된다
-      fillRect(g, x, y, CELL, CELL, (0x52000000 | 0))
-      fillRect(g, x, y, CELL, CELL, tint)
+    var gl = glowRgb(rel, fl)
+    var ac = accentRgb(rel, fl)
+    var wash = washCol(rel, fl)
+    if (gl) {
+      txGlow(g, x + CELL / 2, y + CELL / 2, CELL + 9, CELL + 9, gl[0], gl[1], gl[2], 0.42)
+      // 영토 칸은 지형을 어둡게 눌러 두고 유리 틴트를 얹는다
+      fillRect(g, x, y, CELL, CELL, C.wash)
+      fillRect(g, x, y, CELL, CELL, wash)
     }
-    if (rel !== REL.NONE || fl) {
-      if (showHatch) blitTex(g, fl ? 'hatchGold' : 'hatchSky', x, y, CELL, CELL)
-      boxBorder(g, x, y, CELL, CELL, accentOf(ch, fl))
-      var ic = null
-      var iw = 7
-      var ih = 8
-      if (fl) { ic = 'anchor'; iw = 8; ih = 8 }
-      else if (rel === REL.MINE) { ic = 'pin'; iw = 7; ih = 9 }
-      else if (rel === REL.ALLY) { ic = 'flag'; iw = 7; ih = 8 }
-      else { ic = 'person'; iw = 7; ih = 8 }
-      var ix = x + Math.round((CELL - iw) / 2)
-      var iy = y + Math.round((CELL - ih) / 2)
-      blitTex(g, ic, ix, iy, iw, ih)
+    if (ac) {
+      if (showHatch) txHatch(g, x, y, CELL, CELL, ac[0], ac[1], ac[2], fl ? 0.62 : 0.46)
+      if (!txNineRgb(g, 'ring', x, y, CELL, CELL, ac, 1)) boxBorder(g, x, y, CELL, CELL, argb(255, ac[0], ac[1], ac[2]))
+      var ic = 'user'
+      var icrgb = [252, 224, 234]
+      if (fl) { ic = 'anchor'; icrgb = [255, 238, 196] }
+      else if (rel === REL.MINE) { ic = 'pin'; icrgb = [232, 246, 255] }
+      else if (rel === REL.ALLY) { ic = 'flag'; icrgb = [196, 246, 224] }
+      if (!txIcon(g, ic, x + CELL / 2, y + CELL / 2, 7, argb(255, icrgb[0], icrgb[1], icrgb[2]), 1)) {
+        fillRect(g, x + 3, y + 3, 5, 5, argb(255, ac[0], ac[1], ac[2]))
+      }
     }
     if (selected) {
-      fillRect(g, x, y, CELL, CELL, (0x55F4E6B8 | 0))
-      boxBorder(g, x, y, CELL, CELL, (0xFFFFF8E6 | 0))
-      boxBorder(g, x + 1, y + 1, CELL - 2, CELL - 2, C.sky)
+      fillRect(g, x, y, CELL, CELL, argb(0x3D, 190, 231, 255))
+      if (!txNineRgb(g, 'ring', x, y, CELL, CELL, RGB.skyHi, 1)) boxBorder(g, x, y, CELL, CELL, C.skyHi)
     }
-    if (hovered) boxBorder(g, x, y, CELL, CELL, (0xFFFFF8E6 | 0))
+    if (hovered) {
+      if (!txNineRgb(g, 'ring', x, y, CELL, CELL, RGB.white, 0.92)) boxBorder(g, x, y, CELL, CELL, C.white)
+    }
   }
 
   function drawMap(g, font, mx, my) {
     var G = L.GRID
     var gw = GN * CELL
+    var MP = L.MAP
+    // 왼쪽 지도 카드 — 반투명 옵시디언 유리 판
+    if (!txNine(g, 'panel', MP.x, MP.y, MP.w, MP.h)) {
+      fillRect(g, MP.x, MP.y, MP.w, MP.h, argb(0xD6, 13, 15, 19))
+      boxBorder(g, MP.x, MP.y, MP.w, MP.h, argb(0x2E, 255, 255, 255))
+    }
     // 지도 바탕 (지형이 없을 때)
-    fillRect(g, G.x, G.y, gw, gw, (0xFFB3A78E | 0))
+    fillRect(g, G.x, G.y, gw, gw, (0xFF0E1116 | 0))
     hoverCell = -1
     var hoverI = -1
     var hoverJ = -1
@@ -980,11 +1155,11 @@
     for (j = 0; j < GN; j++) {
       for (i = 0; i < GN; i++) drawCellTerrain(g, i, j)
     }
-    // 2) FTB Chunks 실제 지형 — 픽셀 복사한 동적 텍스처를 바닐라 blit 으로 덧그린다 (없는 칸은 투명 → 폴백이 보임)
+    // 2) FTB Chunks 실제 지형 — 픽셀 복사한 동적 텍스처를 rawBlit 으로 덧그린다 (없는 칸은 투명 → 폴백이 보임)
     drawFtbTerrain(g)
-    // 3) 양피지 지도 느낌 — 지형을 옅은 웜그레이즈로 한 번 눌러 둔다 (칸 전체에 같은 농도)
-    fillRect(g, G.x, G.y, gw, gw, (0x42D2BC90 | 0))
-    // 4) 우리 영토 표시 — 점령 틴트 · 빗금 · 테두리 · 아이콘 · 선택 · 호버
+    // 3) 다크 글래스 글레이즈 — 지형을 한 번 눌러 유리 톤으로 (옛 양피지 웜그레이즈 자리)
+    fillRect(g, G.x, G.y, gw, gw, C.terrainDim)
+    // 4) 우리 영토 표시 — 글로우 · 틴트 · 빗금 · 링 · 글리프 · 선택 · 호버
     for (j = 0; j < GN; j++) {
       for (i = 0; i < GN; i++) {
         var sel = false
@@ -996,12 +1171,13 @@
         drawCellOverlay(g, i, j, hoverI === i && hoverJ === j, sel)
       }
     }
-    // 격자선
+    // 격자선 — 흰 11% 헤어라인
     if (showGrid) {
       for (i = 0; i <= GN; i++) fillRect(g, G.x + i * CELL, G.y, 1, gw, C.grid)
       for (j = 0; j <= GN; j++) fillRect(g, G.x, G.y + j * CELL, gw, 1, C.grid)
     }
-    boxBorder(g, G.x, G.y, gw, gw, C.lineHi)
+    // 지도 테두리 — 1px 흰 24% 링
+    if (!txNineRgb(g, 'ring', G.x, G.y, gw, gw, RGB.white, 0.24)) boxBorder(g, G.x, G.y, gw, gw, argb(0x3C, 255, 255, 255))
 
     // 축 라벨
     var half = st.span / 2
@@ -1009,10 +1185,10 @@
     var bx1 = Math.round((st.cx + half) * 16)
     var bz0 = Math.round((st.cz - half) * 16)
     var bz1 = Math.round((st.cz + half) * 16)
-    drawRight(g, font, 'X: ' + bx0 + ' ~ ' + bx1, L.MAP.x + L.MAP.w - 6, L.TOOLS.y + 1, C.txtFaint, false)
-    drawStr(g, font, 'Z:', 12, G.y + 1, C.txtFaint, false)
-    drawStr(g, font, String(bz0), 12, G.y + 10, C.txtFaint, false)
-    drawStr(g, font, String(bz1), 12, G.y + gw - 10, C.txtFaint, false)
+    drawRight(g, font, 'X: ' + bx0 + ' ~ ' + bx1, L.MAP.x + L.MAP.w - 6, L.TOOLS.y + 1, C.faint, false)
+    drawStr(g, font, 'Z:', 12, G.y + 1, C.faint, false)
+    drawStr(g, font, String(bz0), 12, G.y + 10, C.faint, false)
+    drawStr(g, font, String(bz1), 12, G.y + gw - 10, C.faint, false)
 
     // 플레이어
     drawPlayerMark(g)
@@ -1026,56 +1202,58 @@
     if (!inMap) return
     var x = Math.round(p.x)
     var y = Math.round(p.y)
-    fillRect(g, x - 5, y - 5, 11, 11, (0x66000000 | 0))
-    fillRect(g, x - 4, y - 4, 9, 9, (0xF233462A | 0))
-    boxBorder(g, x - 4, y - 4, 9, 9, (0xFFF7F0DC | 0))
+    // 어두운 유리 마커 타일 + 스카이 링 + 방향 화살표
+    if (!txNineRgb(g, 'fillTint', x - 5, y - 5, 11, 11, [8, 11, 16], 0.92)) fillRect(g, x - 5, y - 5, 11, 11, argb(0xEA, 8, 11, 16))
+    if (!txNineRgb(g, 'ring', x - 5, y - 5, 11, 11, RGB.skyHi, 0.92)) boxBorder(g, x - 5, y - 5, 11, 11, C.skyHi)
     var yaw = 0
     try { yaw = Number(mc.player.getYRot()) } catch (e) { yaw = 0 }
     var idx = Math.round((yaw + 180) / 45) % 8
     if (idx < 0) idx += 8
     lastArrow = idx
-    var at = 'arrow_' + idx
-    if (!blitTex(g, at, x - 3, y - 3, 7, 7)) {
-      fillRect(g, x - 1, y - 2, 3, 5, (0xFFF7F0DC | 0))
-    }
+    if (!txArrow(g, idx, x, y, 7, 245, 247, 250, 1)) fillRect(g, x - 1, y - 2, 3, 5, C.white)
   }
 
   function drawTools(g, font, mx, my) {
     var t = L.TOOLS
     var gap = t.size + t.gap
     var defs = [
-      { kind: 'zoomIn', tex: 'icPlus', tip: '확대' },
-      { kind: 'zoomOut', tex: 'icMinus', tip: '축소' },
-      { kind: 'refresh', tex: 'icRefresh', tip: '새로고침' },
-      { kind: 'locate', tex: 'icLocate', tip: '내 위치' }
+      { kind: 'zoomIn', glyph: 'plus', tip: '확대' },
+      { kind: 'zoomOut', glyph: 'minus', tip: '축소' },
+      { kind: 'refresh', glyph: 'refresh', tip: '새로고침' },
+      { kind: 'locate', glyph: 'locate', tip: '내 위치' }
     ]
     for (var i = 0; i < defs.length; i++) {
       var d = defs[i]
       var x = t.x + i * gap
       var hov = hit(mx, my, x, t.y, t.size, t.size)
-      if (!blitNine(g, hov ? 'btnHover' : 'btnOff', x, t.y, t.size, t.size, 12, 3)) {
-        fillRect(g, x, t.y, t.size, t.size, hov ? C.cardHi : C.card)
-        boxBorder(g, x, t.y, t.size, t.size, hov ? C.lineHi : C.line)
+      if (hov) txGlow(g, x + t.size / 2, t.y + t.size / 2, 18, 18, RGB.sky[0], RGB.sky[1], RGB.sky[2], 0.26)
+      if (!txNine(g, hov ? 'btnHover' : 'btnOff', x, t.y, t.size, t.size)) {
+        fillRect(g, x, t.y, t.size, t.size, hov ? argb(0x18, 255, 255, 255) : argb(0x0A, 255, 255, 255))
+        boxBorder(g, x, t.y, t.size, t.size, hov ? argb(0x4C, 255, 255, 255) : argb(0x1E, 255, 255, 255))
       }
-      if (!blitTex(g, d.tex, x, t.y, t.size, t.size)) drawCenter(g, font, '.', x + t.size / 2, t.y + 2, C.txtDim, false)
+      var col = hov ? RGB.skyHi : RGB.muted
+      if (!txIcon(g, d.glyph, x + t.size / 2, t.y + t.size / 2, 8, argb(255, col[0], col[1], col[2]), 1)) {
+        drawCenter(g, font, '.', x + t.size / 2, t.y + 2, C.muted, false)
+      }
       addClick(x, t.y, t.size, t.size, d.kind, '')
     }
   }
 
   function drawLegend(g, font) {
-    // 한 줄 범례 — 지도 아래 남는 12px 를 쓴다
+    // 한 줄 범례 — 지도 카드 아래 남는 12px
     var y = L.MAP.y + L.MAP.h - 12
     var items = [
-      { x: 16, col: (0xFF506B3E | 0), text: '내 영토' },
-      { x: 70, col: (0xFFC9923C | 0), text: '포스 로드' },
-      { x: 127, col: (0xFF4E8A74 | 0), text: '동맹 영토' },
-      { x: 180, col: (0xFFB8968A | 0), text: '타인 영토' }
+      { x: 16, rgb: RGB.sky, text: '내 영토' },
+      { x: 70, rgb: RGB.gold, text: '포스 로드' },
+      { x: 127, rgb: RGB.emerald, text: '동맹 영토' },
+      { x: 180, rgb: RGB.rose, text: '타인 영토' }
     ]
     for (var i = 0; i < items.length; i++) {
       var it = items[i]
-      fillRect(g, it.x, y + 1, 6, 6, it.col)
-      boxBorder(g, it.x, y + 1, 6, 6, (0x88000000 | 0))
-      drawStr(g, font, it.text, it.x + 9, y, C.txtDim, false)
+      if (!txNineRgb(g, 'fillTint', it.x, y + 1, 6, 6, it.rgb, 0.95)) {
+        fillRect(g, it.x, y + 1, 6, 6, argb(255, it.rgb[0], it.rgb[1], it.rgb[2]))
+      }
+      drawStr(g, font, it.text, it.x + 9, y, C.muted, false)
     }
   }
 
@@ -1083,68 +1261,113 @@
   // 오른쪽 — 클릭 모드 · 파티 권한 · 영역 관리
   // ══════════════════════════════════════════════════════════════
   function drawPanelTitle(g, font, x, y, text) {
-    fillRect(g, x, y + 3, 2, 8, C.sky)
-    drawStr(g, font, text, x + 6, y, C.txt, false)
+    if (!txNineRgb(g, 'fillTint', x, y + 2, 2, 9, RGB.sky, 0.95)) fillRect(g, x, y + 3, 2, 8, C.sky)
+    drawStr(g, font, text, x + 6, y, C.white, false)
   }
 
-  function drawModeBtn(g, font, x, y, w, h, active, tex, label, kindId, mx, my) {
+  // 체크박스 — 9px 유리 칸 + 스카이 체크 글리프 (on) / 흐린 테두리 (off)
+  function drawCheck(g, x, y, on) {
+    var okFill = txNineRgb(g, 'fillTint', x, y, 9, 9, on ? RGB.sky : RGB.white, on ? 0.92 : 0.06)
+    if (!okFill) fillRect(g, x, y, 9, 9, on ? C.sky : argb(0x10, 255, 255, 255))
+    var okRing = txNineRgb(g, 'ring', x, y, 9, 9, on ? RGB.skyHi : RGB.white, on ? 1 : 0.26)
+    if (!okRing) boxBorder(g, x, y, 9, 9, on ? C.skyHi : argb(0x44, 255, 255, 255))
+    if (on) {
+      if (!txIcon(g, 'check', x + 4.5, y + 4.5, 7, argb(255, 7, 24, 38), 1)) {
+        fillRect(g, x + 2, y + 4, 2, 2, C.ink)
+        fillRect(g, x + 4, y + 6, 4, 2, C.ink)
+      }
+    }
+  }
+
+  // 클릭 모드 단추 — 활성 = 스카이/골드 알약(어두운 글자) · 비활성 = 어두운 유리
+  function drawModeBtn(g, font, x, y, w, h, active, accent, glyph, label, kindId, mx, my) {
     var hov = hit(mx, my, x, y, w, h)
-    var key = active ? tex : (hov ? 'btnHover' : 'btnOff')
-    if (!blitNine(g, key, x, y, w, h, 14, 5)) {
-      fillRect(g, x, y, w, h, active ? (tex === 'btnGold' ? (0xFF9C6E2E | 0) : C.sky) : C.card)
-      boxBorder(g, x, y, w, h, active ? (tex === 'btnGold' ? C.goldDk : C.skyDk) : C.line)
+    var key
+    if (active) key = accent === 'gold' ? 'btnGold' : 'btnSky'
+    else key = hov ? 'btnHover' : 'btnOff'
+    var acc = accent === 'gold' ? RGB.gold : RGB.sky
+    var accHi = accent === 'gold' ? RGB.goldHi : RGB.skyHi
+    if (active && hov) txGlow(g, x + 18, y + h / 2, 30, 22, acc[0], acc[1], acc[2], 0.30)
+    if (!txNine(g, key, x, y, w, h)) {
+      fillRect(g, x, y, w, h, active ? argb(255, acc[0], acc[1], acc[2]) : argb(0x10, 255, 255, 255))
+      boxBorder(g, x, y, w, h, active ? argb(255, accHi[0], accHi[1], accHi[2]) : argb(0x2A, 255, 255, 255))
     }
-    var col = active ? C.cream : (hov ? C.txt : C.txtDim)
-    var isShift = label.toLowerCase().indexOf('shift') >= 0
-    // 아이콘 — 활성 단추에서는 크림, 비활성에서는 잉크
-    if (isShift) {
-      blitTex(g, active ? 'anchorCream' : 'anchorInk', x + 3, y + Math.round((h - 9) / 2), 9, 9)
-      drawStr(g, font, fitText(font, label, w - 16), x + 14, y + Math.round((h - 8) / 2), col, false)
-    } else {
-      blitTex(g, active ? 'pinCream' : 'pinInk', x + 3, y + Math.round((h - 10) / 2), 8, 10)
-      drawStr(g, font, fitText(font, label, w - 16), x + 14, y + Math.round((h - 8) / 2), col, false)
+    var ink = accent === 'gold' ? RGB.inkGold : RGB.ink
+    var gcol = active ? ink : (hov ? accHi : acc)
+    if (!txIcon(g, glyph, x + 10, y + h / 2, 9, argb(255, gcol[0], gcol[1], gcol[2]), 1)) {
+      fillRect(g, x + 6, y + 5, 6, 6, active ? argb(255, ink[0], ink[1], ink[2]) : argb(255, acc[0], acc[1], acc[2]))
     }
+    var col = active ? argb(255, ink[0], ink[1], ink[2]) : (hov ? C.white : C.muted)
+    drawStr(g, font, fitText(font, label, w - 32), x + 17, y + Math.round((h - 8) / 2), col, false)
     if (active) {
-      fillRect(g, x + w - 9, y + Math.round(h / 2) - 3, 6, 6, C.cream)
-      fillRect(g, x + w - 7, y + Math.round(h / 2) - 1, 3, 3, tex === 'btnGold' ? (0xFF6E4A14 | 0) : (0xFF33462A | 0))
+      // 선택 표시 — 라디오 점
+      var rx = x + w - 9
+      var ry = y + h / 2
+      if (!txDot(g, rx, ry, 6.5, ink[0], ink[1], ink[2], 0.38)) fillRect(g, rx - 3, ry - 3, 6, 6, argb(0x50, ink[0], ink[1], ink[2]))
+      if (!txDot(g, rx, ry, 3.4, ink[0], ink[1], ink[2], 0.96)) fillRect(g, rx - 1, ry - 1, 3, 3, argb(255, ink[0], ink[1], ink[2]))
     }
     addClick(x, y, w, h, 'mode', kindId)
   }
 
   function drawClickPanel(g, font, mx, my) {
     var p = L.CLICK
+    if (!txNine(g, 'panel', p.x, p.y, p.w, p.h)) {
+      fillRect(g, p.x, p.y, p.w, p.h, argb(0xD6, 13, 15, 19))
+      boxBorder(g, p.x, p.y, p.w, p.h, argb(0x2E, 255, 255, 255))
+    }
     drawPanelTitle(g, font, p.x + 10, p.y + 6, '클릭 모드 선택')
     var b = L.CLICK_BTN
-    drawModeBtn(g, font, b.x, b.y1, b.w, b.h, clickMode === 0, 'btnSky', '클릭: 점령 / 해제', '0', mx, my)
-    drawModeBtn(g, font, b.x, b.y2, b.w, b.h, clickMode === 1, 'btnGold', 'Shift+클릭: 청크 로드', '1', mx, my)
+    drawModeBtn(g, font, b.x, b.y1, b.w, b.h, clickMode === 0, 'sky', 'pin', '클릭: 점령 / 해제', '0', mx, my)
+    drawModeBtn(g, font, b.x, b.y2, b.w, b.h, clickMode === 1, 'gold', 'anchor', 'Shift+클릭: 청크 로드', '1', mx, my)
     var ry = b.rowY
     if (selectionCount > 0) {
       drawStr(g, font, '선택 ' + selectionCount + '칸', p.x + 10, ry + 3, C.skyHi, false)
       var bx = p.x + 74
-      drawSmallBtn(g, font, bx, ry, 36, 14, '점령', 'sel_claim', mx, my, 'btnSky')
-      drawSmallBtn(g, font, bx + 39, ry, 36, 14, '해제', 'sel_unclaim', mx, my, 'btnGold')
-      drawSmallBtn(g, font, bx + 78, ry, 30, 14, '취소', 'sel_clear', mx, my, 'btnOff')
+      drawSmallBtn(g, font, bx, ry, 36, 14, '점령', 'sel_claim', mx, my, 'sky')
+      drawSmallBtn(g, font, bx + 39, ry, 36, 14, '해제', 'sel_unclaim', mx, my, 'gold')
+      drawSmallBtn(g, font, bx + 78, ry, 30, 14, '취소', 'sel_clear', mx, my, 'neutral')
     } else {
-      if (!blitNine(g, 'chip', p.x + 10, ry, p.w - 20, 14, 10, 4)) {
-        fillRect(g, p.x + 10, ry, p.w - 20, 14, C.cardHi)
+      if (!txNine(g, 'chip', p.x + 10, ry, p.w - 20, 14)) {
+        fillRect(g, p.x + 10, ry, p.w - 20, 14, argb(0x0C, 255, 255, 255))
       }
-      drawStr(g, font, 'Ctrl+클릭: 다중 선택 (영역 지정)', p.x + 15, ry + 3, C.txtFaint, false)
+      drawStr(g, font, 'Ctrl+클릭: 다중 선택 (영역 지정)', p.x + 15, ry + 3, C.faint, false)
     }
   }
 
-  function drawSmallBtn(g, font, x, y, w, h, label, kind, mx, my, tex) {
+  // 작은 단추 — style: 'sky' | 'gold' | 'danger' | 'neutral'
+  function drawSmallBtn(g, font, x, y, w, h, label, kind, mx, my, style) {
     var hov = hit(mx, my, x, y, w, h)
-    if (!blitNine(g, tex === 'btnOff' ? (hov ? 'btnHover' : 'btnOff') : tex, x, y, w, h, 14, 4)) {
-      fillRect(g, x, y, w, h, C.card)
-      boxBorder(g, x, y, w, h, C.line)
+    var key
+    if (style === 'sky') key = hov ? 'btnSkyHov' : 'btnSky'
+    else if (style === 'gold') key = hov ? 'btnGoldHov' : 'btnGold'
+    else if (style === 'danger') key = hov ? 'btnDangerHov' : 'btnDanger'
+    else key = hov ? 'btnHover' : 'btnOff'
+    if (!txNine(g, key, x, y, w, h)) {
+      fillRect(g, x, y, w, h, argb(0x14, 255, 255, 255))
+      boxBorder(g, x, y, w, h, argb(0x3C, 255, 255, 255))
     }
-    var col = (tex === 'btnSky' || tex === 'btnGold') ? C.cream : C.txt
-    drawCenter(g, font, label, x + w / 2, y + Math.round((h - 8) / 2), col, false)
+    var col
+    if (style === 'sky') col = argb(255, RGB.ink[0], RGB.ink[1], RGB.ink[2])
+    else if (style === 'gold') col = argb(255, RGB.inkGold[0], RGB.inkGold[1], RGB.inkGold[2])
+    else if (style === 'danger') col = hov ? C.redSoft : C.red
+    else col = hov ? C.white : C.muted
+    var tw = strW(font, label)
+    if (tw > w - 8 && tw > 0) {
+      // 단추 폭보다 긴 글자는 살짝 줄여 가운데 — 양쪽 4px 여백 확보
+      var ks = (w - 8) / tw
+      drawScaled(g, font, label, x + (w - tw * ks) / 2, y + (h - 8 * ks) / 2, ks, col, false)
+    } else {
+      drawCenter(g, font, label, x + w / 2, y + Math.round((h - 8) / 2), col, false)
+    }
     addClick(x, y, w, h, kind, '')
   }
 
   function drawPermPanel(g, font, mx, my) {
     var p = L.PERM
+    if (!txNine(g, 'panel', p.x, p.y, p.w, p.h)) {
+      fillRect(g, p.x, p.y, p.w, p.h, argb(0xD6, 13, 15, 19))
+      boxBorder(g, p.x, p.y, p.w, p.h, argb(0x2E, 255, 255, 255))
+    }
     drawPanelTitle(g, font, p.x + 10, p.y + 6, '파티 권한 설정')
     for (var i = 0; i < S.PERMS.length; i++) {
       var def = S.PERMS[i]
@@ -1152,26 +1375,28 @@
       var idx = st.perms[i]
       var on = i === 4 ? (idx >= 2) : (idx >= 1)
       var hov = hit(mx, my, p.x + 6, y - 2, p.w - 12, L.PERM_ROW_H - 1)
-      if (hov) fillRect(g, p.x + 6, y - 2, p.w - 12, L.PERM_ROW_H - 1, (0x40FFF7E0 | 0))
-      if (!blitTex(g, on ? 'checkOn' : 'checkOff', p.x + 8, y + 1, 9, 9)) {
-        fillRect(g, p.x + 8, y + 1, 9, 9, on ? C.sky : C.cardHi)
-        boxBorder(g, p.x + 8, y + 1, 9, 9, on ? C.skyHi : C.line)
-      }
-      drawStr(g, font, fitText(font, def.label, 108), p.x + 22, y + 1, on ? C.txt : C.txtDim, false)
+      if (hov) fillRect(g, p.x + 6, y - 2, p.w - 12, L.PERM_ROW_H - 1, C.rowHov)
+      drawCheck(g, p.x + 8, y + 1, on)
+      drawStr(g, font, fitText(font, def.label, 108), p.x + 22, y + 1, on ? C.white : C.muted, false)
       var tag = i === 4 ? (on ? '허용' : '파티원만') : S.privacyName(idx)
-      var tagCol = i === 4 ? (on ? C.gold : C.txtFaint) : (idx === 2 ? C.skyHi : (idx === 1 ? C.txtDim : C.txtFaint))
+      var tagCol = i === 4 ? (on ? C.gold : C.faint) : (idx === 2 ? C.skyHi : (idx === 1 ? C.muted : C.faint))
       drawRight(g, font, tag, p.x + p.w - 10, y + 1, tagCol, false)
+      if (i < S.PERMS.length - 1) fillRect(g, p.x + 8, y + 11, p.w - 16, 1, C.hair)
       addClick(p.x + 6, y - 2, p.w - 12, L.PERM_ROW_H - 1, 'perm', def.id)
     }
   }
 
   function drawAreaPanel(g, font, mx, my) {
     var p = L.AREA
+    if (!txNine(g, 'panel', p.x, p.y, p.w, p.h)) {
+      fillRect(g, p.x, p.y, p.w, p.h, argb(0xD6, 13, 15, 19))
+      boxBorder(g, p.x, p.y, p.w, p.h, argb(0x2E, 255, 255, 255))
+    }
     drawPanelTitle(g, font, p.x + 10, p.y + 3, '영역 관리')
-    drawRight(g, font, '실수 방지 · 확인 창', p.x + p.w - 10, p.y + 3, C.txtFaint, false)
+    drawRight(g, font, '실수 방지 · 확인 창', p.x + p.w - 10, p.y + 3, C.faint, false)
     var b = L.AREA_BTN
-    drawSmallBtn(g, font, b.x1, b.y, b.w, b.h, '모든 청크 점령 해제', 'area_unclaim', mx, my, 'btnOff')
-    drawSmallBtn(g, font, b.x2, b.y, b.w, b.h, '청크 로드 해제', 'area_unload', mx, my, 'btnOff')
+    drawSmallBtn(g, font, b.x1, b.y, b.w, b.h, '모든 청크 점령 해제', 'area_unclaim', mx, my, 'danger')
+    drawSmallBtn(g, font, b.x2, b.y, b.w, b.h, '청크 로드 해제', 'area_unload', mx, my, 'danger')
   }
 
   // ══════════════════════════════════════════════════════════════
@@ -1206,10 +1431,10 @@
       pushed = false
     }
     try {
-      fillRect(g, tx - 1, ty - 1, boxW + 2, boxH + 2, (0x70000000 | 0))
-      if (!blitNine(g, 'tooltip', tx, ty, boxW, boxH, 12, 4)) {
-        vgrad(g, tx, ty, boxW, boxH, C.cardHi, C.bg)
-        boxBorder(g, tx, ty, boxW, boxH, C.lineHi)
+      fillRect(g, tx - 1, ty - 1, boxW + 2, boxH + 2, C.shadow)
+      if (!txNine(g, 'tipBg', tx, ty, boxW, boxH)) {
+        vgrad(g, tx, ty, boxW, boxH, argb(0xF7, 10, 11, 15), argb(0xF7, 10, 11, 15))
+        boxBorder(g, tx, ty, boxW, boxH, argb(0x4C, 255, 255, 255))
       }
       for (var j = 0; j < lines.length; j++) {
         drawStr(g, font, String(lines[j].text), tx + 5, ty + 4 + j * 10, (lines[j].color | 0), false)
@@ -1226,19 +1451,19 @@
     var j = Math.floor(hoverCell / GN)
     var cxk = S.chunkOfCell(i, st.cx, st.span, GN)
     var czk = S.chunkOfCell(j, st.cz, st.span, GN)
-    out.push({ text: '청크 ' + cxk + ', ' + czk, color: C.txt })
+    out.push({ text: '청크 ' + cxk + ', ' + czk, color: C.white })
     var ch = claimAt(i, j)
     var rel = relOf(ch)
     var fl = forceAt(i, j) === '1'
-    if (rel === REL.NONE) out.push({ text: '미점령 청크', color: C.txtFaint })
+    if (rel === REL.NONE) out.push({ text: '미점령 청크', color: C.faint })
     else if (rel === REL.MINE) out.push({ text: '내 영토', color: C.skyHi })
-    else if (rel === REL.ALLY) out.push({ text: '동맹: ' + (nameOf(ch) || '?'), color: (0xFF2E6B58 | 0) })
-    else out.push({ text: '타인: ' + (nameOf(ch) || '?'), color: (0xFF8A5A50 | 0) })
+    else if (rel === REL.ALLY) out.push({ text: '동맹: ' + (nameOf(ch) || '?'), color: C.emeraldHi })
+    else out.push({ text: '타인: ' + (nameOf(ch) || '?'), color: C.rose })
     if (fl) out.push({ text: '포스 로드 중', color: C.goldHi })
-    if (selectionCount > 0) out.push({ text: 'Ctrl+클릭: 선택에 추가/제외', color: C.txtFaint })
-    else if (rel === REL.MINE) out.push({ text: '클릭: 영토 해제 · Shift: 로드 해제', color: C.txtFaint })
-    else if (rel === REL.NONE) out.push({ text: '클릭: 점령 · Shift: 로드', color: C.txtFaint })
-    else out.push({ text: '다른 팀 영토는 점령할 수 없습니다', color: C.txtFaint })
+    if (selectionCount > 0) out.push({ text: 'Ctrl+클릭: 선택에 추가/제외', color: C.faint })
+    else if (rel === REL.MINE) out.push({ text: '클릭: 영토 해제 · Shift: 로드 해제', color: C.faint })
+    else if (rel === REL.NONE) out.push({ text: '클릭: 점령 · Shift: 로드', color: C.faint })
+    else out.push({ text: '다른 팀 영토는 점령할 수 없습니다', color: C.faint })
     return out
   }
 
@@ -1259,23 +1484,26 @@
       pushed = false
     }
     try {
-      fillRect(g, -20, -20, W + 40, H + 40, (0x99000000 | 0))
-      if (!blitNine(g, 'panel', b.x, b.y, b.w, b.h, 12, 5)) {
-        vgrad(g, b.x, b.y, b.w, b.h, C.cardHi, C.bg)
-        boxBorder(g, b.x, b.y, b.w, b.h, C.lineHi)
+      // 딤 — 창이 놓인 논리 화면 전체를 정확히 덮는다 (좁은 화면에서도 화면 밖으로 안 나감)
+      var dx0 = -LAY.ox / LAY.k
+      var dy0 = -LAY.oy / LAY.k
+      fillRect(g, dx0, dy0, W + LAY.ox / LAY.k * 2, H + LAY.oy / LAY.k * 2, C.scrim)
+      if (!txNine(g, 'modalBg', b.x, b.y, b.w, b.h)) {
+        vgrad(g, b.x, b.y, b.w, b.h, argb(0xF6, 12, 13, 17), argb(0xF6, 12, 13, 17))
+        boxBorder(g, b.x, b.y, b.w, b.h, argb(0x40, 255, 255, 255))
       }
       if (modal === 'unclaim_all' || modal === 'unload_all') {
-        drawStr(g, font, modal === 'unclaim_all' ? '모든 청크 점령 해제' : '청크 로드 전체 해제', b.x + 12, b.y + 10, C.txt, true)
-        drawStr(g, font, '이 작업은 되돌릴 수 없습니다.', b.x + 12, b.y + 26, C.txtDim, false)
+        drawStr(g, font, modal === 'unclaim_all' ? '모든 청크 점령 해제' : '청크 로드 전체 해제', b.x + 14, b.y + 10, C.white, true)
+        drawStr(g, font, '이 작업은 되돌릴 수 없습니다.', b.x + 14, b.y + 26, C.muted, false)
         drawStr(g, font, modal === 'unclaim_all'
           ? '점령한 청크 ' + fmtNum(st.claimed) + '개를 모두 해제할까요?'
-          : '포스 로드 ' + fmtNum(st.forceCount) + '개를 모두 해제할까요?', b.x + 12, b.y + 38, C.gold, false)
-        drawSmallBtn(g, font, b.x + 60, b.y + b.h - 26, 56, 16, '취소', 'modal_no', mx, my, 'btnOff')
-        drawSmallBtn(g, font, b.x + 124, b.y + b.h - 26, 56, 16, '해제', 'modal_yes', mx, my, 'btnGold')
+          : '포스 로드 ' + fmtNum(st.forceCount) + '개를 모두 해제할까요?', b.x + 14, b.y + 38, C.redSoft, false)
+        drawSmallBtn(g, font, b.x + 60, b.y + b.h - 26, 56, 16, '취소', 'modal_no', mx, my, 'neutral')
+        drawSmallBtn(g, font, b.x + 124, b.y + b.h - 26, 56, 16, '해제', 'modal_yes', mx, my, 'danger')
         return
       }
       if (modal === 'help') {
-        drawStr(g, font, '조작 방법', b.x + 12, b.y + 8, C.txt, true)
+        drawStr(g, font, '조작 방법', b.x + 14, b.y + 8, C.white, true)
         var lines = [
           '클릭 — 점령 / 해제',
           'Shift+클릭 — 청크 로드 / 해제',
@@ -1283,22 +1511,22 @@
           '휠 — 확대 / 축소 · 우클릭 끌기 — 지도 이동',
           'R — 새로고침 · ESC — 닫기'
         ]
-        for (var i = 0; i < lines.length; i++) drawStr(g, font, lines[i], b.x + 12, b.y + 22 + i * 11, C.txtDim, false)
-        drawSmallBtn(g, font, b.x + b.w - 68, b.y + b.h - 24, 56, 16, '닫기', 'modal_no', mx, my, 'btnOff')
+        for (var i = 0; i < lines.length; i++) drawStr(g, font, lines[i], b.x + 14, b.y + 22 + i * 11, C.muted, false)
+        drawSmallBtn(g, font, b.x + b.w - 68, b.y + b.h - 24, 56, 16, '닫기', 'modal_no', mx, my, 'neutral')
         return
       }
       if (modal === 'settings') {
-        drawStr(g, font, '지도 설정', b.x + 12, b.y + 8, C.txt, true)
+        drawStr(g, font, '지도 설정', b.x + 14, b.y + 8, C.white, true)
         var o1 = showGrid
         var o2 = showHatch
-        if (!blitTex(g, o1 ? 'checkOn' : 'checkOff', b.x + 12, b.y + 24, 9, 9)) boxBorder(g, b.x + 12, b.y + 24, 9, 9, C.line)
-        drawStr(g, font, '격자선 표시', b.x + 26, b.y + 24, C.txtDim, false)
+        drawCheck(g, b.x + 14, b.y + 24, o1)
+        drawStr(g, font, '격자선 표시', b.x + 28, b.y + 24, o1 ? C.white : C.muted, false)
         addClick(b.x + 12, b.y + 22, 90, 12, 'set_grid', '')
-        if (!blitTex(g, o2 ? 'checkOn' : 'checkOff', b.x + 12, b.y + 38, 9, 9)) boxBorder(g, b.x + 12, b.y + 38, 9, 9, C.line)
-        drawStr(g, font, '영토 빗금 표시', b.x + 26, b.y + 38, C.txtDim, false)
+        drawCheck(g, b.x + 14, b.y + 38, o2)
+        drawStr(g, font, '영토 빗금 표시', b.x + 28, b.y + 38, o2 ? C.white : C.muted, false)
         addClick(b.x + 12, b.y + 36, 90, 12, 'set_hatch', '')
-        drawStr(g, font, '설정은 이번 접속에만 적용됩니다', b.x + 12, b.y + 56, C.txtFaint, false)
-        drawSmallBtn(g, font, b.x + b.w - 68, b.y + b.h - 24, 56, 16, '닫기', 'modal_no', mx, my, 'btnOff')
+        drawStr(g, font, '설정은 이번 접속에만 적용됩니다', b.x + 14, b.y + 56, C.faint, false)
+        drawSmallBtn(g, font, b.x + b.w - 68, b.y + b.h - 24, 56, 16, '닫기', 'modal_no', mx, my, 'neutral')
         return
       }
     } finally {
@@ -1312,18 +1540,20 @@
     if (!msgText) return
     var age = Date.now() - msgAt
     if (age > 4200) return
-    var col = msgOk ? C.sky : C.red
+    var rgb = msgOk ? RGB.sky : RGB.red
     var text = fitText(font, msgText, 300)
     var w = strW(font, text) + 22
     var x = Math.round((W - w) / 2)
     var y = H - 19
-    fillRect(g, x + 1, y + 2, w, 14, (0x33000000 | 0))
-    if (!blitNine(g, 'chip', x, y, w, 14, 10, 3)) {
-      fillRect(g, x, y, w, 14, C.cardHi)
-      boxBorder(g, x, y, w, 14, C.line)
+    fillRect(g, x + 1, y + 2, w, 14, C.shadow)
+    if (!txNine(g, 'chip', x, y, w, 14)) {
+      fillRect(g, x, y, w, 14, argb(0x0C, 255, 255, 255))
+      boxBorder(g, x, y, w, 14, argb(0x2A, 255, 255, 255))
     }
-    fillRect(g, x + 6, y + 5, 4, 4, col)
-    drawStr(g, font, text, x + 13, y + 3, msgOk ? C.txt : C.red, false)
+    if (!txDot(g, x + 9, y + 7, 4.5, rgb[0], rgb[1], rgb[2], 1)) {
+      fillRect(g, x + 7, y + 5, 4, 4, argb(255, rgb[0], rgb[1], rgb[2]))
+    }
+    drawStr(g, font, text, x + 15, y + 3, msgOk ? C.white : C.redSoft, false)
   }
 
   // ══════════════════════════════════════════════════════════════
@@ -1822,5 +2052,6 @@
     console.error(logTag + 'tick 응답 감시 등록 실패: ' + eHb)
   }
 
-  console.info(logTag + '클라이언트 v1 준비 완료 (다크 베이지 & 올리브 카드형 · 지도 15x15 · 권한 5종 · T → FTB ChunkScreen · /청크 커스텀)')
+  console.info(logTag + '클라이언트 v1 준비 완료 (CG 모노 다크 글래스 · chunk_glass 텍스처 · 지도 15x15 · 권한 5종 · T → FTB ChunkScreen · /청크 커스텀)')
 })()
+
