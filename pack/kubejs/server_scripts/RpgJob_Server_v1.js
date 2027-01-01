@@ -30,7 +30,7 @@
 // ── 패시브 (RRPG에서만) ──────────────────────────────────────────
 //   전사: 최대 체력 +4 · 방패(메인/오프핸드) 착용 시 받는 피해 -15%
 //   도적: 치명타 10% 피해 +50% (부적 착용 시 +3%) · 스텝/구르기 재충전 +20% (왼쪽 Alt 회피 · RpgCombatMotion_Server 가 소모)
-//   궁수: 투사체 피해 거리 비례 +1%/블록 (최대 +30%) · 궁수 활 보너스 +2
+//   궁수: 원거리 감쇠 — 0~12블록 100% · 13~20블록 -2%/블록 · 21블록+ -4%/블록 (최소 50%) · 궁수 활 보너스 +2
 //   마나(전 직업 공통): 최대 100+레벨×2 · RRPG에서만 표시·회복(초당 2 · 부적 +50%)
 //   법사: 지팡이 착용 시 최대 마나 +20
 //   (2026-12-24 도사 제거 — 회복은 법사 성직자 전직의 회복진 스킬로 통합)
@@ -1472,7 +1472,10 @@
       var dy = Number(target.y) - Number(attacker.y)
       var dz = Number(target.z) - Number(attacker.z)
       var dist = Math.sqrt(dx * dx + dy * dy + dz * dz)
-      var mult = 1 + Math.min(0.30, dist * 0.01) + (charmOk ? 0.05 : 0)
+      // ① 원거리 감쇠(2027-01-01) — 0~12블록 100% · 13~20블록 -2%/블록 · 21블록+ -4%/블록 (최소 50%)
+      //   거리 배율은 여기서 한 번만 · 부적(궁수 부적 +5%)은 거리 감쇠 뒤에 곱한다 · 세트 '원거리 피해 +%'는 아래 sm 에서 한 번 더 곱한다(이중 적용 없음).
+      var distMul = J.archerDistMult(dist)
+      var mult = distMul * (charmOk ? 1.05 : 1)
       var bonus = firedArcherBow ? (J.jobById('archer').weaponBonus + R.weaponCurveBonus(levelOf(attacker), J.jobById('archer').weaponBonus)) : 0
       dmg = dmg * mult + bonus
       setDamage(event, dmg)

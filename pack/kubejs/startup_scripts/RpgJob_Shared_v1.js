@@ -178,6 +178,17 @@ global.RpgJob = (function () {
     out.tier = String(tier || '')
     return out
   }
+  // ── 궁수 원거리 감쇠 (2027-01-01 ① 원거리 감쇠형) ─────────────────────
+  //   · 0~12블록 100% · 13~20블록 -2%/블록 · 21블록+ -4%/블록 (최소 50%)
+  //   · 연속 거리(블록) 기준 — 12→1.00 · 15→0.94 · 20→0.84 · 21→0.80 · 25→0.64 · 29+→0.50
+  //   · RRPG 차원 궁수 투사체 피해에 RpgJob_Server.onBeforeHurt 가 한 번만 곱한다.
+  var ARCHER_DIST_TEXT = '0~12블록 100% · 13~20블록 -2%/블록 · 21블록+ -4%/블록 (최소 50%)'
+  function archerDistMult(dist) {
+    var d = Number(dist)
+    if (!isFinite(d) || d <= 12) return 1
+    if (d <= 20) return 1 - (d - 12) * 0.02
+    return Math.max(0.50, 0.84 - (d - 20) * 0.04)
+  }
   function setPctText(v) {
     return String(Math.round(Number(v) * 1000) / 10)
   }
@@ -289,7 +300,7 @@ global.RpgJob = (function () {
     {
       id: 'archer', label: '궁수', role: '원거리', color: 0x4E7A3A,
       mainStats: '민첩 · 행운',
-      passive: '거리 비례 투사체 피해 증가 (최대 +30%)',
+      passive: '원거리 감쇠 — ' + ARCHER_DIST_TEXT,
       // 2026-12-24 고퀄 64×64 도트 기본 무기 — 궁수 기본 활을 전용 커스텀 활(kubejs:archer_bow)로 등록한다.
       //   (기존 minecraft:bow + custom_data raks_job=archer 표식 활도 서버 판정에서 계속 궁수 활로 호환한다)
       weapon: 'kubejs:archer_bow', weaponName: '궁수 활', weaponBonus: 2,
@@ -664,6 +675,8 @@ global.RpgJob = (function () {
     setBonusTextOf: setBonusTextOf,
     setBonusLinesOf: setBonusLinesOf,
     setEffectTextOf: setEffectTextOf,
+    ARCHER_DIST_TEXT: ARCHER_DIST_TEXT,
+    archerDistMult: archerDistMult,
     jobById: jobById,
     gearOf: gearOf,
     jobArmorValueOf: jobArmorValueOf,
