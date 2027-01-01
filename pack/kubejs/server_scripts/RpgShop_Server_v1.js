@@ -1,17 +1,18 @@
 // kubejs/server_scripts/RpgShop_Server_v1.js
-// 🏪 RRPG 전용 상인 상점 — 서버 (v1 · 2026-12-24)
+// 🏪 모험 상점 RS-A (통합 모험 상점) — 서버 (v2 · 2027-01-01)
 //   필요: startup_scripts/RpgShop_Shared_v1.js · client_scripts/RpgShop_Client_v1.js
-//         startup_scripts/TownNpc_Shared_v1.js · server_scripts/TownNpc_Server_v1.js
 //
 // ── 무엇을 하나 ────────────────────────────────────────────────────
-//   모험가 마을 상인 NPC 3명(무기상인 · 갑옷상인 · 잡화상인)의 RRPG 전용 상점 거래를 처리한다.
+//   모험/보스 월드 인벤토리 사이드 독의 「모험상점」 탭에서 여는 통합 모험 상점(85종)의 거래를 처리한다.
 //   생활 월드 상점(Shop_Server_v12.js)과 완전히 분리 — '원' 지갑(global.RaksWallet)만 같이 쓴다.
 //
-//   · TownNpc_Server_v1.js 가 상인 우클릭 시 global.RpgShop.srv.openShop(player, 'weapon'|'armor'|'general') 호출
+//   · 클라 → 서버  'rpgshop:req' {}                  상점 열기 요청 (탭 클릭) → 세션 생성 + rpgshop:open
 //   · 클라 → 서버  'rpgshop:buy' { id, qty }
-//   · 서버 검증   ① 상점 세션(그 상인이 열었는지) ② 차원 kubejs:rrpg ③ NPC 주변 12칸
-//                 ④ 그 상점 품목인지 ⑤ 수량(정수 1~10 · 무기·갑옷은 1) ⑥ 잔액 ⑦ 지갑 차감(전후 델타 확인)
-//                 ⑧ 인벤 지급(실제 늘어난 개수 확인) → 남으면 우편함(Mail.srv.sendOverflow) → 실패 시 회수 + 전액 환불
+//   · 서버 검증   ① 상점 세션 ② 차원 kubejs:rrpg 또는 kubejs:rrpg_boss
+//                 (2027-01-01 — 상인 NPC 3명 제거로 NPC 주변 12칸 거리 제한을 해제했다. 모험/보스 월드 어디서든 거래)
+//                 ③ 그 상품이 통합 카탈로그 품목인지 ④ 수량(정수 1~10 · 무기·갑옷은 1) ⑤ 잔액
+//                 ⑥ 지갑 차감(전후 델타 확인) ⑦ 인벤 지급(실제 늘어난 개수 확인)
+//                 → 남으면 우편함(Mail.srv.sendOverflow) → 실패 시 회수 + 전액 환불
 //   · 서버 → 클라  'rpgshop:open' { shop, balance, msg } · 'rpgshop:sync' { shop, balance, msg, ok }
 //
 //   Rhino 규칙: var 만 · 화살표/템플릿 금지 · cancel 은 try/catch 밖에서 · global 새 키 대입 없음.
@@ -21,14 +22,13 @@
   var CORE = null
   try { CORE = (typeof global !== 'undefined' && global) ? global.RpgShop : null } catch (e0) { CORE = null }
   if (!CORE) {
-    console.error('[RRPG상점] kubejs/startup_scripts/RpgShop_Shared_v1.js 가 없습니다. 파일을 넣고 게임을 "재시작"하세요.')
+    console.error('[RRPG상점] kubejs/startup_scripts/RpgShop_Shared_v1.js 가 없습니다. 파일을 넣고 게임을 \"재시작\"하세요.')
     return
   }
   var TAG = '[RRPG상점] '
   var DIM = String(CORE.DIM)
+  var SHOP_KEY = String(CORE.SHOP_KEY || 'adventure')
   var CH = CORE.CH
-  var RANGE = Number(CORE.RANGE) || 12.0
-  var RANGE2 = RANGE * RANGE
 
   var WARNED = {}
   function warnOnce(key, err) {
@@ -45,7 +45,7 @@
     } catch (e1) {}
     var s = ''
     try { var v = data[key]; if (v !== undefined && v !== null) s = String(v) } catch (e2) { s = '' }
-    if (s.length >= 2 && s.charAt(0) === '"' && s.charAt(s.length - 1) === '"') s = s.substring(1, s.length - 1)
+    if (s.length >= 2 && s.charAt(0) === '\"' && s.charAt(s.length - 1) === '\"') s = s.substring(1, s.length - 1)
     return s
   }
   function nbtNum(data, key) {
@@ -94,23 +94,11 @@
     try { d = String(p.dimension) } catch (e3) {}
     return d
   }
-
-  // ── NPC 주변 12칸 판정 (TownNpcCore 좌표) ─────────────────────
-  function nearNpc(p, roleKey, range) {
-    if (!p) return false
-    var tc = null
-    try { tc = (typeof global !== 'undefined' && global) ? global.TownNpcCore : null } catch (e0) { tc = null }
-    if (!tc || typeof tc.roleByKey !== 'function') return false
-    var role = tc.roleByKey(String(roleKey || ''))
-    if (!role) return false
-    var tx = Number(tc.VILLAGE_X) + Number(role.dx)
-    var ty = Number(tc.FEET_Y)
-    var tz = Number(tc.VILLAGE_Z) + Number(role.dz)
-    var dx = Number(p.x) - tx
-    var dy = Number(p.y) - ty
-    var dz = Number(p.z) - tz
-    var r = Number(range) || RANGE
-    return (dx * dx + dy * dy + dz * dz) <= r * r
+  // 모험(kubejs:rrpg) · 보스(kubejs:rrpg_boss) 월드만 — 생활 월드는 차단
+  function isAdventureDim(p) {
+    var d = playerDimId(p)
+    try { if (typeof CORE.isAdventureDim === 'function') return !!CORE.isAdventureDim(d) } catch (e0) {}
+    return d === DIM || d === 'kubejs:rrpg_boss'
   }
 
   // ── 지갑 (global.RaksWallet 공유) ─────────────────────────────
@@ -239,7 +227,7 @@
     var res = null
     try {
       res = m.srv.sendOverflow(server, {
-        toUuid: uuid, toName: nameOf(p), fromLabel: 'RRPG 상점',
+        toUuid: uuid, toName: nameOf(p), fromLabel: '모험 상점',
         title: '구매한 상품 (' + entry.name + ')',
         body: '인벤토리가 가득 차 우편함으로 보낸 구매 상품입니다.\n' + entry.name + ' ×' + count + '\n/우편함 에서 받아 주세요.',
         items: [rec], money: 0, idemKey: idemKey
@@ -296,14 +284,21 @@
     try { p.sendData(CH.SYNC, payload); return true } catch (e) { warnOnce('sendSync', e); return false }
   }
 
-  // ── 상인 우클릭 → 상점 열기 (TownNpc_Server_v1.js 가 호출) ──────
+  // ── 상점 열기 — 탭 클릭(rpgshop:req) 또는 외부 호출 ─────────────
+  //   2027-01-01: 상인 NPC 3명 제거 · NPC 12칸 거리 제한 해제 — 모험/보스 월드면 어디서든 연다.
   function openShop(player, shopKey) {
     if (!player) return false
-    var meta = CORE.shopOf(String(shopKey || ''))
+    var meta = CORE.shopOf(String(shopKey || SHOP_KEY))
     if (!meta) return false
     if (rateLimited(player, 'open', 300)) return true
     var uuid = uuidOf(player)
     if (!uuid) return false
+    if (!isAdventureDim(player)) {
+      SESSION[uuid] = null
+      delete SESSION[uuid]
+      sendSync(player, meta.key, '모험 차원에서만 이용할 수 있습니다.', false)
+      return false
+    }
     SESSION[uuid] = { shop: meta.key, at: Date.now() }
     return sendOpen(player, meta.key, '')
   }
@@ -333,25 +328,20 @@
       return
     }
     var shopKey = String(sess.shop)
-    var meta = CORE.shopOf(shopKey)
+    if (!CORE.shopOf(shopKey)) shopKey = SHOP_KEY
 
-    // ② 차원 검증 — RRPG 차원에서만
-    if (playerDimId(player) !== DIM) {
-      sendSync(player, shopKey, 'RRPG 차원에서만 이용할 수 있습니다.', false)
+    // ② 차원 검증 — 모험(kubejs:rrpg) · 보스(kubejs:rrpg_boss) 월드에서만 (거리 제한 없음)
+    if (!isAdventureDim(player)) {
+      sendSync(player, shopKey, '모험 차원에서만 이용할 수 있습니다.', false)
       return
     }
-    // ③ NPC 주변 12칸
-    if (!nearNpc(player, meta.npcRole, RANGE)) {
-      sendSync(player, shopKey, '상인 가까이에서 이용해 주세요. (' + Math.floor(RANGE) + '칸 이내)', false)
-      return
-    }
-    // ④ 그 상점 품목인지
+    // ③ 그 상품이 통합 카탈로그 품목인지
     var entry = CORE.findItem(shopKey, itemId)
     if (!entry) {
       sendSync(player, shopKey, '이 상점에서 판매하지 않는 상품입니다.', false)
       return
     }
-    // ⑤ 수량 검증
+    // ④ 수량 검증
     var qty = parseQty(rawQty)
     var maxQty = Math.max(1, Math.floor(Number(entry.qtyMax) || 1))
     if (qty < 1 || qty > maxQty) {
@@ -363,7 +353,7 @@
       sendSync(player, shopKey, '상품 가격이 올바르지 않습니다.', false)
       return
     }
-    // ⑥ 잔액 검증
+    // ⑤ 잔액 검증
     var bal = balanceOf(server, uuid)
     if (bal < 0) {
       sendSync(player, shopKey, '지갑을 확인하지 못했습니다. (관리자에게 알려 주세요)', false)
@@ -385,14 +375,14 @@
       return
     }
 
-    // ⑦ 지갑 차감
+    // ⑥ 지갑 차감
     var pay = deductMoney(server, uuid, total)
     if (!pay.ok) {
       sendSync(player, shopKey, '지갑 결제에 실패했습니다.', false)
       return
     }
 
-    // ⑧ 인벤 지급 → 남으면 우편함 → 실패 시 회수 + 환불
+    // ⑦ 인벤 지급 → 남으면 우편함 → 실패 시 회수 + 환불
     var added = giveItems(player, entry.id, qty)
     var overflow = Math.max(0, qty - added)
     var mailOk = true
@@ -420,6 +410,17 @@
   }
 
   // ── 수신기 ────────────────────────────────────────────────────
+  try {
+    NetworkEvents.dataReceived(CH.REQ, function (event) {
+      try {
+        var p0 = null
+        try { p0 = event.player } catch (e0) { p0 = null }
+        if (!p0) return
+        openShop(p0, SHOP_KEY)
+      } catch (errR) { warnOnce('req', errR) }
+    })
+  } catch (eRegReq) { console.error(TAG + CH.REQ + ' 수신기 등록 실패: ' + eRegReq) }
+
   try {
     NetworkEvents.dataReceived(CH.BUY, function (event) {
       try {
@@ -452,7 +453,7 @@
     handleBuy: handleBuy,
     sendOpen: sendOpen,
     sendSync: sendSync,
-    nearNpc: nearNpc,
+    isAdventureDim: isAdventureDim,
     balanceOf: balanceOf,
     giveItems: giveItems,
     removeItems: removeItems,
@@ -467,7 +468,7 @@
     }
   }
 
-  console.info(TAG + '로드 완료 — RRPG 전용 상점(무기 ' + CORE.catalogOf('weapon').length + '종 · 갑옷 ' +
+  console.info(TAG + '로드 완료 — 통합 모험 상점 RS-A(무기 ' + CORE.catalogOf('weapon').length + '종 · 방어구 ' +
     CORE.catalogOf('armor').length + '종 · 잡화 ' + CORE.catalogOf('general').length +
-    '종) · 상인 12칸·RRPG 차원·지갑·인벤·우편 초과분 검증')
+    '종 · 총 ' + CORE.catalogOf('adventure').length + '종) · 모험/보스 차원 어디서든(거리 제한 해제) · 지갑·인벤·우편 초과분 검증')
 })()

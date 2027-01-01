@@ -2156,7 +2156,7 @@
     try { mc.setScreen(null) } catch (e0) {}
     activeMail = null
     lastClosedAt = nowMs()
-    if (id === 'stats' || id === 'skill' || id === 'codex' || id === 'menu') {
+    if (id === 'stats' || id === 'skill' || id === 'codex' || id === 'menu' || id === 'adventureshop') {
       try {
         var mc0 = global.MenuCore
         if (mc0 && mc0.cli && typeof mc0.cli.openTab === 'function' && mc0.cli.openTab(id)) return true

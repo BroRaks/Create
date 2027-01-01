@@ -1,20 +1,16 @@
 // kubejs/startup_scripts/TownNpc_Shared_v1.js
-// 🧙 모험가 마을 자체 NPC 3인방 — 공용 정의 (v1 · 2026-12-24)
+// 🧙 모험가 마을 — 허수아비 동쪽 작업대 3개 유지 (v2 · 2027-01-01)
 //   필요: server_scripts/TownNpc_Server_v1.js
-//         mods-src/raks_mobs (raks_mobs:town_npc · TownNpc.java · TownNpcModel.java)
 //
-//   · 모험가 마을(외해 안전구역 섬 · kubejs:rrpg · 중심 -1000, 540 · 표면 y=64) 광장·건물 앞에
-//     상인 3명이 자동으로 서 있다. 하나의 엔티티(raks_mobs:town_npc)에 Role 데이터를 실어 구분한다.
-//        weapon   무기상인  → 무기 상점 (Shop_Client · 무기 탭)
-//        armor    갑옷상인  → 갑옷 상점 (Shop_Client · 갑옷 탭)
-//        general  잡화상인  → 잡화 상점 (포션 + 초기화권 4종 · Shop_Client npcShop='general')
-//     대장장이·감정사·전직관 NPC는 엔티티를 줄이기 위해 제거했다.
-//        강화·각인·감정은 허수아비 동쪽 작업대 3개, 직업 선택은 능력치 탭(Lv.5),
-//        전직 8종은 능력치 탭 아래 전직 창(Lv.20 + 1번째 보스 처치)에서 한다.
+//   ⚠ 2027-01-01 형락님 — 모험 상점 시안 RS-A 반영과 함께 **상인 NPC 3명(무기상인·갑옷상인·잡화상인)
+//     제거**: 자동 소환과 우클릭 상호작용(상점 열기)을 없앴다. 모험 상점은 모험/보스 월드
+//     인벤토리 사이드 독의 「모험상점」 탭(RpgShop_Client_v1.js)으로 연다.
+//     · 기존 월드에 이미 소환돼 있는 raks_mobs:town_npc 엔티티는 서버가 안전하게 자동 정리(discard)한다.
+//     · 허수아비 옆 작업대 3개(강화 모루 · 각인 마법부여대 · 감정 숫돌)와 허수아비·다른 몹은 그대로 보존한다.
+//     · raks_mobs-1.0.0.jar 의 엔티티 레지스트리(raks_mobs:town_npc)는 기존 세이브 호환성을 위해 그대로 둔다.
 //
-//   · 좌표(dx, dz)는 마을 중심(-1000, 540) 기준 상대값. yaw 는 광장 중심을 바라보는 각도(도).
-//     (MC yaw: 0=남쪽 +z · 90=서쪽 -x · -90=동쪽 +x)
-//   · startup 스크립트라 이 파일을 바꾸면 게임을 "재시작"해야 적용된다.
+//   · 좌표는 마을 중심(-1000, 540) 기준. 표면 y=64 위 (발 y=65).
+//   · startup 스크립트라 이 파일을 바꾸면 게임을 \"재시작\"해야 적용된다.
 (() => {
   var DIM = 'kubejs:rrpg'
   var VILLAGE_X = -1000
@@ -24,22 +20,18 @@
   var ENTITY_ID = 'raks_mobs:town_npc'
   var NPC_TAG = 'town_npc'
 
-  // 상인 3인방 — 순서는 미리보기·문서와 같다.
-  var ROLES = [
-    { key: 'weapon',   name: '무기상인', dx:  10.5, dz: -15.5, yaw:   34.1, ui: 'shop', shop: 'weapon',  desc: '무기 상점' },
-    { key: 'armor',    name: '갑옷상인', dx:  10.5, dz:  16.5, yaw:  147.5, ui: 'shop', shop: 'armor',   desc: '갑옷 상점' },
-    { key: 'general',  name: '잡화상인', dx: -10.5, dz:  16.5, yaw: -147.5, ui: 'shop', shop: 'general', desc: '포션 + 초기화권 4종' }
-  ]
+  // 2027-01-01 — 상인 3인방 제거. 자동 소환하지 않는다(기존 엔티티는 서버가 정리).
+  var ROLES = []
 
   // 허수아비(-999.5, 65, 518.5) 동쪽 작업대 — 이 정확한 3개만 커스텀 창을 연다.
-  // 다른 모루·마법부여대·숫돌은 바닐라 화면을 유지한다.
+  // 다른 모루·마법부여대·숫돌은 바닐라 화면을 유지한다. (100% 그대로 보존)
   var WORKSTATIONS = [
     { key: 'forge',    name: '강화 모루',     block: 'minecraft:anvil',            x: -996, y: 65, z: 516 },
     { key: 'engrave',  name: '각인 마법부여대', block: 'minecraft:enchanting_table', x: -996, y: 65, z: 518 },
     { key: 'appraise', name: '감정 숫돌',     block: 'minecraft:grindstone',       x: -996, y: 65, z: 520 }
   ]
 
-  // 잡화상인(포션 + 초기화권 4종) 필터에 쓰는 초기화권 id
+  // (호환용) 초기화권 id 목록 — 예전 잡화상인 필터에 쓰던 값
   var RESET_TICKETS = [
     'kubejs:job_reset_ticket',
     'kubejs:stat_reset_ticket',
@@ -68,8 +60,8 @@
     }
     return null
   }
-  function worldX(role) { return VILLAGE_X + Number(role.dx) }
-  function worldZ(role) { return VILLAGE_Z + Number(role.dz) }
+  function worldX(role) { return VILLAGE_X + Number(role ? role.dx : 0) }
+  function worldZ(role) { return VILLAGE_Z + Number(role ? role.dz : 0) }
   CORE.roleByKey = roleByKey
   CORE.worldX = worldX
   CORE.worldZ = worldZ

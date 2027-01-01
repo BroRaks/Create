@@ -2122,7 +2122,7 @@
       character: 'user-circle-fill', stats: 'chart-bar-fill', skill: 'sparkle-fill', life: 'plant-fill',
       shop: 'storefront-fill', fishing: 'fish-fill', party: 'users-three-fill', codex: 'book-open-fill',
       menu: 'squares-four-fill', trade: 'coins-fill', mail: 'chat-circle-dots-fill', attendance: 'seal-check-fill',
-      ranking: 'star-fill', map: 'map-trifold-fill'
+      ranking: 'star-fill', map: 'map-trifold-fill', adventureshop: 'storefront-fill'
     }
     var PF_TITLE_GLYPH = {
       '없음': 'prohibit-fill', '모험가': 'compass-fill', '건축가': 'buildings-fill', '광부': 'diamond-fill',
@@ -2250,7 +2250,7 @@
         try { try { if (global.UiLoading) global.UiLoading.beforeChannel('life:request_open') } catch (eUL2) { }; mc.player.sendData('life:request_open', {}); return true } catch (e4) { }
         return runCmd('생활')
       }
-      if (id === 'stats' || id === 'skill' || id === 'codex' || id === 'menu') {
+      if (id === 'stats' || id === 'skill' || id === 'codex' || id === 'menu' || id === 'adventureshop') {
         try {
           var mc0 = global.MenuCore
           if (mc0 && mc0.cli && typeof mc0.cli.openTab === 'function') { if (mc0.cli.openTab(id)) return true }

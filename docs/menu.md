@@ -7,6 +7,14 @@
 2026-12-22 형락님("인벤토리 사이드에 능력치 아래에 스킬탭 만들자") — **능력치 아래에 전용 `스킬` 탭**을
 추가해 **8탭**이 되었다. 스킬 탭은 `SkillTab_Client_v1.js` (별도 문서 `docs/skill-tab.md`)가 그린다.
 
+**2027-01-01 — 모험/보스 월드 8탭 = 모험상점 포함 (`tabsForDim`)** — 모험가 마을 상인 NPC 3명을 없애고
+모험 상점을 통합(`docs/rpg-shop.md`, 시안 RS-A)하면서, `Menu_Shared_v1.js` 에 `tabsForDim(dim)` 이 생겼다.
+- **모험/보스 월드**(`kubejs:rrpg` · `kubejs:rrpg_boss`) — `캐릭터 · 능력치 · 스킬 · 생활 · 모험상점 · 파티 · 도감 · 메뉴` (8탭).
+  `adventureshop` 은 `ADVENTURE_SHOP_TAB`(라벨 `모험상점` · 글리프 `coinbag`)이며 누르면 `Menu_Client.openAdventureShopTab()` → `RpgShop.cli.requestOpen()`(`rpgshop:req`).
+  모험 월드에서는 `shop`(생활 상점)·`fishing` 이 숨는다(`isTabHiddenInDim`).
+- **생활 월드**(그 밖의 차원) — 기존 7탭 `캐릭터 · 생활 · 상점 · 낚시 · 파티 · 도감 · 메뉴` 그대로(서로 격리 · `stats`/`skill`/`adventureshop` 숨김).
+- 화면 8개의 `openTabById` 라우팅(`Mail` · `Exchange` · `Party` · `Profile` · `Ranking` · `VoiceGroup` · `Shop_Client_v21` · `Map_Client`)에 `adventureshop` 분기를 추가했다.
+
 ## 1. 왼쪽 8탭 사이드 독
 
 | # | 라벨 | id | 아이콘(glyph) | 여는 화면 |

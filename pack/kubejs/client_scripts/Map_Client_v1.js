@@ -2629,7 +2629,7 @@
       try { if (cli.tapTab(id)) return true } catch (e1) { }
     }
     // 폴백 — Life_Client_v19 이 없을 때도 탭이 동작하게
-    if (id === 'stats' || id === 'skill' || id === 'codex' || id === 'menu') {
+    if (id === 'stats' || id === 'skill' || id === 'codex' || id === 'menu' || id === 'adventureshop') {
       try {
         var mc0 = global.MenuCore
         if (mc0 && mc0.cli && typeof mc0.cli.openTab === 'function' && mc0.cli.openTab(id)) return true

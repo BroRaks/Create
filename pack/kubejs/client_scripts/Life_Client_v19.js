@@ -1549,6 +1549,7 @@
     { id: 'stats', label: '능력치', glyph: 'crest' },
     { id: 'skill', label: '스킬', glyph: 'skill' },
     { id: 'life', label: '생활', glyph: 'sprout' },
+    { id: 'adventureshop', label: '모험상점', glyph: 'coinbag' },
     { id: 'shop', label: '상점', glyph: 'coinbag' },
     { id: 'fishing', label: '낚시', glyph: 'fishing' },
     { id: 'party', label: '파티', glyph: 'party' },
@@ -1622,7 +1623,7 @@
     for (var ti = 0; ti < ALL_TABS.length; ti++) {
       var tb = ALL_TABS[ti]
       if (adv0 && (tb.id === 'shop' || tb.id === 'fishing')) continue
-      if (!adv0 && (tb.id === 'stats' || tb.id === 'skill')) continue
+      if (!adv0 && (tb.id === 'stats' || tb.id === 'skill' || tb.id === 'adventureshop')) continue
       out0.push(tb)
     }
     return out0
@@ -1630,7 +1631,7 @@
   function isTabHiddenNow(id) {
     var advH = isAdvDimNow()
     if (advH) return id === 'shop' || id === 'fishing'
-    return id === 'stats' || id === 'skill'
+    return id === 'stats' || id === 'skill' || id === 'adventureshop'
   }
   var TAB_W = 48
   var TAB_H = 28
@@ -1902,6 +1903,7 @@
     if (id === 'stats') { armReturnToChar(); return openMenuCoreTab('stats') }
     if (id === 'skill') { armReturnToChar(); return openMenuCoreTab('skill') }
     if (id === 'life') { armReturnToChar(); return openLifeTab() }
+    if (id === 'adventureshop') { armReturnToChar(); return openMenuCoreTab('adventureshop') }
     if (id === 'shop') { armReturnToChar(); return openShopTab() }
     if (id === 'fishing') { armReturnToChar(); return openFishingTab() }
     if (id === 'party') { armReturnToChar(); return openPartyTab() }

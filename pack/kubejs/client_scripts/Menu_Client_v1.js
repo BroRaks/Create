@@ -2913,11 +2913,23 @@
     return false
   }
 
+  // 모험상점 탭(2027-01-01) — 모험/보스 월드 독의 「모험상점」. RpgShop 클라이언트가 서버에 열기를 요청한다.
+  function openAdventureShopTab() {
+    try {
+      var rsA = (typeof global !== 'undefined' && global) ? global.RpgShop : null
+      if (rsA && rsA.cli && typeof rsA.cli.requestOpen === 'function') {
+        return !!rsA.cli.requestOpen()
+      }
+    } catch (eAS) {}
+    return false
+  }
+
   // 다른 화면의 7탭 독 → 이 화면(또는 기존 화면)으로
   function openTabById(id) {
     var t = String(id || '')
     // 탭 클릭으로 화면이 바뀔 때는 '열림' 소리를 줄이고(탭 소리는 이미 났다) 같은 화면은 재사용한다
     try { if (MC && typeof MC.markTabSwitch === 'function') MC.markTabSwitch() } catch (eMk) {}
+    if (t === 'adventureshop') return openAdventureShopTab()
     if (t === 'menu') return openScreen('menu')
     if (t === 'stats') return openScreen('stats')
     if (t === 'skill') return openScreen('skill')
@@ -3349,7 +3361,7 @@
     character: 'user-circle-fill', stats: 'chart-bar-fill', skill: 'sparkle-fill', life: 'plant-fill',
     shop: 'storefront-fill', fishing: 'fish-fill', party: 'users-three-fill', codex: 'book-open-fill',
     menu: 'squares-four-fill', trade: 'coins-fill', mail: 'chat-circle-dots-fill', attendance: 'seal-check-fill',
-    ranking: 'star-fill', map: 'map-trifold-fill'
+    ranking: 'star-fill', map: 'map-trifold-fill', adventureshop: 'storefront-fill'
   }
   var PFS_LAY = { k: 1, ox: 0, oy: 0, vw: 1600, vh: 900 }
   function pfsLayout(sw, sh) {

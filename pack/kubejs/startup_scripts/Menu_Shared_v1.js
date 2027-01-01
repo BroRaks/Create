@@ -36,9 +36,11 @@ global.MenuCore = (function () {
   var MENU_TAB = 'menu'
   // 2026-12-28 형락님 — 인벤토리 사이드 탭을 월드(차원)별로 분리:
   //   · 생활 월드(그 밖): 캐릭터 · 생활 · 상점 · 낚시 · 파티 · 도감 · 메뉴  (7탭 — 능력치·스킬 숨김)
-  //   · 모험(kubejs:rrpg)·보스(kubejs:rrpg_boss) 월드: 캐릭터 · 능력치 · 스킬 · 생활 · 파티 · 도감 · 메뉴 (7탭 — 상점·낚시 숨김)
-  //   2026-12-29 형락님 확정: 두 월드 모두 7탭 대칭(모험은 상점·낚시 숨김)
+  //   · 모험(kubejs:rrpg)·보스(kubejs:rrpg_boss) 월드: 캐릭터 · 능력치 · 스킬 · 생활 · 모험상점 · 파티 · 도감 · 메뉴 (8탭 — 상점·낚시 숨김)
+  //   2027-01-01 형락님 — 상인 NPC 3명을 없애고 모험/보스 월드 독에 「모험상점」 탭(통합 모험 상점 RS-A)을 더했다.
+  //   (생활 월드는 기존 7탭 그대로 — 서로 격리)
   var FISHING_TAB = { id: 'fishing', label: '낚시', glyph: 'fishing' }
+  var ADVENTURE_SHOP_TAB = { id: 'adventureshop', label: '모험상점', glyph: 'coinbag' }
   var ADVENTURE_DIMS = { 'kubejs:rrpg': 1, 'kubejs:rrpg_boss': 1 }
   // 차원 표기 정리 — 'kubejs:rrpg' · 'ResourceKey[minecraft:dimension / kubejs:rrpg]' · ResourceLocation 모두 'namespace:path' 로
   function normalizeDim(raw) {
@@ -58,6 +60,7 @@ global.MenuCore = (function () {
     out.push(TABS[0])                         // 캐릭터
     if (adv) { out.push(TABS[1]); out.push(TABS[2]) }   // 능력치 · 스킬 (모험/보스만)
     out.push(TABS[3])                         // 생활
+    if (adv) out.push(ADVENTURE_SHOP_TAB)     // 모험상점 (모험/보스 월드만)
     if (!adv) { out.push(TABS[4]); out.push(FISHING_TAB) }   // 상점 · 낚시 (생활 월드만)
     out.push(TABS[5]); out.push(TABS[6]); out.push(TABS[7])   // 파티 · 도감 · 메뉴
     return out
@@ -66,7 +69,7 @@ global.MenuCore = (function () {
   function isTabHiddenInDim(id, dim) {
     var adv = isAdventureDim(dim)
     if (adv) return id === 'shop' || id === 'fishing'
-    return id === 'stats' || id === 'skill'
+    return id === 'stats' || id === 'skill' || id === 'adventureshop'
   }
 
   // ── 왼쪽 7탭 독 세로 배치 (2026-12-20 형락님) ─────────────
@@ -239,6 +242,7 @@ global.MenuCore = (function () {
     VERSION: VERSION,
     TABS: TABS,
     FISHING_TAB: FISHING_TAB,
+    ADVENTURE_SHOP_TAB: ADVENTURE_SHOP_TAB,
     ADVENTURE_DIMS: ADVENTURE_DIMS,
     normalizeDim: normalizeDim,
     isAdventureDim: isAdventureDim,
