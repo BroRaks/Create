@@ -2739,18 +2739,19 @@
     { h: '텔포비석', b: '이동에 경험치가 들지 않습니다.' },
     { h: '지도', b: '메뉴 › 지도 · /대륙지도 · /지도 로 RRPG 대륙 지도를 엽니다.' }
   ]
-  var KEYS = [
-    { k: '`', b: '그룹 보이스 UI 열기' },
-    { k: 'G', b: '그룹 보이스 입력 모드 토글' },
-    { k: 'P', b: '파티 보이스 입력 모드 토글' },
-    { k: 'T', b: '영토 보호 화면 열기' },
-    { k: 'N', b: '마이크 음소거 (Plasmo Voice)' },
-    { k: 'J / H', b: '제트팩 켜기·끄기 / 호버 모드' },
-    { k: 'ESC', b: '일시정지 · 빠른 메뉴' },
-    { k: '/메뉴', b: '메뉴 화면 열기' }
+  // 2027-01-02 — 10번 단축키 치트시트(KeyCheat_Client_v1.js)로 넘긴다.
+  //   예전 8줄 목록은 해제된 G 입력 모드처럼 옛 키가 섞여 있었고 검색·충돌 경고가 없었다.
+  //   이제 모험 · 생활 · 공통 탭 · 검색 · 차원별 충돌 경고를 가진 글래스 화면을 버튼으로 연다.
+  var KEYS_TIPS = [
+    { k: 'ESC', b: '일시정지 · ESC-A 런처' },
+    { k: '/단축키', b: '단축키 치트시트 열기 (모험 · 생활 · 공통 · 검색 · 충돌 경고)' }
   ]
+  var KEYCHEAT_DARK = (0xFF10151C | 0)
+  var KEYCHEAT_DARK_HOV = (0xFF16302A | 0)
+  var KEYCHEAT_EMERALD = (0xFF34D399 | 0)
+  var KEYCHEAT_EMERALD_HI = (0xFF6EE7B7 | 0)
 
-  function drawGuideBody(g, font, kind, mx, my) {
+  function drawGuideBody(g, font, kind, mx, my, pushClick) {
     var BX = 60, BY = 46, BW = 534, BH = 246
     if (!txNine(g, 'frame', 'card', BX, BY, BW, BH)) roundRect(g, BX, BY, BW, BH, 6, C.card, C.line)
     var y = BY + 14
@@ -2768,15 +2769,28 @@
         y = by + 5
       }
     } else {
-      for (var q = 0; q < KEYS.length; q++) {
-        var it = KEYS[q]
+      // 조작 안내 — 단축키 치트시트 진입
+      drawStr(g, font, '인게임 단축키를 한눈에 — 모험 · 생활 · 공통 탭으로 나눠 보고 검색합니다.', BX + 16, y, C.inkSoft, false)
+      y += 20
+      for (var q = 0; q < KEYS_TIPS.length; q++) {
+        var it = KEYS_TIPS[q]
         var kw = Math.max(26, strW(font, it.k) + 14)
         if (!txNine(g, 'frame', 'well', BX + 16, y - 3, kw, 15)) roundRect(g, BX + 16, y - 3, kw, 15, 3, C.paper, C.line)
         drawCenterStr(g, font, it.k, BX + 16 + kw / 2, y + 1, C.sageDeep, false)
         drawStr(g, font, it.b, BX + 16 + kw + 12, y, C.inkSoft, false)
-        if (q < KEYS.length - 1) dashedLine(g, BX + 16, y + 17, BW - 32, (0x446E6654 | 0))
+        if (q < KEYS_TIPS.length - 1) dashedLine(g, BX + 16, y + 17, BW - 32, (0x446E6654 | 0))
         y += 23
       }
+      // 모노 다크 글래스 진입 버튼 — 누르면 KeyCheat 화면을 바로 연다 (실패 시 /단축키)
+      var kbw = 216, kbh = 30
+      var kbx = BX + Math.round((BW - kbw) / 2), kby = BY + BH - 62
+      var kbtw = strW(font, '단축키 치트시트 열기')
+      var kbtx = kbx + Math.round((kbw - kbtw) / 2)
+      var kbhov = hit(mx, my, kbx, kby, kbw, kbh)
+      // 에메랄드 1px 테두리 + 모노 다크 글래스 배경
+      roundRect(g, kbx, kby, kbw, kbh, 6, kbhov ? KEYCHEAT_DARK_HOV : KEYCHEAT_DARK, kbhov ? KEYCHEAT_EMERALD_HI : KEYCHEAT_EMERALD)
+      drawStr(g, font, '단축키 치트시트 열기', kbtx, kby + 11, kbhov ? KEYCHEAT_EMERALD_HI : (0xFFF2F5FA | 0), false)
+      if (pushClick) pushClick(kbx, kby, kbw, kbh, 'keycheat:open')
     }
   }
 
@@ -2802,6 +2816,18 @@
     try { mc.player.connection.sendCommand(c); return true } catch (e) {}
     try { mc.player.connection.sendUnsignedCommand(c); return true } catch (e2) {}
     return false
+  }
+
+  function openKeyCheat() {
+    try {
+      var kcMc = (typeof global !== 'undefined' && global) ? global.MenuCore : null
+      if (kcMc && kcMc.cli && typeof kcMc.cli.openKeyCheat === 'function') {
+        if (kcMc.cli.openKeyCheat()) return true
+      }
+    } catch (eKC) { console.error(logTag + '단축키 치트시트 열기 실패: ' + eKC) }
+    // 다리가 없으면 /단축키 명령으로 연다 (KeyCheat_Server_v1.js → keycheat:open)
+    closeScreenNow()
+    return runCommand('단축키')
   }
 
   function closeScreenNow() {
@@ -4475,7 +4501,7 @@
             else if (k === 'stats') drawStatsBody(g, font, vmx, vmy, pushClick)
             else if (k === 'skill') drawSkillFallbackBody(g, font)
             else if (k === 'codex') drawCodexBody(g, font, vmx, vmy)
-            else if (k === 'rules' || k === 'keys') drawGuideBody(g, font, k, vmx, vmy)
+            else if (k === 'rules' || k === 'keys') drawGuideBody(g, font, k, vmx, vmy, pushClick)
           }
         } catch (eDraw) {
           console.error(logTag + '그리기 오류(' + k + '): ' + eDraw)
@@ -4504,6 +4530,7 @@
               return true
             }
             if (act === 'back') { playSfxSet('tab'); openScreen('menu'); return true }
+            if (act === 'keycheat:open') { playSfxSet('click'); openKeyCheat(); return true }
             if (act.indexOf('stsub:') === 0) {
               playSfxSet('tab')
               var subPick = act.substring(6)
