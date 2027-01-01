@@ -7,8 +7,8 @@
 //   공허의 꽃 전용 데이터(보스 이름/설명 · 입장 레벨 15/20/20 · 난이도 쉬움/보통/어려움 3탭 · 보상 · 파티 인원 · 제한 시간 6분 · [입장하기]/[닫기])에 맞췄다.
 //   ※ 공허의 꽃은 입장료·일일 횟수 제한이 없다 (그 칸은 파티 인원 · 상태 표시로 바꿈).
 //   ※ 텍스처: 창/버튼/탭/슬롯은 kubejs:textures/gui/boss_dungeon/*.png 재사용 · 히어로 일러스트는 kubejs:textures/gui/boss_void/hero_voidblossom.png
-//   ⏳ 2027-01-01 (추가 22번) — 보스 재도전 쿨타임 실시간 배너: 서버 rpg:boss_void_ui 의 cooldownMs(남은 ms) · cooldown(초) · cooldownTotalMs 를 받아
-//      입장 버튼 바로 위에 '재도전까지 42초 / 1분 05초' 카운트다운 배너 + 남은 비율 막대를 그리고, 쿨타임 동안은 입장 버튼을 비활성(회색)으로 잠근다.
+//   ⏳ 2027-01-01 (추가 22번 · 버튼 안 통합) — 보스 재도전 쿨타임 카운트다운: 서버 rpg:boss_void_ui 의 cooldownMs(남은 ms) · cooldown(초) · cooldownTotalMs 를 받아
+//      쿨타임 동안 비활성 입장 버튼([재정비 중] 회색 버튼) 안 자체에 모래시계 아이콘 + '재정비 중 · 42초 / 1분 00초' + 하단 안쪽 2px 남은 비율 막대를 그린다(버튼 위 별도 배너 없음).
 //      재정비 띠·보상 패널 상태 문구도 같은 남은 ms 로 실시간 갱신 · 0초가 되면 refresh 1회로 서버와 해제 시각을 맞춘다.
 //   Rhino 규칙: var 만 · 화살표/템플릿 금지 · 블록 안 var 금지 · global 새 키 대입 없음(S.cli 속성만).
 (function () {
@@ -47,8 +47,7 @@
   var LOCK = { x: 14, y: 152, w: 256, h: 24 }
   var B_CLOSE = { x: 14, y: 204, w: 52, h: 24 }
   var B_PARTY = { x: 70, y: 204, w: 66, h: 24 }
-  var B_ENTER = { x: 330, y: 200, w: 96, h: 32 }
-  var CDB = { x: 326, y: 180, w: 100, h: 16 }   // ⏳ 재도전 쿨타임 카운트다운 배너 (추가 22번 · 입장 버튼 바로 위)
+  var B_ENTER = { x: 330, y: 200, w: 96, h: 32 }   // ⏳ 재도전 쿨타임 카운트다운은 이 버튼 안 자체에 그린다 (추가 22번 · 버튼 안 통합)
   var FOOT = { y: 228 }
 
   // ══════════════════════════════════════════════════════════════
@@ -416,10 +415,11 @@
     }
     return s + '초'
   }
-  function cdBannerText(now) {
+  // 버튼 안 카운트다운 문구 — '재정비 중 · 42초' / '재정비 중 · 1분 00초'
+  function cdButtonText(now) {
     var rem = cdRemainMs(now)
     if (!(rem > 0)) return ''
-    return '재도전까지 ' + fmtCd(rem)
+    return '재정비 중 · ' + fmtCd(rem)
   }
   function cdStripText(now) {
     var rem = cdRemainMs(now)
@@ -437,6 +437,10 @@
   }
   function canPressEnter(now) {
     return !!st.open && !st.busy && !!st.canEnter && !(st.locked && !st.lockMine) && cdRemainMs(now) <= 0
+  }
+  // ⏳ 재정비 쿨타임이 입장 버튼을 잠근 주된 이유일 때만 버튼 안 카운트다운을 그린다 (진행 중·레벨 부족 등 다른 사유가 먼저면 그 라벨 유지)
+  function cdButtonActive(now) {
+    return cdRemainMs(now) > 0 && enterLabel(now) === '재정비 중'
   }
   function myPowerColor() {
     if (st.myPower >= st.recPower) return C.greenLt
@@ -671,33 +675,46 @@
     if (tw2 > w - 13) sc = Math.max(0.6, sc * (w - 13) / tw2)
     drawStrScaled(g, font, txt, x + Math.round((w - textW(font, txt, sc)) / 2), y + Math.round((h - 8 * sc) / 2), sc, red ? 0xFFFFD9D9 | 0 : C.gold, false)
   }
-  // ⏳ 재도전 쿨타임 배너 — 입장 버튼 바로 위 (x326..426 · y180..196). 남은 ms 가 있을 때만 그린다.
-  function drawCooldownBanner(g, font, now) {
-    var rem = cdRemainMs(now)
-    if (!(rem > 0)) return
-    var txt = cdBannerText(now)
-    var x = CDB.x, y = CDB.y, w = CDB.w, h = CDB.h
-    // 모노 다크 글래스 톤 — 짙은 먹빛 바탕(RGB 20/16/12 ≥ 5 · 순수 검정 아님) + 골드 테두리 + 모래시계 아이콘
-    roundRect(g, x, y, w, h, 3, (0xF514100C | 0), C.goldDk)
-    var ix = x + 6, iy = y + 4
-    fillRect(g, ix, iy, 6, 1, C.gold)
-    fillRect(g, ix + 1, iy + 1, 4, 1, C.gold)
-    fillRect(g, ix + 2, iy + 2, 2, 1, C.gold)
-    fillRect(g, ix + 2, iy + 3, 2, 1, C.gold)
-    fillRect(g, ix + 1, iy + 4, 4, 1, C.gold)
-    fillRect(g, ix, iy + 5, 1, 1, C.gold)
-    fillRect(g, ix + 5, iy + 5, 1, 1, C.gold)
-    fillRect(g, ix, iy + 6, 6, 1, C.gold)
-    // 남은 쿨타임 비율 막대 (하단 2px · 서버 cooldownTotalMs 대비)
-    var total = st.cooldownTotalMs > 0 ? st.cooldownTotalMs : 60000
-    var ratio = Math.max(0, Math.min(1, rem / total))
-    fillRect(g, x + 4, y + h - 4, w - 8, 2, (0x55C4AA56 | 0))
-    var bw = Math.round((w - 8) * ratio)
-    if (bw > 0) fillRect(g, x + 4, y + h - 4, bw, 2, C.gold)
-    var sc = 0.8
+  // ⏳ 2027-01-01 (추가 22번 · 버튼 안 통합) — 입장 버튼 안 카운트다운
+  //   쿨타임으로 잠긴 [재정비 중] 비활성 버튼 안 자체에 모래시계(6×7) + '재정비 중 · 42초 / 1분 00초' + 하단 안쪽 2px 남은 비율 막대를 그린다.
+  //   버튼 위에 따로 떠 있던 배너 박스는 없앴다 — 버튼 박스(B_ENTER)와 바깥 레이아웃은 그대로.
+  function drawEnterButton(g, font, mx, my, now, enabled) {
+    var x = B_ENTER.x, y = B_ENTER.y, w = B_ENTER.w, h = B_ENTER.h
+    var hov = hit(mx, my, x, y, w, h)
+    if (!cdButtonActive(now)) {
+      drawBtn(g, font, x, y, w, h, enterLabel(now), hov, !enabled, true, 0.95)
+      return
+    }
+    // 비활성 입장 버튼 몸통(기존 btnDisabled 텍스처/폴백 그대로 · 라벨은 아래에서 직접 그린다)
+    drawBtn(g, font, x, y, w, h, '', hov, true, true, 0.95)
+    var txt = cdButtonText(now)
+    var sc = 0.75
+    var maxTextW = w - 8 - 6 - 2   // 좌우 여백 4 · 모래시계 6 · 간격 2
     var tw2 = textW(font, txt, sc)
-    if (tw2 > w - 20) sc = Math.max(0.55, sc * (w - 20) / tw2)
-    drawCenter(g, font, txt, x + 14 + (w - 18) / 2, y + Math.round((h - 4 - 8 * sc) / 2), sc, C.gold, false)
+    if (tw2 > maxTextW) sc = Math.max(0.5, sc * maxTextW / tw2)
+    tw2 = textW(font, txt, sc)
+    var totalW = 6 + 2 + tw2
+    var gx = Math.round(x + (w - totalW) / 2)
+    var cy = y + (h - 4) / 2      // 하단 진행 바(2px)를 뺀 버튼 안쪽 세로 중앙
+    var gy = Math.round(cy - 3.5)
+    // 모래시계 아이콘 (6×7 · 올리브 진한 먹색 — 비활성 베이지 버튼 위에서 또렷하게)
+    fillRect(g, gx, gy, 6, 1, C.oliveDk)
+    fillRect(g, gx + 1, gy + 1, 4, 1, C.oliveDk)
+    fillRect(g, gx + 2, gy + 2, 2, 1, C.oliveDk)
+    fillRect(g, gx + 2, gy + 3, 2, 1, C.oliveDk)
+    fillRect(g, gx + 1, gy + 4, 4, 1, C.oliveDk)
+    fillRect(g, gx, gy + 5, 1, 1, C.oliveDk)
+    fillRect(g, gx + 5, gy + 5, 1, 1, C.oliveDk)
+    fillRect(g, gx, gy + 6, 6, 1, C.oliveDk)
+    // 카운트다운 문구 — 버튼 안 중앙 정렬 (진한 먹색)
+    drawStrScaled(g, font, txt, gx + 8, Math.round(cy - (8 * sc) / 2), sc, C.inkStrong, false)
+    // 버튼 하단 안쪽 2px 진행 바 — 남은 쿨타임 비율(서버 cooldownTotalMs 대비)만큼 올리브로 채운다
+    var total = st.cooldownTotalMs > 0 ? st.cooldownTotalMs : 60000
+    var ratio = Math.max(0, Math.min(1, cdRemainMs(now) / total))
+    var bx = x + 3, bw = w - 6, by = y + h - 4
+    fillRect(g, bx, by, bw, 2, (0x55261E12 | 0))
+    var fw = Math.round(bw * ratio)
+    if (fw > 0) fillRect(g, bx, by, fw, 2, C.olive)
   }
   function drawBottom(g, font, mx, my, now) {
     // 하단 바 배경 — 불투명한 따뜻한 베이지 띠 (미리보기·인게임 모두 같은 색) 위에 진한 먹색 글씨
@@ -710,12 +727,10 @@
     clickPool.push({ x: B_PARTY.x, y: B_PARTY.y, w: B_PARTY.w, h: B_PARTY.h, kind: 'party' })
     // 제한 시간 안내 (입장료·일일 횟수 없음 — 공허의 꽃은 상시 개방)
     drawRight(g, font, '제한 시간 ' + fmtTime(st.limitSec), B_ENTER.x - 8, 204, 0.9, C.inkStrong, false)
-    // 입장 버튼
+    // 입장 버튼 — 쿨타임 중이면 비활성 버튼 안 자체에 모래시계+카운트다운+하단 진행 바를 그린다
     var enabled = canPressEnter(now)
-    drawBtn(g, font, B_ENTER.x, B_ENTER.y, B_ENTER.w, B_ENTER.h, enterLabel(now), hit(mx, my, B_ENTER.x, B_ENTER.y, B_ENTER.w, B_ENTER.h), !enabled, true, 0.95)
+    drawEnterButton(g, font, mx, my, now, enabled)
     clickPool.push({ x: B_ENTER.x, y: B_ENTER.y, w: B_ENTER.w, h: B_ENTER.h, kind: 'enter' })
-    // ⏳ 재도전 쿨타임 배너 — 입장 버튼 바로 위에 얹는다 (버튼·안내문을 가리지 않는다)
-    drawCooldownBanner(g, font, now)
     // 꼬리말
     drawCenter(g, font, '파티원 16블록 안 자동 동반 · 처치·전멸·시간 종료 시 입장했던 자리로 복귀', W / 2, FOOT.y, 0.72, C.inkFaint, false)
   }
@@ -852,17 +867,18 @@
       lockText: lockText,
       cdRemainMs: cdRemainMs,
       fmtCd: fmtCd,
-      cdBannerText: cdBannerText,
+      cdButtonText: cdButtonText,
+      cdButtonActive: cdButtonActive,
       cdStripText: cdStripText,
       enterLabel: enterLabel,
       canPressEnter: canPressEnter,
       handleClick: handleClick,
       isOpen: function () { return !!(currentScreen && mc.screen === currentScreen) },
       clicks: function () { return clickPool.slice() },
-      boxes: { close: B_CLOSE, party: B_PARTY, enter: B_ENTER, cdBanner: CDB, tab: TAB, hero: HERO, rew: REW, lock: LOCK },
+      boxes: { close: B_CLOSE, party: B_PARTY, enter: B_ENTER, tab: TAB, hero: HERO, rew: REW, lock: LOCK },
       design: { W: W, H: H }
     }
   }
 
-  console.info(TAG + '클라이언트 준비 완료 (「공허의 꽃」 입장 UI v1 · 베이지 & 올리브 · 난이도 쉬움/보통/어려움 3탭 · 진행 중 · 남은 시간 표시 · ⏳ 재도전 쿨타임 실시간 배너)')
+  console.info(TAG + '클라이언트 준비 완료 (「공허의 꽃」 입장 UI v1 · 베이지 & 올리브 · 난이도 쉬움/보통/어려움 3탭 · 진행 중 · 남은 시간 표시 · ⏳ 재도전 쿨타임 버튼 내 카운트다운)')
 })()
