@@ -13,8 +13,8 @@
 //   · Space 조작(2026-12-26): 미니게임 중·종료 직후 Space 를 뗄 때까지 keyJump 클릭 대기열·눌림 상태를 비워 점프가 새지 않는다.
 //   · 미니게임 중에는 InteractionKeyMappingTriggered 를 취소해 낚싯대를 다시 던지거나 블록을 캐지 못하게 막는다.
 //   · 채팅/인벤토리 등 화면이 열리면 fishing:minigame_cancel 을 보내 세션을 안전 종료한다.
-//   · 장비 미니 배지(2027-01-01 · 18번): 게이지 바로 위에 현재 낚싯대(Lv·이름) · 미끼(종류·잔여) · 장착 파츠 · 이번 입질에 실제 적용된
-//     효과(포획·충전·감쇠 % · 줄 끊김 방지)를 컴팩트 칩 줄로 보여 준다. 실제 패킷 값만 사용하고 미니게임 중에만 그린다.
+//   · 장비 미니 배지(2027-01-01 · 18번 · 모노 다크 글래스 리디자인): 게이지 바로 위에 현재 낚싯대(Lv·이름) · 미끼(종류·잔여) · 장착 파츠 · 이번 입질에 실제 적용된
+//     효과(포획·충전·감쇠 % · 줄 끊김 방지)를 반투명 다크 글래스 2줄 스트립(1px 하이라이트 보더 · 세로 구분자 · 컬러 도트)으로 보여 준다. 실제 패킷 값만 사용하고 미니게임 중에만 그린다.
 //
 // ── 툴팁 ─────────────────────────────────────────────────────────
 //   · kubejs:fish_* → 등급·크기·무게·판정·판매가·기록 배지
@@ -1101,19 +1101,32 @@
   //   메달리온 D=round(sh×0.105) · medCy=round(sh×0.571) · 라벨 y=sh×0.369 · 안내 y=sh×0.641
   //   그리기 순서: track → fill(왼쪽 끝~커서) → zone(capL/mid/capR) → needle → medallion(base→track→atlas→hook) → 라벨 → 안내
   //   유지=금빛 존·아크 + 흰 바늘 + 에메랄드 필 / 이탈=코랄 톤 / 준비(0.6초)=라벨 72%·안내 '곧 입질이 시작됩니다...'
-  // ── 장비 미니 배지 (2027-01-01 · 18번) — 게이지 바로 위, 바늘 위 끝과 겹치지 않는 자리 ─────────────
+  // ── 장비 미니 배지 (2027-01-01 · 18번 → 모노 다크 글래스 리디자인) — 게이지 바로 위, 바늘 위 끝과 겹치지 않는 자리 ──
   //   실제 패킷 값만 표시한다(가짜 효과·없는 수치 0):
   //     · fishing:minigame_start → rodLevel · rodName · baitName · baitLeft
   //     · fishing:minigame_round → mods.boxMult · chargeMult · decayMult · lineSave (이번 입질에 실제로 적용된 배율)
   //     · fishing:rod_state.partsEquip · fishing:player_parts → 현재 장착 파츠(찌·릴·낚싯줄·바늘)
-  //   · drawMinigame 의 HudEdit pose 안에서 그리므로 숨김 토글·이동·배율을 게이지와 똑같이 따른다.
+  //   · 모노 다크 글래스(ESC-A · CH-B · PF-A 계열): 옵시디언 반투명 유리 바탕(rgb 14,18,25 · α 0.68) + 1px 흰색 하이라이트 보더·
+  //     상단 광택 + 은은한 라운드 + 1px 세로 구분자 · 작은 컬러 도트(역할·등급·효과) · 라벨(소프트 그레이)+값(화이트/민트/골드) 타이포.
+  //   · 완전 검정(rgb<4) 금지: 바탕·그림자까지 모든 색의 RGB ≥ 5 → 밝은 바다/설원 위에서도 검정 뭉개짐 없이 또렷하게 읽힌다.
+  //   · 텍스처 없이 fillRect + 글자만 사용 · drawMinigame 의 HudEdit pose 안에서 그려 숨김·이동·배율을 게이지와 똑같이 따른다.
   //   · 미니게임(mg) 중에만 호출된다 — 결과 배너·대회 현황·평상시 HUD 에는 그리지 않는다.
   // ══════════════════════════════════════════════════════════
-  var BADGE_BG = (0xE81B1915 | 0)
-  var BADGE_BG2 = (0x552A2720 | 0)
-  var BADGE_EDGE = (0xFF4E5632 | 0)
-  var BADGE_SHADOW = (0x77000000 | 0)
-  var BADGE_ROLE_COL = { bobber: (0xFFFF9A8A | 0), reel: (0xFFF2C94C | 0), line: (0xFF9CE8F0 | 0), hook: (0xFFE6E0D0 | 0) }
+  var BD_BODY = (0xAD0E1219 | 0)       // 옵시디언 유리 바탕 rgb(14,18,25) α 0.68 — 반투명
+  var BD_SHADOW = (0x4D0E121C | 0)     // 아래 1px 소프트 그림자 rgb(14,18,28) α 0.30
+  var BD_SHEEN = (0x24FFFFFF | 0)      // 상단 1px 유리 광택 (흰색 α 0.14)
+  var BD_REFLECT = (0x0CFFFFFF | 0)    // 하단 1px 은은한 반사 (흰색 α 0.05)
+  var BD_BORDER = (0x38FFFFFF | 0)     // 1px 외곽 하이라이트 보더 (흰색 α 0.22)
+  var BD_DIVIDER = (0x26FFFFFF | 0)    // 1px 세로 구분자 (흰색 α 0.15)
+  var BD_WHITE = (0xFFF5F7FA | 0)      // 값·장비 이름
+  var BD_SOFT = (0xFFD5DCE8 | 0)       // 라벨·단위 (밝은 배경에서도 읽히는 소프트 그레이)
+  var BD_GOLD = (0xFFF8D48C | 0)       // 낚싯대 Lv · 강조
+  var BD_MINT_DOT = (0xFF6EE7B7 | 0)
+  var BD_MINT_TX = (0xFFB5F5D8 | 0)    // 좋은 효과 값
+  var BD_RED_DOT = (0xFFFF9C9C | 0)
+  var BD_RED_TX = (0xFFFFCECE | 0)     // 나쁜 효과 값
+  var BD_AQUA = (0xFF8FE2FF | 0)
+  var BD_ROLE_DOT = { bobber: (0xFFFF9E94 | 0), reel: (0xFFF2C879 | 0), line: (0xFF8FE2FF | 0), hook: (0xFFE6E0D0 | 0) }
   function badgePct(v) {
     var n = Math.round((Number(v) - 1) * 100)
     if (!isFinite(n) || n === 0) return ''
@@ -1126,16 +1139,16 @@
         for (var i = 0; i < arr.length; i++) {
           if (String(arr[i].name) === String(name)) {
             var t = Math.floor(Number(arr[i].tier) || 1)
-            if (t >= 5) return C.mythic
-            if (t === 4) return (0xFFE8A04C | 0)
-            if (t === 3) return C.waterHi
-            if (t === 2) return C.gold
-            return C.green
+            if (t >= 5) return (0xFFD8A8FF | 0)
+            if (t === 4) return (0xFFFFC078 | 0)
+            if (t === 3) return BD_AQUA
+            if (t === 2) return BD_GOLD
+            return (0xFF7FE3A8 | 0)
           }
         }
       }
     } catch (e0) {}
-    return C.water
+    return BD_AQUA
   }
   // 장착 파츠 base — rod_state.partsEquip(4종 전부) 우선, 없으면 player_parts 로 받은 찌·줄·바늘
   function badgePartBase(kind, m) {
@@ -1145,20 +1158,21 @@
     if (badgeSelfParts && badgeSelfParts[kind]) return String(badgeSelfParts[kind])
     return ''
   }
+  // 배지 세그먼트 — runs(색이 다른 글자 조각) + dot(작은 컬러 도트). 실제 패킷 값만.
   function gearBadgeChips(m) {
     var chips = []
     var i
     var rl = Math.floor(Number(m.rodLevel) || 0)
     var rn = String(m.rodName === undefined || m.rodName === null ? '' : m.rodName)
-    if (rl >= 1 && rn) chips.push({ text: 'Lv.' + String(rl) + ' ' + rn, accent: C.gold, col: C.cream })
-    else if (rn) chips.push({ text: rn, accent: C.gold, col: C.cream })
+    if (rl >= 1 && rn) chips.push({ runs: [{ s: 'Lv.' + String(rl), col: BD_GOLD }, { s: ' ', col: BD_GOLD }, { s: rn, col: BD_WHITE }], dot: BD_GOLD })
+    else if (rn) chips.push({ runs: [{ s: rn, col: BD_WHITE }], dot: BD_GOLD })
     var bn = String(m.baitName === undefined || m.baitName === null ? '' : m.baitName)
     if (bn) {
       var bl = Math.floor(Number(m.baitLeft) || 0)
-      var btxt = bl > 0 ? (bn + ' ×' + String(bl)) : (bn + ' · 마지막')
-      chips.push({ text: btxt, accent: badgeBaitColor(bn), col: C.cream })
+      if (bl > 0) chips.push({ runs: [{ s: bn, col: BD_WHITE }, { s: ' ×' + String(bl), col: BD_SOFT }], dot: badgeBaitColor(bn) })
+      else chips.push({ runs: [{ s: bn, col: BD_WHITE }, { s: ' · 마지막', col: BD_GOLD }], dot: badgeBaitColor(bn) })
     } else {
-      chips.push({ text: '미끼 없음', accent: C.greyDk, col: C.grey })
+      chips.push({ runs: [{ s: '미끼 없음', col: BD_SOFT }], dot: (0xFF8C97A9 | 0) })
     }
     var kinds = ['bobber', 'reel', 'line', 'hook']
     for (i = 0; i < kinds.length; i++) {
@@ -1169,27 +1183,27 @@
       try { def = F.partOf(base) } catch (eP) { def = null }
       var pname = def ? String(def.name || '') : ''
       if (!pname) continue
-      chips.push({ text: pname, accent: BADGE_ROLE_COL[kd] || C.cream, col: C.cream })
+      chips.push({ runs: [{ s: pname, col: BD_WHITE }], dot: BD_ROLE_DOT[kd] || BD_WHITE })
     }
     var mods = m.rawMods || m.mods || null
     if (mods) {
       var pb = badgePct(mods.boxMult)
       if (pb) {
         var gb = pb.charAt(0) === '+'
-        chips.push({ text: '포획 ' + pb, accent: gb ? C.greenHi : GUIDE_CORAL, col: gb ? C.greenHi : GUIDE_CORAL })
+        chips.push({ runs: [{ s: '포획 ', col: BD_SOFT }, { s: pb, col: gb ? BD_MINT_TX : BD_RED_TX }], dot: gb ? BD_MINT_DOT : BD_RED_DOT })
       }
       var pc = badgePct(mods.chargeMult)
       if (pc) {
         var gc = pc.charAt(0) === '+'
-        chips.push({ text: '충전 ' + pc, accent: gc ? C.greenHi : GUIDE_CORAL, col: gc ? C.greenHi : GUIDE_CORAL })
+        chips.push({ runs: [{ s: '충전 ', col: BD_SOFT }, { s: pc, col: gc ? BD_MINT_TX : BD_RED_TX }], dot: gc ? BD_MINT_DOT : BD_RED_DOT })
       }
       var pd = badgePct(mods.decayMult)
       if (pd) {
         var gd = pd.charAt(0) !== '+'
-        chips.push({ text: '감쇠 ' + pd, accent: gd ? C.greenHi : GUIDE_CORAL, col: gd ? C.greenHi : GUIDE_CORAL })
+        chips.push({ runs: [{ s: '감쇠 ', col: BD_SOFT }, { s: pd, col: gd ? BD_MINT_TX : BD_RED_TX }], dot: gd ? BD_MINT_DOT : BD_RED_DOT })
       }
       var ls = Math.floor(Number(mods.lineSave) || 0)
-      if (ls > 0) chips.push({ text: '줄 끊김 방지 ' + String(ls) + '회', accent: C.waterHi, col: C.greenHi })
+      if (ls > 0) chips.push({ runs: [{ s: '줄 끊김 방지 ', col: BD_SOFT }, { s: String(ls) + '회', col: BD_MINT_TX }], dot: BD_AQUA })
     }
     return chips
   }
@@ -1215,70 +1229,144 @@
       if (pushed) { try { pose.popPose() } catch (e3) {} }
     }
   }
+  // ── 모노 다크 글래스 판 그리기 (PF-A pfRound/pfRing 과 같은 행 단위 방식 · 텍스처 0) ──
+  function badgeRowInset(i, h, r) {
+    if (r <= 0) return 0
+    var rr = Math.min(r, h / 2)
+    var dy = 0
+    if (i < rr) dy = rr - (i + 0.5)
+    else if (i >= h - rr) dy = (i + 0.5) - (h - rr)
+    else return 0
+    var t = rr * rr - dy * dy
+    if (t <= 0) return rr
+    return rr - Math.sqrt(t)
+  }
+  function badgeRound(g, x, y, w, h, r, col) {
+    x = Math.round(x); y = Math.round(y); w = Math.round(w); h = Math.round(h)
+    if (w <= 0 || h <= 0) return
+    var rad = Math.max(0, Math.min(Number(r) || 0, w / 2, h / 2))
+    if (rad < 0.75) { fillRect(g, x, y, w, h, col); return }
+    for (var i = 0; i < h; i++) {
+      var ins = Math.round(badgeRowInset(i, h, rad))
+      if (w - ins * 2 <= 0) continue
+      fillRect(g, x + ins, y + i, w - ins * 2, 1, col)
+    }
+  }
+  function badgeRing(g, x, y, w, h, r, t, col) {
+    x = Math.round(x); y = Math.round(y); w = Math.round(w); h = Math.round(h)
+    if (w <= 0 || h <= 0) return
+    var th = Math.max(1, Math.round(Number(t) || 1))
+    var rad = Math.max(0, Math.min(Number(r) || 0, w / 2, h / 2))
+    if (rad < 0.75) {
+      fillRect(g, x, y, w, th, col); fillRect(g, x, y + h - th, w, th, col)
+      fillRect(g, x, y, th, h, col); fillRect(g, x + w - th, y, th, h, col)
+      return
+    }
+    var ih = h - th * 2
+    var iw = w - th * 2
+    var irad = Math.max(0, rad - th)
+    for (var i = 0; i < h; i++) {
+      var o = Math.round(badgeRowInset(i, h, rad))
+      var j = i - th
+      var hasIn = (j >= 0 && j < ih && iw > 0)
+      var a0 = x + o
+      var a1 = x + w - o
+      if (!hasIn) { fillRect(g, a0, y + i, a1 - a0, 1, col); continue }
+      var oi = Math.round(badgeRowInset(j, ih, irad))
+      var b0 = x + th + oi
+      var b1 = x + w - th - oi
+      if (b0 > a0) fillRect(g, a0, y + i, b0 - a0, 1, col)
+      if (a1 > b1) fillRect(g, b1, y + i, a1 - b1, 1, col)
+    }
+  }
+  // 작은 컬러 마커 — PF-A 섹션 사각 마커와 같은 3px / 2px 고체 사각, (x, y) 왼쪽 위 기준
+  function badgeDot(g, x, y, d, col) {
+    if (d >= 3) fillRect(g, x, y, 3, 3, col)
+    else fillRect(g, x, y, 2, 2, col)
+  }
   function drawGearBadges(g, font, sw, sh, m, demoM) {
     if (!m) return false
     var chips = gearBadgeChips(m)
     if (!chips || chips.length < 1) return false
     var bs = clampNum(sh * 0.00265, 0.62, 1.1)
-    var padX = Math.max(3, Math.round(4 * bs))
-    var gapX = Math.max(2, Math.round(4 * bs))
-    var gapY = Math.max(1, Math.round(2 * bs))
-    var lineH = Math.ceil(9 * bs)
-    var chipH = lineH + 4
+    var padY = Math.max(3, Math.round(3 * bs))
+    var glyphH = Math.ceil(8 * bs)
+    var stripH = glyphH + padY * 2
+    var dotD = Math.max(2, Math.round(3 * bs))
+    var dotGap = Math.max(2, Math.round(2 * bs))
+    var stripPad = Math.max(4, Math.round(5 * bs))
+    var divGap = Math.max(2, Math.round(3 * bs))
+    var divW = divGap * 2 + 1
+    var gapY = Math.max(2, Math.round(2 * bs))
+    var rad = Math.max(2, Math.min(5, Math.round(stripH * 0.30)))
+    var divH = Math.max(4, glyphH - 2)
+    var divY = Math.floor((stripH - divH) / 2)
     var barW = clampNum(Math.round(sw * 0.478), 200, 480)
     var maxW = Math.round(barW * 1.6)
     if (maxW < 230) maxW = 230
     if (maxW > sw - 8) maxW = sw - 8
     if (maxW < 120) return false
+    var contentLimit = maxW - stripPad * 2
+    // 세그먼트 폭 — 도트 + 글자 조각 폭 합. 한 세그먼트가 가용 폭을 넘으면 그 세그먼트만 축소
+    var segs = []
+    var i, k
+    for (i = 0; i < chips.length; i++) {
+      var ch = chips[i]
+      var rawW = 0
+      for (k = 0; k < ch.runs.length; k++) {
+        ch.runs[k].w0 = tw(font, ch.runs[k].s)
+        rawW += ch.runs[k].w0
+      }
+      if (!(rawW > 0)) continue
+      var sc = bs
+      var avail = contentLimit - dotD - dotGap
+      if (rawW * sc > avail && avail > 0) {
+        sc = avail / rawW
+        if (sc < 0.4) sc = 0.4
+      }
+      ch.sc = sc
+      ch.w = dotD + dotGap + Math.ceil(rawW * sc)
+      segs.push(ch)
+    }
+    if (segs.length < 1) return false
+    // 줄 나눔 — 구분자(divGap+1px+divGap) 포함 폭으로 채운다
     var rows = []
     var cur = []
     var curW = 0
-    var i
-    for (i = 0; i < chips.length; i++) {
-      var ch = chips[i]
-      var twp = tw(font, ch.text)
-      if (!(twp > 0)) continue
-      var sc = bs
-      var cw = 5 + Math.ceil(twp * sc) + padX
-      if (cw > maxW) {
-        sc = (maxW - 5 - padX) / twp
-        if (sc < 0.4) sc = 0.4
-        cw = 5 + Math.ceil(twp * sc) + padX
-        if (cw > maxW) cw = maxW
-      }
-      ch.w = cw
-      ch.sc = sc
-      if (cur.length > 0 && curW + gapX + cw > maxW) {
+    for (i = 0; i < segs.length; i++) {
+      var sg = segs[i]
+      var addW = (cur.length > 0 ? divW : 0) + sg.w
+      if (cur.length > 0 && curW + addW > contentLimit) {
         rows.push({ items: cur, w: curW })
         cur = []
         curW = 0
+        addW = sg.w
       }
-      if (cur.length > 0) curW += gapX
-      cur.push(ch)
-      curW += cw
+      cur.push(sg)
+      curW += addW
     }
     if (cur.length > 0) rows.push({ items: cur, w: curW })
-    if (rows.length < 1) return false
-    // 두 줄로 넘어갈 때는 한쪽에 외톨이 칩이 쏠리지 않게 균형 잡힌 분할점을 고른다(예: 7+1 → 5+3)
-    if (rows.length === 2 && chips.length > 2) {
+    // 두 줄이면 한쪽에 외톨이 세그먼트가 쏠리지 않게 균형 분할 (양쪽 모두 가용 폭 이하일 때만)
+    if (rows.length === 2 && segs.length > 2) {
       var best = null
+      var prefix = []
       var acc = 0
-      var k2, j2, wA, wB, bal
-      for (k2 = 0; k2 < chips.length - 1; k2++) {
-        if (k2 > 0) acc += gapX
-        acc += chips[k2].w
-        wA = acc
-        wB = 0
-        for (j2 = k2 + 1; j2 < chips.length; j2++) {
-          if (j2 > k2 + 1) wB += gapX
-          wB += chips[j2].w
-        }
-        if (wA > maxW || wB > maxW) continue
+      for (i = 0; i < segs.length; i++) {
+        if (i > 0) acc += divW
+        acc += segs[i].w
+        prefix.push(acc)
+      }
+      var totalC = prefix[segs.length - 1]
+      var k2, wA, wB, bal
+      for (k2 = 0; k2 < segs.length - 1; k2++) {
+        wA = prefix[k2]
+        wB = totalC - prefix[k2] - divW
+        if (wA > contentLimit || wB > contentLimit) continue
         bal = Math.abs(wA - wB)
         if (best === null || bal < best.bal) best = { k: k2, wA: wA, wB: wB, bal: bal }
       }
       if (best) {
-        rows = [{ items: chips.slice(0, best.k + 1), w: best.wA }, { items: chips.slice(best.k + 1), w: best.wB }]
+        rows = [{ items: segs.slice(0, best.k + 1), w: best.wA }, { items: segs.slice(best.k + 1), w: best.wB }]
       }
     }
     // 바늘 위 끝 — minigameBounds 와 같은 식. 배지 줄은 이 위(topY 위)에만 그린다 → 게이지·바늘·메달리온·안내문과 겹침 0
@@ -1286,34 +1374,45 @@
     var barCy = Math.round(sh * 0.471)
     var needleH = barH * (168 / 64)
     var topY = Math.round(barCy - needleH / 2)
-    var gapTop = Math.max(3, Math.round(4 * bs))
+    var gapTop = Math.max(4, Math.round(5 * bs))
     var maxH = topY - gapTop - 2
-    while (rows.length > 1 && (rows.length * chipH + (rows.length - 1) * gapY) > maxH) rows.pop()
-    var totalH = rows.length * chipH + (rows.length - 1) * gapY
+    while (rows.length > 1 && (rows.length * stripH + (rows.length - 1) * gapY) > maxH) rows.pop()
+    var totalH = rows.length * stripH + (rows.length - 1) * gapY
     if (totalH > maxH) return false
     var y0 = topY - gapTop - totalH
     if (y0 < 2) return false
-    var r, c, cx, cy, items, item, rx
+    var r, c, rx, ry, rowW, items, item, cx, dx, tx, ty, run, dotTop, innerX, innerW
     for (r = 0; r < rows.length; r++) {
       items = rows[r].items
-      rx = Math.round(sw / 2 - rows[r].w / 2)
+      rowW = rows[r].w + stripPad * 2
+      rx = Math.round(sw / 2 - rowW / 2)
       if (rx < 2) rx = 2
-      if (rx + rows[r].w > sw - 2) rx = sw - 2 - rows[r].w
-      cy = y0 + r * (chipH + gapY)
-      cx = rx
+      if (rx + rowW > sw - 2) rx = sw - 2 - rowW
+      ry = y0 + r * (stripH + gapY)
+      // 1px 아래 소프트 그림자 → 옵시디언 반투명 유리판(라운드) → 상단 광택·하단 반사 → 1px 하이라이트 보더
+      badgeRound(g, rx, ry + 1, rowW, stripH, rad, BD_SHADOW)
+      badgeRound(g, rx, ry, rowW, stripH, rad, BD_BODY)
+      innerX = rx + rad + 1
+      innerW = rowW - (rad + 1) * 2
+      if (innerW > 0) {
+        fillRect(g, innerX, ry + 1, innerW, 1, BD_SHEEN)
+        fillRect(g, innerX, ry + stripH - 2, innerW, 1, BD_REFLECT)
+      }
+      badgeRing(g, rx, ry, rowW, stripH, rad, 1, BD_BORDER)
+      cx = rx + stripPad
       for (c = 0; c < items.length; c++) {
         item = items[c]
-        // 그림자 1px + 반투명 다크 글래스 칩 + 올리브 테두리 + 왼쪽 색띠(역할·효과 색)
-        fillRect(g, cx + 1, cy + 1, item.w, chipH, BADGE_SHADOW)
-        fillRect(g, cx, cy, item.w, chipH, BADGE_BG)
-        fillRect(g, cx + 1, cy + 1, item.w - 2, 1, BADGE_BG2)
-        fillRect(g, cx, cy, item.w, 1, BADGE_EDGE)
-        fillRect(g, cx, cy + chipH - 1, item.w, 1, C.borderDk)
-        fillRect(g, cx, cy, 1, chipH, BADGE_EDGE)
-        fillRect(g, cx + item.w - 1, cy, 1, chipH, C.borderDk)
-        fillRect(g, cx + 1, cy + 1, 2, chipH - 2, item.accent)
-        drawBadgeLabel(g, font, item.text, cx + 5, cy + 2, item.sc, item.col)
-        cx += item.w + gapX
+        if (c > 0) fillRect(g, cx - divGap - 1, ry + divY, 1, divH, BD_DIVIDER)
+        dotTop = ry + Math.round((stripH - dotD) / 2)
+        badgeDot(g, cx, dotTop, dotD, item.dot)
+        tx = cx + dotD + dotGap
+        ty = ry + padY
+        for (k = 0; k < item.runs.length; k++) {
+          run = item.runs[k]
+          drawBadgeLabel(g, font, run.s, tx, ty, item.sc, run.col)
+          tx += run.w0 * item.sc
+        }
+        cx += item.w + divW
       }
     }
     return true
