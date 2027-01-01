@@ -105,16 +105,22 @@ NeoForge 1.21.1 / KubeJS 2101.7.2 · EMF 3.3.16 / ETF 7.2.9 기준.
   `RpgLevel_Server_v1.js` 이름표 동기화(`syncMobs`)는 두 차원을 함께 읽는다. `RpgFastBow_Client_v1.js` 는 `d.indexOf(DIM) >= 0`.
 
 ### 「보스 던전」 입장 UI (`client_scripts/BossDungeon_Client_v1.js`)
-- 베이지 & 올리브 톤 440×250. 왼쪽 히어로(`hero_dreadknight.png` 762×504) + `균사체 공포 기사왕` / `입장 레벨 : 20` / `균사체 심장부` + 최소/권장 전투력 칩 · 내 전투력 · 난이도 탭 `보통`/`어려움`.
-- 오른쪽 보상 패널(난이도별 8종 아이콘 · 확률 · 일일 사용/남은 횟수 · 인원) · 하단 바 `닫기` · `파티 찾기` · `소지금 | 입장료` · `입장하기`(`진행 중`/`합류하기`/`입장료 부족`/`레벨 부족`/`횟수 소진`/`재정비 중`).
-  - 2026-12-24 글씨 대비: 하단 바 배경을 불투명한 따뜻한 베이지 `0xFFE2D8C0` 로, `소지금 · 입장료` 글씨는 더 진한 먹색 `inkStrong`(0xFF1A1610 · 대비 12.7:1), 입장료 부족은 진한 적색 `redDeep`(0xFF8A2A22 · 5.7:1)으로 조정.
+- **2027-01-02 추가 4번 — 모노 다크 글래스 + 보스 3종 편입** (440×250 · `SCALE_COMPACT 0.78` · 기존 좌표·클릭 영역 그대로):
+  - 디자인 = `RS-A` / `PF-C` / `AT-B v2` / `exchange_glass` **모노 다크 글래스** — 반투명 옵시디언 유리 9-slice(`win9 · card · inset · slot/slotHov · tabOn/tabOff/tabHov · bossOn/bossOff/bossHov · btnOn/btnOnHov/btnOff/btnGhost/btnGhostHov · chipGold/chipGoldHov · tipBg`) · 1px 하이라이트 보더 · 에메랄드(선택·입장) · 골드(재정비·기록·보상) · `rgb<4` 0픽셀 · 모든 blit 은 `rawBlit` 블렌드 가드 하나(enableBlend/defaultBlendFunc/setShaderColor → blit → finally 복원) · 텍스처 `assets/kubejs/textures/gui/boss_glass/` 25장(없으면 fill 폴백).
+  - 헤더 **보스 선택 탭 3개**: `균사체 포자 군주(spore)` · `강철 기사(knight)` · `삼두 흑요석 드래곤(dragon)` (`B_TAB` x86 y5 w112 h16 gap4 · 활성 `bossOn` 에메랄드 + 짙은 잉크 `emeraldInk`). 탭 클릭 → `rpg:boss_dungeon_act { act:'refresh', boss, diff }` → 서버가 그 보스의 실제 상태를 `rpg:boss_dungeon` 으로 보낸다. 최초 기본 = `spore`. **공허의 꽃은 자체 입장 UI(`RpgBossVoidEntryUI_Client_v1.js`)만 글래스로 통일하고 이 탭에는 넣지 않는다.**
+  - 보스별 히어로: `hero_spore.png`(균사체 포자 군주 = 구 `hero_dreadknight.png` 복사) · `hero_knight.png`(강철 기사) · `hero_dragon.png`(삼두 흑요석 드래곤) — 모두 762×504. 왼쪽 히어로 + 보스 이름 · 입장 레벨(`levelReq 0` 이면 `입장 레벨 : 제한 없음`) · 장소 + 난이도 탭(세로 3개 `쉬움/보통/어려움` · x208 y30 w56 h18 gap3).
+  - 칩(`inset`): spore 는 기존 `최소/권장 전투력` + `내 전투력`, knight/dragon 은 서버가 보낸 `stat1Label/stat1Value/stat1Tone`(knight `제한 시간 10:00` · dragon `제한 시간 없음`) + `파티 인원 N인`, 아래 띠에 `내 레벨 Lv.N`(부족 시 빨강).
+  - 오른쪽 보상 패널(`card`): 난이도 표찰(`chipGold`) + `일일 used/limit`(`dailyLimit>0`) 또는 `상시 개방` · 보상 아이콘 그리드(`slot`/`slotHov` · 호버 툴팁 `tipBg` z400) · 보상이 없는 dragon 은 실제 스탯 4줄(`info` `label~value|...` — 보스 체력·공격력·RRPG 방어·3두 포격) + `처치 보상 없음` · 아래줄 spore `남은 횟수 x/y` / 그 외 `footLeftLabel · footLeftValue`(knight `처치 골드 9,000원`) + `N인`.
+  - `[파티 모집]`(B_BOARD x146 y174 w56 h14) · `[기록]`(B_REC x206 y174 w56 h14) — `chipGold/chipGoldHov` + `users`/`trophy` 아이콘. **3보스 모두 표시**하고 `st.boss` 를 그대로 `S.partyBoard.open(boss, diff)` · `S.record.open(boss, diff)` 에 넘긴다(`spore`/`knight`/`dragon` 키 모두 각 서버 `BOSSES` 에 존재).
+  - 하단 바(`inset` 12,196,416,36): `닫기` · `파티 찾기`(ghost) · `소지금 N원 | 입장료 X원`(무료는 에메랄드 · 부족은 빨강) · `입장하기`(`btnOn`/`btnOnHov` 에메랄드 + `emeraldInk`, 비활성 `btnOff`) · 꼬리말(`FOOT.y 237` · 폭 넘치면 자동 축소).
 - 늪지 보스 입구 포탈(500,38) 밟기 0.5초 · 우클릭 · `/RRPG보스` → UI 열림 → `입장하기` → 검증 → 입장료 차감 → `kubejs:rrpg_boss` 입장.
-- 채널: 서버→클라 `rpg:boss_dungeon` · 클라→서버 `rpg:boss_dungeon_act` (`enter` / `refresh` / `close`).
+- 채널: 서버→클라 `rpg:boss_dungeon` · 클라→서버 `rpg:boss_dungeon_act` (`enter` / `refresh` / `close` — 모두 선택적 `boss` 키 동반).
+- **서버 라우팅 (`RpgBossSpore_Server_v1.js` = UI 채널 호스트)**: `normBoss(boss)`(모르는 키·빈 값 → `spore`) · `buildUiState(server, p, diffId, bossKey)` 가 spore 는 기존 `buildUiStateIn` 그대로(`boss:'spore'`·`footer` 추가), `knight`/`dragon` 은 각 서버의 `buildUiState` 로 위임하고 `partySize`·`gold` 를 주입. `watchUi/requestOpenUi/tickUiWatch/broadcastUi` 가 본 보스(`boss`)를 기억해 1초 푸시·다시 열기에도 같은 보스 상태를 보낸다. `rpg:boss_dungeon_act` 의 `refresh` 는 `boss` 의 상태를, `enter` 는 `knight`/`dragon` 이면 해당 서버 `enterFromUi`(성공 시 close 패킷 + watch 해제) · `spore` 는 기존 `enterArena` 로 보낸다.
 - ⏳ **재도전 쿨타임 버튼 내 카운트다운 (2027-01-01 · 추가 22번 → 버튼 안 통합)**: 서버 상태 `rpg:boss_dungeon` 에 난이도 슬롯별 남은 쿨타임 `cooldown`(초, 올림) · `cooldownMs`(남은 틱×50ms) · `cooldownTotalMs`(60,000) 를 싣는다.
   클라(`BossDungeon_Client_v1.js`)는 받은 시각에 `cooldownMs` 를 앵커해, 쿨타임 동안 비활성 입장 버튼(`[재정비 중]` · `B_ENTER` x330 y200 w96 h32) **안 자체**에 모래시계 아이콘 + `재정비 중 · 42초` / `재정비 중 · 1분 05초` 카운트다운(버튼 폭에 맞춰 자동 축소·중앙 정렬) + 하단 안쪽 2px 남은 비율 막대를 그린다. 버튼 위에 따로 떼어 놓은 배너 박스는 없다.
   쿨타임 동안은 입장 버튼을 비활성(회색)으로 잠그고, 히어로 아래 띠에도 `재정비 중 · 42초 뒤 다시 도전할 수 있습니다` 를 실시간 갱신. 0초가 되면 `refresh` 1회로 서버와 해제 시각을 맞춘다.
   서버는 보는 동안 1초마다 다시 보내 재앵커하고(재접속·창 닫고 다시 열기에는 서버 틱 기준 실제 남은 ms 가 그대로 간다), 로컬 카운트다운이 0초에 닿으면 클라가 `refresh` 1회를 보내 해제 시각을 서버와 맞춘다.
-  같은 배너·문구가 공허의 꽃 입장 UI(`RpgBossVoidEntryUI_Client_v1.js` · `rpg:boss_void_ui`)에도 똑같이 적용된다.
+  같은 배너·문구가 공허의 꽃 입장 UI(`RpgBossVoidEntryUI_Client_v1.js` · `rpg:boss_void_ui`)에도 똑같이 적용된다. ⏳ 모래시계 아이콘은 밝은 골드 하이라이트(`goldHi #FFE4A5`) 8조각, 문구·하단 진행 바는 골드(`#F0C878`) · 트랙 `0x40FFFFFF`.
 
 ### 난이도 · 입장료 · 락 · 타이머
 - `보통` — HP 16,000 · 피해 ×1.0 · 입장료 31,000원 · 최소/권장 전투력 5,000/6,500.

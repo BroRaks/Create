@@ -2997,11 +2997,47 @@
     if (goldOf(server, p) < diffDef.fee) return 'fee'
     return 'ok'
   }
-  function buildUiState(server, p, diffId) {
+  // 🏰 2027-01-02 (추가 4번) — 「보스 던전」 UI 보스 선택 탭: spore(기본) · knight(강철 기사) · dragon(삼두 흑요석 드래곤)
+  //   강철 기사·드래곤 상태는 각 서버 스크립트가 채우는 global.RpgBossSpore.knight / .dragon 브리지의
+  //   buildUiState · enterFromUi 를 그대로 호출한다(실제 난이도·쿨타임·입장 경로만 사용 · 새 보스/명령어 없음).
+  function normBoss(key) {
+    var k = String(key || 'spore')
+    if (k === 'knight' || k === 'dragon' || k === 'spore') return k
+    return 'spore'
+  }
+  function buildUiState(server, p, diffId, bossKey) {
+    var bk = normBoss(bossKey)
+    if (bk === 'knight' && S && S.knight && typeof S.knight.buildUiState === 'function') {
+      try {
+        var outK = S.knight.buildUiState(server, p, diffId)
+        if (outK) {
+          outK.boss = 'knight'
+          outK.partySize = partyNear(server, p, 16).length
+          outK.gold = goldOf(server, p)
+          return outK
+        }
+      } catch (eUk) { warnOnce('ui_knight', eUk) }
+    }
+    if (bk === 'dragon' && S && S.dragon && typeof S.dragon.buildUiState === 'function') {
+      try {
+        var outD = S.dragon.buildUiState(server, p, diffId)
+        if (outD) {
+          outD.boss = 'dragon'
+          outD.partySize = partyNear(server, p, 16).length
+          outD.gold = goldOf(server, p)
+          return outD
+        }
+      } catch (eUd) { warnOnce('ui_dragon', eUd) }
+    }
     var did = String(diffId || '')
     if (!D.diffs[did]) did = CUR_SLOT || DEFAULT_DIFF
     // ★ 난이도별 진행 여부·락·남은 시간을 그 슬롯 기준으로 보여준다 (보통/어려움 independently)
-    return withSlot(did, function () { return buildUiStateIn(server, p, did) })
+    return withSlot(did, function () {
+      var out = buildUiStateIn(server, p, did)
+      out.boss = 'spore'
+      out.footer = '일일 ' + D.dailyLimit + '회 · 입장료는 파티원 각자 지불 · 처치·전멸·시간 종료 시 입장했던 자리로 복귀'
+      return out
+    })
   }
   // ⏳ 2027-01-01 (추가 22번) — 보스 재도전 쿨타임 남은 시간(ms). 서버 틱(TICK) 기준 남은 틱 × 50ms.
   //   슬롯(withSlot) 이 바인딩된 상태에서 호출하면 그 난이도 슬롯의 쿨타임을 돌려준다.
@@ -3032,16 +3068,22 @@
       limitSec: Math.round(B.timeLimitTicks / 20)
     }
   }
-  function sendUiState(server, p, diffId) {
+  function sendUiState(server, p, diffId, bossKey) {
     if (!server || !p) return false
-    var payload = buildUiState(server, p, diffId)
+    var payload = buildUiState(server, p, diffId, bossKey)
     try { p.sendData(CH_UI, payload); return true } catch (e0) { return false }
   }
-  function watchUi(p, diffId) {
+  function watchUi(p, diffId, bossKey) {
     var u = uuidStr(p)
     if (!u) return
-    var prev = UI_WATCH[u] ? UI_WATCH[u].diff : DEFAULT_DIFF
-    UI_WATCH[u] = { untilTick: TICK + 220, diff: normDiff(diffId || prev || DEFAULT_DIFF) }
+    var prev = UI_WATCH[u] || null
+    var prevDiff = prev ? prev.diff : DEFAULT_DIFF
+    var prevBoss = prev ? prev.boss : 'spore'
+    UI_WATCH[u] = {
+      untilTick: TICK + 220,
+      diff: normDiff(diffId || prevDiff || DEFAULT_DIFF),
+      boss: normBoss(bossKey || prevBoss || 'spore')
+    }
   }
   function unwatchUi(p) {
     try { delete UI_WATCH[uuidStr(p)] } catch (e0) {}
@@ -3053,7 +3095,7 @@
       var p = players[i]
       var u = uuidStr(p)
       if (!u || !UI_WATCH[u]) continue
-      sendUiState(server, p, UI_WATCH[u].diff)
+      sendUiState(server, p, UI_WATCH[u].diff, UI_WATCH[u].boss)
     }
   }
   // 「보스 던전」 UI 를 보고 있는 플레이어에게 1초마다 상태(진행 중 · 남은 시간 포함)를 보낸다
@@ -3066,7 +3108,7 @@
       var w = UI_WATCH[u]
       if (!w) continue
       if (TICK > w.untilTick) { delete UI_WATCH[u]; continue }
-      sendUiState(server, p, w.diff)
+      sendUiState(server, p, w.diff, w.boss)
     }
   }
   // UI 열기 — 이미 보고 있던 난이도(선택 중인 탭)가 있으면 그것을 유지한다.
@@ -3078,11 +3120,12 @@
     var u = uuidStr(p)
     var w = u ? UI_WATCH[u] : null
     var defDiff = ''
+    var defBoss = w ? normBoss(w.boss) : 'spore'
     if (w && D.diffs[String(w.diff || '')]) defDiff = String(w.diff)
     if (!defDiff) defDiff = (FIGHT && D.diffs[FIGHT.diff]) ? FIGHT.diff : ((ROOM_LOCK && D.diffs[ROOM_LOCK.diff]) ? ROOM_LOCK.diff : DEFAULT_DIFF)
     if (source === 'pad' || source === 'cmd' || source === 'click') lockPortal(u)
-    watchUi(p, defDiff)
-    sendUiState(server, p, defDiff)
+    watchUi(p, defDiff, defBoss)
+    sendUiState(server, p, defDiff, defBoss)
     return true
   }
   // ── 독자 3D 장판/충격파 → 클라(모드 RaksFx) ───────────────────────
@@ -3401,8 +3444,11 @@
         try { d = event.data } catch (e2) { d = null }
         var act = ''
         var diff = ''
-        try { if (d && typeof d.getString === 'function') { act = String(d.getString('act') || ''); diff = String(d.getString('diff') || '') } } catch (e3) {}
-        if (!act && d) { try { act = String(d.act || '') } catch (e4) {}; try { diff = String(d.diff || '') } catch (e5) {} }
+        var boss = ''
+        try { if (d && typeof d.getString === 'function') { act = String(d.getString('act') || ''); diff = String(d.getString('diff') || ''); boss = String(d.getString('boss') || '') } } catch (e3) {}
+        if (!act && d) { try { act = String(d.act || '') } catch (e4) {}; try { diff = String(d.diff || '') } catch (e5) {}; try { boss = String(d.boss || '') } catch (e6) {} }
+        var watched = UI_WATCH[uuidStr(p)] || null
+        var curBoss = normBoss(boss || (watched ? watched.boss : '') || 'spore')
         if (act === 'close') {
           unwatchUi(p)
           // ★ 닫기/ESC — 포탈 밖으로 나가기 전까지 다시 열지 않는다(무한 재오픈 방지)
@@ -3411,13 +3457,31 @@
         }
         if (act === 'refresh') {
           if (!D.diffs[diff]) diff = DEFAULT_DIFF
-          // ★ 새로고침은 보는 중인 탭(난이도)을 그대로 유지한다 — 다른 난이도로 되돌리지 않는다
-          watchUi(p, diff)
-          sendUiState(srv, p, diff)
+          // ★ 새로고침은 보는 중인 탭(난이도 · 보스)을 그대로 유지한다 — 다른 탭으로 되돌리지 않는다
+          watchUi(p, diff, curBoss)
+          sendUiState(srv, p, diff, curBoss)
           return
         }
         if (act === 'enter') {
           if (!D.diffs[diff]) diff = DEFAULT_DIFF
+          if (curBoss === 'knight') {
+            var knGo = (S && S.knight && typeof S.knight.enterFromUi === 'function') ? !!S.knight.enterFromUi(srv, p, diff) : false
+            if (knGo) {
+              unwatchUi(p)
+              try { p.sendData(CH_UI, { act: 'close' }) } catch (eClK) {}
+              try { broadcastUi(srv) } catch (eBcK) {}
+            }
+            return
+          }
+          if (curBoss === 'dragon') {
+            var dgGo = (S && S.dragon && typeof S.dragon.enterFromUi === 'function') ? !!S.dragon.enterFromUi(srv, p, diff) : false
+            if (dgGo) {
+              unwatchUi(p)
+              try { p.sendData(CH_UI, { act: 'close' }) } catch (eClD) {}
+              try { broadcastUi(srv) } catch (eBcD) {}
+            }
+            return
+          }
           enterArena(srv, p, 'ui', diff)
           return
         }

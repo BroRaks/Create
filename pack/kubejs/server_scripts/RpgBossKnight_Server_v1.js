@@ -34,6 +34,7 @@
   var BOSS_NAME = '강철 기사'
   var BOSS_LEVEL = 20
   var DIM = 'kubejs:rrpg_boss'
+  var PAD_DIM = 'kubejs:rrpg'
   var BOSSBAR_ID = 'rrpg_knight:boss'
   var DIFF_KEY = 'rrpg_knight_diff'
   var ARENA_KEY = 'rrpg_knight_arena_v1'
@@ -2028,6 +2029,138 @@
     return null
   }
 
+  // ══════════════════════════════════════════════════════════════
+  //  🏰 「보스 던전」 입장 UI 편입 (추가 4번 · 2027-01-02)
+  //    · BossDungeon_Client_v1.js 보스 선택 탭 '강철 기사' 상태 · 입장 경로.
+  //    · 상태는 이 파일이 실제로 쓰는 FIGHT · COOLDOWN_UNTIL · DIFFS · TICK 만 읽는다.
+  //    · 입장은 기존 enterArrive/queuePendingEnter 경로를 그대로 타고, OP 명령과 달리
+  //      입장 레벨(Lv.20) · 전투 중 잠금 · 재정비 쿨타임 · 차원을 검사한다.
+  // ══════════════════════════════════════════════════════════════
+  function fmtTime(sec) {
+    var s = Math.max(0, Math.floor(Number(sec) || 0))
+    var m = Math.floor(s / 60), r = s % 60
+    return (m < 10 ? '0' : '') + m + ':' + (r < 10 ? '0' : '') + r
+  }
+  function myLevelOf(p) {
+    var lv = 1
+    try {
+      var R = (typeof global !== 'undefined' && global) ? global.RpgLevel : null
+      if (R && R.srv && typeof R.srv.state === 'function') {
+        var stLv = R.srv.state(p)
+        if (stLv && isFinite(Number(stLv.level))) lv = Number(stLv.level)
+      }
+    } catch (eLv) { lv = 1 }
+    return lv
+  }
+  function isParticipant(p) {
+    if (!FIGHT || !p) return false
+    var u = uuidStr(p) || nameOf(p)
+    var pm = FIGHT.participants || {}
+    if (u && pm[u]) return true
+    return inArena(p)
+  }
+  function cooldownRemainMsNow() {
+    return (TICK < COOLDOWN_UNTIL) ? Math.max(0, (COOLDOWN_UNTIL - TICK) * 50) : 0
+  }
+  function diffListText() {
+    var parts = []
+    for (var i = 0; i < DIFF_ORDER.length; i++) {
+      var d = DIFFS[DIFF_ORDER[i]]
+      parts.push(d.id + '~' + d.name + '~0')
+    }
+    return parts.join('|')
+  }
+  function rewardsTextOf(def) {
+    var list = (def && def.rewards) ? def.rewards : []
+    var parts = []
+    for (var i = 0; i < list.length; i++) {
+      var c = list[i]
+      parts.push(String(c.id) + '~' + String(c.name) + '~' + Number(c.min) + '~' + Number(c.max) + '~' + Number(c.chance === undefined ? 1 : c.chance))
+    }
+    return parts.join(';')
+  }
+  function uiReasonOf(p) {
+    var lv = myLevelOf(p)
+    if (lv < BOSS_LEVEL) return 'level'
+    if (FIGHT) return isParticipant(p) ? 'ok' : 'locked'
+    if (TICK < COOLDOWN_UNTIL) return 'cooldown'
+    var dim = entityDimId(p)
+    if (dim !== PAD_DIM && !(dim === DIM && inArena(p))) return 'dim'
+    return 'ok'
+  }
+  function buildUiState(server, p, diffId) {
+    var dk = normDiff(diffId || DEFAULT_DIFF)
+    var def = diffOf(dk)
+    var lv = myLevelOf(p)
+    var reason = uiReasonOf(p)
+    var cdMs = cooldownRemainMsNow()
+    var cdSec = cdMs > 0 ? Math.max(1, Math.ceil(cdMs / 1000)) : 0
+    var remain = FIGHT ? Math.max(0, Math.ceil((FIGHT.deadlineTick - TICK) / 20)) : 0
+    var limitSec = Math.round(B.timeLimitTicks / 20)
+    return {
+      boss: 'knight', bossKey: 'knight', bossName: BOSS_NAME, bossSub: '강철 성채',
+      levelReq: BOSS_LEVEL, levelReqBase: BOSS_LEVEL,
+      diff: dk, diffName: def.name, fee: 0,
+      minPower: 0, recPower: 0, myPower: 0, myLevel: lv, gold: 0,
+      dailyLimit: 0, dailyUsed: 0, dailyLeft: 0,
+      locked: FIGHT ? 1 : 0, lockMine: (FIGHT && isParticipant(p)) ? 1 : 0,
+      lockOwner: '', lockRemain: remain, lockRemainTxt: fmtTime(remain),
+      cooldown: cdSec, cooldownMs: cdMs, cooldownTotalMs: Math.max(0, Number(B.cooldownTicks) || 0) * 50,
+      canEnter: reason === 'ok' ? 1 : 0, reason: reason,
+      diffList: diffListText(), rewards: rewardsTextOf(def),
+      limitSec: limitSec,
+      stat1Label: '제한 시간', stat1Value: fmtTime(limitSec), stat1Tone: 'white',
+      footLeftLabel: '처치 골드', footLeftValue: fmtNum(def.gold) + '원', footLeftTone: 'gold',
+      footer: '일일 제한 없음 · 무료 입장 · 파티원 각자 입장 · 처치·전멸·시간 종료 시 복귀'
+    }
+  }
+  // 「보스 던전」 UI [입장하기] — OP 명령과 달리 쿨타임을 0 으로 되돌리지 않고 실제 조건을 검사한다
+  function enterFromUi(server, p, diffId) {
+    if (!server || !p) return false
+    var diff = normDiff(diffId || DEFAULT_DIFF)
+    var dd = diffOf(diff)
+    var lv = myLevelOf(p)
+    if (lv < BOSS_LEVEL) {
+      tell(p, '§c[강철 기사] Lv.' + BOSS_LEVEL + ' 이상만 입장할 수 있습니다. (현재 Lv.' + lv + ')')
+      return false
+    }
+    if (FIGHT && !isParticipant(p)) {
+      var leftSec = Math.max(0, Math.ceil((FIGHT.deadlineTick - TICK) / 20))
+      tell(p, '§c[강철 기사] 다른 파티가 전투 중입니다 — 입장 불가 §7· 남은 시간 ' + fmtTime(leftSec))
+      return false
+    }
+    if (!FIGHT && TICK < COOLDOWN_UNTIL) {
+      var cd = Math.max(1, Math.ceil((COOLDOWN_UNTIL - TICK) / 20))
+      tell(p, '§e[강철 기사] 보스가 재정비 중입니다 — ' + cd + '초 후에 다시 도전할 수 있어요.')
+      return false
+    }
+    var dim = entityDimId(p)
+    if (dim !== PAD_DIM && !(dim === DIM && inArena(p))) {
+      tell(p, '§e[강철 기사] 모험 차원에서만 입장할 수 있습니다.')
+      return false
+    }
+    CUR_DIFF = diff
+    if (!inArena(p)) captureEntryPos(p)
+    var lv0 = null
+    try { lv0 = server.getLevel(DIM) } catch (eLv0) { lv0 = null }
+    if (lv0 && arenaReady(server)) {
+      var have = arenaKnights(lv0)
+      if (have.length > 0 && knightDiffOf(have[0]) !== diff && !anyPlayerInArena(server)) {
+        for (var hi = 0; hi < have.length; hi++) { try { have[hi].discard() } catch (eD0) {} }
+        if (FIGHT) { FIGHT = null; removeBossbar(server) }
+      }
+    }
+    if (arenaReady(server)) {
+      enterArrive(server, p, diff)
+      return true
+    }
+    queuePendingEnter(p, diff)
+    startBuildJob(server, false, 'enter', playerKey(p), diff)
+    stepBuild(server)
+    tell(p, '§a[강철 기사] 강철 기사 아레나 「강철 성채」를 생성하는 중입니다… (r=' + ARENA.r + ' · 난이도 ' + dd.name + ' · 약 1초)')
+    return true
+  }
+
   // ── QA · /rrpg보스 연결 다리 (기존 global.RpgBossSpore 객체의 속성만 채운다) ──
   var API = {
     ARENA: ARENA,
@@ -2049,6 +2182,12 @@
     arenaKnights: arenaKnights,
     anyPlayerInArena: anyPlayerInArena,
     enterFromCommand: enterFromCommand,
+    enterFromUi: enterFromUi,
+    buildUiState: buildUiState,
+    uiReasonOf: uiReasonOf,
+    myLevelOf: myLevelOf,
+    isParticipant: isParticipant,
+    cooldownRemainMsNow: cooldownRemainMsNow,
     enterArrive: enterArrive,
     leaveFromCommand: leaveFromCommand,
     leave: leaveFromCommand,

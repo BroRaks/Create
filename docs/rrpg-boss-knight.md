@@ -30,6 +30,10 @@
 - `/rrpg보스 입장 기사 [쉬움|보통|어려움]` (대소문자 무관 `/RRPG보스` · 인자 없으면 **쉬움**) — 아레나가 없으면 생성 후 남쪽 입장 지점 `(0.5, 65, 3240.5)` yaw 180 으로 이동, 아레나 정중앙 `(0.5, 65, 3200.5)` 에 강철 기사 1마리 소환(이미 있으면 중복 소환 금지). 입장 전 위치(`dim·x·y·z·yaw·pitch`) 저장.
 - `/rrpg보스 입장 균사체기사 [쉬움|보통|어려움]` — 기존 균사체 포자 군주(`raks_mobs:spore_lord`) 아레나. 기존 `기사` 명령에서 이름만 바뀌었고 아레나·전투·드롭·나가기 로직은 그대로다.
 - `/rrpg보스 나가기` — 강철 성채 안이면 입장했던 자리로 즉시 복귀(`S.knight.leaveFromCommand`) · 드래곤 → 공허의 꽃 → 강철 기사 → 균사체 순으로 분기. 강철 성채 안에 아무도 없으면 2초(40틱) 뒤 전투 자동 정리(`leave`) — 보스 discard · 보스바 제거.
+- **「보스 던전」 입장 UI 편입 (2027-01-02 · 추가 4번)**: 「보스 던전」 UI(`BossDungeon_Client_v1.js` · 모노 다크 글래스)의 보스 선택 탭 **`강철 기사(knight)`** 으로 편입 — `rpg:boss_dungeon_act { act:'refresh', boss:'knight', diff }` → `RpgBossSpore_Server_v1.js` 가 `S.knight.buildUiState(server, p, diff)` 로 실제 서버 상태를 `rpg:boss_dungeon` 에 싣는다 (`boss:'knight'` · `bossName:'강철 기사'` · `bossSub:'강철 성채'` · `levelReq:20` · `fee:0` · `dailyLimit:0` · `stat1Label:'제한 시간'`/`10:00` · `footLeftLabel:'처치 골드'`/난이도별 `gold` · `rewards` = `DIFFS[diff].rewards` · `cooldownTotalMs:60000` · `limitSec:600`).
+  - `{ act:'enter', boss:'knight', diff }` → **`S.knight.enterFromUi(server, p, diff)`** — OP 명령과 달리 **쿨타임을 0으로 되돌리지 않고** Lv.20 · 전투 락(다른 파티 전투 중이면 거부 · 같은 파티 합류 가능) · 재정비 쿨타임(`cooldownRemainMsNow`) · 차원(모험 차원 `kubejs:rrpg` 또는 강철 성채 내부)을 검사한 뒤 기존 `enterArrive`/`queuePendingEnter` 경로를 재사용한다. 성공 시 서버가 `{act:'close'}` 패킷 + UI_WATCH 해제. 새 보스·명령어·게임 규칙은 만들지 않았다.
+  - 클라 UI: `hero_knight.png` · `입장 레벨 : 20`(부족 시 빨강) · 난이도 3탭 · 칩 `제한 시간 10:00`/`파티 인원 N인` · 아래 `내 레벨 Lv.N` · 보상 4종(호버 툴팁) · `상시 개방` · `처치 골드 N원` · `입장료 무료` · ⏳ 재정비 시 버튼 안 `재정비 중 · 42초` + 하단 2px 진행 바(기존 76e1534 그대로). `[파티 모집]`(1d5fe70)·`[기록]`(561f8c7)도 `knight` 키로 연동.
+  - API 노출: `S.knight.enterFromUi` · `buildUiState` · `uiReasonOf` · `myLevelOf` · `isParticipant` · `cooldownRemainMsNow`.
 
 ## 보스 — `mowziesmobs:ferrous_wroughtnaut`
 

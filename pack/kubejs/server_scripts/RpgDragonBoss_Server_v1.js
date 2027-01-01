@@ -39,6 +39,7 @@
   //   균사체 포자 군주 슬롯: normal (0,64,0) · hard (800,64,0) · r38 · clearR 44.
   //   드래곤 아레나: (0,80,1600) · r72 · outerR 75 · clearR 80 → 최단 거리 1600블록(반경 합 119) → 충돌 0.
   var ARENA_DIM = 'kubejs:rrpg_boss'
+  var PAD_DIM = 'kubejs:rrpg'
   var ARENA = {
     x: 0, y: 80, z: 1600,
     r: 72,                 // 전용 투기장 반지름 (직경 144블록 · 드래곤 전장 21.6의 약 6.7배)
@@ -1279,6 +1280,83 @@
     console.error(TAG + ' 명령어 등록 실패: ' + eRegCmd)
   }
 
+  // ══════════════════════════════════════════════════════════════
+  //  🏰 「보스 던전」 입장 UI 편입 (추가 4번 · 2027-01-02)
+  //    · BossDungeon_Client_v1.js 보스 선택 탭 '삼두 흑요석 드래곤' 상태 · 입장 경로.
+  //    · 드래곤은 전투 락·재정비 쿨타임이 없는 OP 테스트 아레나다 — 상태는 실제 DIFFS·ARENA 값만 읽고
+  //      쿨타임은 항상 0, 입장은 기존 enterArrive/queuePendingEnter 경로를 그대로 쓴다.
+  // ══════════════════════════════════════════════════════════════
+  function myLevelOf(p) {
+    var lv = 1
+    try {
+      var R = (typeof global !== 'undefined' && global) ? global.RpgLevel : null
+      if (R && R.srv && typeof R.srv.state === 'function') {
+        var stLv = R.srv.state(p)
+        if (stLv && isFinite(Number(stLv.level))) lv = Number(stLv.level)
+      }
+    } catch (eLv) { lv = 1 }
+    return lv
+  }
+  function diffListText() {
+    var parts = []
+    for (var i = 0; i < DIFF_ORDER.length; i++) {
+      var d = DIFFS[DIFF_ORDER[i]]
+      parts.push(d.id + '~' + d.name + '~0')
+    }
+    return parts.join('|')
+  }
+  function buildUiState(server, p, diffId) {
+    var dk = normDiff(diffId || DEFAULT_DIFF)
+    var dd = diffOf(dk)
+    var lv = myLevelOf(p)
+    var dim = entityDimId(p)
+    var okDim = (dim === PAD_DIM) || (dim === ARENA_DIM && inArena(p))
+    var reason = okDim ? 'ok' : 'dim'
+    return {
+      boss: 'dragon', bossKey: 'dragon', bossName: BOSS_NAME, bossSub: '흑요석 투기장',
+      levelReq: 0, levelReqBase: 0, diff: dk, diffName: dd.name, fee: 0,
+      minPower: 0, recPower: 0, myPower: 0, myLevel: lv, gold: 0,
+      dailyLimit: 0, dailyUsed: 0, dailyLeft: 0,
+      locked: 0, lockMine: 0, lockOwner: '', lockRemain: 0, lockRemainTxt: '00:00',
+      cooldown: 0, cooldownMs: 0, cooldownTotalMs: 0,
+      canEnter: reason === 'ok' ? 1 : 0, reason: reason,
+      diffList: diffListText(), rewards: '', limitSec: 0,
+      stat1Label: '제한 시간', stat1Value: '없음', stat1Tone: 'soft',
+      info: '보스 체력~' + fmtNum(dd.hp) + '|공격력~' + String(diffAtk(dd)) + '|RRPG 방어~' + (Number(dd.armor) || 0) + '|3두 포격~' + cdSecOf(dd) + '초',
+      footLeftLabel: '제한 시간', footLeftValue: '없음', footLeftTone: 'soft',
+      footer: '일일 제한 없음 · 무료 입장 · 퇴장은 /RRPG보스 나가기 · 난이도 변경은 빈 아레나에서'
+    }
+  }
+  // 「보스 던전」 UI [입장하기] — 기존 enterArrive/queuePendingEnter 경로 그대로 (새 입장 규칙 없음)
+  function enterFromUi(server, p, diffId) {
+    if (!server || !p) return false
+    var diff = normDiff(diffId || DEFAULT_DIFF)
+    var dim = entityDimId(p)
+    if (dim !== PAD_DIM && !(dim === ARENA_DIM && inArena(p))) {
+      replyTo(p, '§e[삼두 흑요석 드래곤] 모험 차원에서만 입장할 수 있습니다.')
+      return false
+    }
+    CUR_DIFF = diff
+    if (!inArena(p)) captureEntryPos(p)
+    var lv0 = null
+    try { lv0 = server.getLevel(ARENA_DIM) } catch (eLv0) { lv0 = null }
+    if (lv0 && arenaReady(server)) {
+      var have = arenaDragons(lv0)
+      if (have.length > 0 && dragonDiffOf(have[0]) !== diff && !anyPlayerInArena(server)) {
+        for (var hi = 0; hi < have.length; hi++) { try { have[hi].discard() } catch (eD0) {} }
+      }
+    }
+    if (arenaReady(server)) {
+      enterArrive(server, p, diff)
+      return true
+    }
+    queuePendingEnter(p, false, diff)
+    startBuildJob(server, false, 'enter', playerKey(p), diff)
+    stepBuild(server)
+    replyTo(p, '§5[삼두 흑요석 드래곤] §f전용 흑요석 아레나 「흑요석 투기장」을 생성하는 중입니다… (난이도 ' + diffOf(diff).name + ' · 약 1초)')
+    return true
+  }
+
   // ── QA · /RRPG보스 연결 다리 (기존 global.RpgBossSpore 객체의 속성만 채운다) ──
   var API = {
     ARENA: ARENA,
@@ -1288,6 +1366,9 @@
     ensureArena: ensureArena,
     inArena: inArena,
     enterFromCommand: enterFromCommand,
+    enterFromUi: enterFromUi,
+    buildUiState: buildUiState,
+    myLevelOf: myLevelOf,
     enterArrive: enterArrive,
     leave: leaveArena,
     captureEntryPos: captureEntryPos,
