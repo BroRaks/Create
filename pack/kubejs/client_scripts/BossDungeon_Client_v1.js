@@ -14,6 +14,9 @@
 //     하단 바   [닫기] [파티 찾기] · 소지금 (원) | 입장료 (원) · [입장하기 / 입장료 부족 / 진행 중 …]
 //
 //   ※ 텍스처: kubejs:textures/gui/boss_dungeon/*.png (없으면 fill 폴백)
+//   ⏳ 2027-01-01 (추가 22번) — 보스 재도전 쿨타임 실시간 배너: 서버 rpg:boss_dungeon 의 cooldownMs(남은 ms) · cooldown(초) · cooldownTotalMs 를 받아
+//      입장 버튼 바로 위에 '재도전까지 42초 / 1분 05초' 카운트다운 배너 + 남은 비율 막대를 그리고, 쿨타임 동안은 입장 버튼을 비활성(회색)으로 잠근다.
+//      히어로 아래 띠에도 '재정비 중 · 42초 뒤 다시 도전할 수 있습니다' 를 실시간 갱신 · 0초가 되면 refresh 1회로 서버와 해제 시각을 맞춘다.
 //   Rhino 규칙: var 만 · 화살표/템플릿 금지 · 블록 안 var 금지 · global 새 키 대입 없음.
 (function () {
   var TAG = '[보스던전UI] '
@@ -52,6 +55,7 @@
   var B_CLOSE = { x: 14, y: 204, w: 52, h: 24 }
   var B_PARTY = { x: 70, y: 204, w: 66, h: 24 }
   var B_ENTER = { x: 330, y: 200, w: 96, h: 32 }
+  var CDB = { x: 326, y: 180, w: 100, h: 16 }   // ⏳ 재도전 쿨타임 카운트다운 배너 (추가 22번 · 입장 버튼 바로 위)
   var B_REC = { x: 206, y: 174, w: 56, h: 14 }   // 🏆 보스 처치 기록판(5번 · 2027-01-01) — 히어로 아래 띠 오른쪽 [기록] 버튼
   var B_BOARD = { x: 146, y: 174, w: 56, h: 14 } // 🤝 보스 파티 모집 게시판(2번 · 2027-01-01) — [기록] 왼쪽 [파티 모집] 버튼
   var FOOT = { y: 228 }
@@ -297,6 +301,7 @@
     dailyLimit: 2, dailyUsed: 0, dailyLeft: 2, partySize: 1,
     locked: 0, lockMine: 0, lockOwner: '', lockRemain: 0, lockAt: 0,
     canEnter: 0, reason: 'ok',
+    cooldown: 0, cooldownMs: 0, cooldownTotalMs: 60000, cdAt: 0, cdRefreshSent: 0,
     diffList: [], rewards: [], rewardsRaw: '', diffListRaw: ''
   }
   var LAY = { k: 1, ox: 0, oy: 0 }
@@ -372,6 +377,14 @@
     st.lockAt = Date.now()
     st.canEnter = dNum(d, 'canEnter', 0) ? 1 : 0
     st.reason = dStr(d, 'reason', 'ok') || 'ok'
+    // ⏳ 재도전 쿨타임 — 서버가 보낸 남은 ms 를 받은 시각(cdAt)에 앵커한다 (cooldownMs 없으면 cooldown 초 ×1000 폴백)
+    st.cooldown = dNum(d, 'cooldown', 0)
+    var cdMsIn = dNum(d, 'cooldownMs', -1)
+    st.cooldownMs = (cdMsIn >= 0) ? cdMsIn : Math.max(0, st.cooldown * 1000)
+    st.cooldownTotalMs = dNum(d, 'cooldownTotalMs', st.cooldownTotalMs)
+    if (!(st.cooldownTotalMs > 0)) st.cooldownTotalMs = 60000
+    st.cdAt = Date.now()
+    st.cdRefreshSent = 0
     st.rewardsRaw = dStr(d, 'rewards', '')
     st.diffListRaw = dStr(d, 'diffList', '')
     st.rewards = parseRewards(st.rewardsRaw)
@@ -395,19 +408,45 @@
     if (st.lockMine) return '진행 중 · 남은 시간 ' + fmtTime(rem) + ' — 같은 파티 합류 가능'
     return '진행 중 (입장 불가) · 남은 시간 ' + fmtTime(rem)
   }
+  // ⏳ 2027-01-01 (추가 22번) — 보스 재도전 쿨타임 실시간 카운트다운 (서버 cooldownMs 앵커 → 로컬 1초 단위 감소)
+  function cdRemainMs(now) {
+    if (!(st.cooldownMs > 0)) return 0
+    var t0 = (now === undefined) ? Date.now() : now
+    var rem = st.cooldownMs - Math.max(0, t0 - st.cdAt)
+    return rem > 0 ? rem : 0
+  }
+  function fmtCd(ms) {
+    var s = Math.max(0, Math.ceil((Number(ms) || 0) / 1000))
+    if (s <= 0) return ''
+    if (s >= 60) {
+      var m = Math.floor(s / 60), r = s % 60
+      return m + '분 ' + (r < 10 ? '0' : '') + r + '초'
+    }
+    return s + '초'
+  }
+  function cdBannerText(now) {
+    var rem = cdRemainMs(now)
+    if (!(rem > 0)) return ''
+    return '재도전까지 ' + fmtCd(rem)
+  }
+  function cdStripText(now) {
+    var rem = cdRemainMs(now)
+    if (!(rem > 0)) return ''
+    return '재정비 중 · ' + fmtCd(rem) + ' 뒤 다시 도전할 수 있습니다'
+  }
   // 하단 입장 버튼 라벨
-  function enterLabel() {
+  function enterLabel(now) {
     if (st.locked && !st.lockMine) return '진행 중'
     if (st.reason === 'fee') return '입장료 부족'
     if (st.reason === 'level') return '레벨 부족'
     if (st.reason === 'daily') return '횟수 소진'
-    if (st.reason === 'cooldown') return '재정비 중'
+    if (st.reason === 'cooldown' || cdRemainMs(now) > 0) return '재정비 중'
     if (st.reason === 'dim') return '입장 불가'
     if (st.busy) return '입장 중…'
     return st.locked && st.lockMine ? '합류하기' : '입장하기'
   }
-  function canPressEnter() {
-    return !!st.open && !st.busy && !!st.canEnter && !(st.locked && !st.lockMine)
+  function canPressEnter(now) {
+    return !!st.open && !st.busy && !!st.canEnter && !(st.locked && !st.lockMine) && cdRemainMs(now) <= 0
   }
   function myPowerColor() {
     if (st.myPower >= st.recPower) return C.greenLt
@@ -477,7 +516,7 @@
     }
     if (kind === 'enter') {
       if (!canPressEnter()) {
-        if (st.reason === 'fee') sound('VILLAGER_NO', 0.9)
+        if (st.reason === 'fee' || st.reason === 'cooldown' || cdRemainMs() > 0) sound('VILLAGER_NO', 0.9)
         return
       }
       sound('UI_BUTTON_CLICK', 1.0)
@@ -650,9 +689,10 @@
     drawRight(g, font, st.partySize + '인', rx + rw - 8, by + 2, 0.85, C.ink, false)
   }
   function drawLockStrip(g, font, now) {
-    if (!st.locked) return
-    var txt = lockText(now)
-    var red = !st.lockMine
+    var cdRem = cdRemainMs(now)
+    if (!st.locked && !(cdRem > 0)) return
+    var txt = st.locked ? lockText(now) : cdStripText(now)
+    var red = st.locked ? !st.lockMine : false
     var x = LOCK.x, y = LOCK.y, w = LOCK.w, h = LOCK.h
     fillRect(g, x, y, w, h, red ? (0xD61E0C10 | 0) : (0xD6141A0C | 0))
     fillRect(g, x, y, 3, h, red ? C.redLt : C.gold)
@@ -662,6 +702,34 @@
     var tw2 = textW(font, txt, sc)
     if (tw2 > w - 13) sc = Math.max(0.6, sc * (w - 13) / tw2)
     drawStrScaled(g, font, txt, x + Math.round((w - textW(font, txt, sc)) / 2), y + Math.round((h - 8 * sc) / 2), sc, red ? 0xFFFFD9D9 | 0 : C.gold, false)
+  }
+  // ⏳ 재도전 쿨타임 배너 — 입장 버튼 바로 위 (x326..426 · y180..196). 남은 ms 가 있을 때만 그린다.
+  function drawCooldownBanner(g, font, now) {
+    var rem = cdRemainMs(now)
+    if (!(rem > 0)) return
+    var txt = cdBannerText(now)
+    var x = CDB.x, y = CDB.y, w = CDB.w, h = CDB.h
+    // 모노 다크 글래스 톤 — 짙은 먹빛 바탕(RGB 20/16/12 ≥ 5 · 순수 검정 아님) + 골드 테두리 + 모래시계 아이콘
+    roundRect(g, x, y, w, h, 3, (0xF514100C | 0), C.goldDk)
+    var ix = x + 6, iy = y + 4
+    fillRect(g, ix, iy, 6, 1, C.gold)
+    fillRect(g, ix + 1, iy + 1, 4, 1, C.gold)
+    fillRect(g, ix + 2, iy + 2, 2, 1, C.gold)
+    fillRect(g, ix + 2, iy + 3, 2, 1, C.gold)
+    fillRect(g, ix + 1, iy + 4, 4, 1, C.gold)
+    fillRect(g, ix, iy + 5, 1, 1, C.gold)
+    fillRect(g, ix + 5, iy + 5, 1, 1, C.gold)
+    fillRect(g, ix, iy + 6, 6, 1, C.gold)
+    // 남은 쿨타임 비율 막대 (하단 2px · 서버 cooldownTotalMs 대비)
+    var total = st.cooldownTotalMs > 0 ? st.cooldownTotalMs : 60000
+    var ratio = Math.max(0, Math.min(1, rem / total))
+    fillRect(g, x + 4, y + h - 4, w - 8, 2, (0x55C4AA56 | 0))
+    var bw = Math.round((w - 8) * ratio)
+    if (bw > 0) fillRect(g, x + 4, y + h - 4, bw, 2, C.gold)
+    var sc = 0.8
+    var tw2 = textW(font, txt, sc)
+    if (tw2 > w - 20) sc = Math.max(0.55, sc * (w - 20) / tw2)
+    drawCenter(g, font, txt, x + 14 + (w - 18) / 2, y + Math.round((h - 4 - 8 * sc) / 2), sc, C.gold, false)
   }
   function drawBottom(g, font, mx, my, now) {
     // 하단 바 배경 — 불투명한 따뜻한 베이지 띠 (미리보기·인게임 모두 같은 색) 위에 진한 먹색 글씨
@@ -682,9 +750,11 @@
     fillRect(g, Math.round(midRight - feeW - 8), 203, 1, 10, C.edgeSoft)
     drawRight(g, font, goldTxt, midRight - feeW - 14, 204, 0.9, C.inkStrong, false)
     // 입장 버튼
-    var enabled = canPressEnter()
-    drawBtn(g, font, B_ENTER.x, B_ENTER.y, B_ENTER.w, B_ENTER.h, enterLabel(), hit(mx, my, B_ENTER.x, B_ENTER.y, B_ENTER.w, B_ENTER.h), !enabled, true, 0.95)
+    var enabled = canPressEnter(now)
+    drawBtn(g, font, B_ENTER.x, B_ENTER.y, B_ENTER.w, B_ENTER.h, enterLabel(now), hit(mx, my, B_ENTER.x, B_ENTER.y, B_ENTER.w, B_ENTER.h), !enabled, true, 0.95)
     clickPool.push({ x: B_ENTER.x, y: B_ENTER.y, w: B_ENTER.w, h: B_ENTER.h, kind: 'enter' })
+    // ⏳ 재도전 쿨타임 배너 — 입장 버튼 바로 위에 얹는다 (버튼·안내문을 가리지 않는다)
+    drawCooldownBanner(g, font, now)
     // 꼬리말
     drawCenter(g, font, '일일 ' + st.dailyLimit + '회 · 입장료는 파티원 각자 지불 · 처치·전멸·시간 종료 시 입장했던 자리로 복귀', W / 2, FOOT.y, 0.72, C.inkFaint, false)
   }
@@ -796,6 +866,11 @@
           st.busy = false
           st.busyAt = 0
         }
+        // ⏳ 쿨타임 카운트다운 0초 도달 → 서버에 refresh 1회 (서버 틱 기준 실제 해제 시각과 맞춘다)
+        if (st.open && st.cooldownMs > 0 && !st.cdRefreshSent && cdRemainMs(Date.now()) <= 0) {
+          st.cdRefreshSent = 1
+          sendAct({ act: 'refresh', diff: st.diff })
+        }
       })
     }
   } catch (eTick) {}
@@ -813,15 +888,19 @@
       layout: layout,
       lockRemainNow: lockRemainNow,
       lockText: lockText,
+      cdRemainMs: cdRemainMs,
+      fmtCd: fmtCd,
+      cdBannerText: cdBannerText,
+      cdStripText: cdStripText,
       enterLabel: enterLabel,
       canPressEnter: canPressEnter,
       handleClick: handleClick,
       isOpen: function () { return !!(currentScreen && mc.screen === currentScreen) },
       clicks: function () { return clickPool.slice() },
-      boxes: { close: B_CLOSE, party: B_PARTY, enter: B_ENTER, tab: TAB, hero: HERO, rew: REW, lock: LOCK, record: B_REC, board: B_BOARD },
+      boxes: { close: B_CLOSE, party: B_PARTY, enter: B_ENTER, cdBanner: CDB, tab: TAB, hero: HERO, rew: REW, lock: LOCK, record: B_REC, board: B_BOARD },
       design: { W: W, H: H }
     }
   }
 
-  console.info(TAG + '클라이언트 준비 완료 (「보스 던전」 입장 UI v1 · 베이지 & 올리브 · 난이도 쉬움/보통/어려움 3탭 · 진행 중 · 남은 시간 표시)')
+  console.info(TAG + '클라이언트 준비 완료 (「보스 던전」 입장 UI v1 · 베이지 & 올리브 · 난이도 쉬움/보통/어려움 3탭 · 진행 중 · 남은 시간 표시 · ⏳ 재도전 쿨타임 실시간 배너)')
 })()

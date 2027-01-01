@@ -25,6 +25,8 @@
 //      보스 경험치 2,640 은 RpgLevel 처치 경험치가 지급한다(파티 50% 공유).
 //   6) 전멸 · 8분 초과 · 처치 후 복귀 + 60초 리셋.
 //   7) OP 명령어: /RRPG보스 소환 · /RRPG보스 입장 · /RRPG보스 정리 · /RRPG보스 상태
+//   8) 2027-01-01 (추가 22번) — 「보스 던전」 UI 상태에 난이도 슬롯별 재도전 쿨타임 남은 ms(cooldownMs · cooldownTotalMs)를 실어
+//      보내 클라가 입장 버튼 위에 '재도전까지 42초 / 1분 05초' 실시간 카운트다운 배너를 그리고 버튼을 잠근다
 //
 //   Rhino 규칙: var 만 · 화살표 함수/템플릿 금지 · 블록 안 var 금지 · global 새 키 대입 없음.
 (function () {
@@ -3001,11 +3003,18 @@
     // ★ 난이도별 진행 여부·락·남은 시간을 그 슬롯 기준으로 보여준다 (보통/어려움 independently)
     return withSlot(did, function () { return buildUiStateIn(server, p, did) })
   }
+  // ⏳ 2027-01-01 (추가 22번) — 보스 재도전 쿨타임 남은 시간(ms). 서버 틱(TICK) 기준 남은 틱 × 50ms.
+  //   슬롯(withSlot) 이 바인딩된 상태에서 호출하면 그 난이도 슬롯의 쿨타임을 돌려준다.
+  function cooldownRemainMsNow() {
+    return (TICK < COOLDOWN_UNTIL) ? Math.max(0, (COOLDOWN_UNTIL - TICK) * 50) : 0
+  }
   function buildUiStateIn(server, p, did) {
     var def = D.diffs[did]
     var reason = enterReasonOf(server, p, def, true)
     var remain = lockRemainSec()
     var group = partyNear(server, p, 16)
+    var cdMs = cooldownRemainMsNow()
+    var cdSec = cdMs > 0 ? Math.max(1, Math.ceil(cdMs / 1000)) : 0
     return {
       bossKey: D.bossKey, bossName: D.bossName, bossSub: D.bossSub,
       levelReq: Number(def.levelReq) || D.levelReq, levelReqBase: D.levelReq,
@@ -3017,6 +3026,7 @@
       locked: ROOM_LOCK ? 1 : 0, lockMine: lockMine(p) ? 1 : 0,
       lockOwner: ROOM_LOCK ? String(ROOM_LOCK.ownerName) : '',
       lockRemain: remain, lockRemainTxt: S.fmtTime(remain),
+      cooldown: cdSec, cooldownMs: cdMs, cooldownTotalMs: Math.max(0, Number(B.cooldownTicks) || 0) * 50,
       canEnter: reason === 'ok' ? 1 : 0, reason: reason,
       diffList: diffListText(), rewards: rewardsTextOf(def),
       limitSec: Math.round(B.timeLimitTicks / 20)
@@ -3916,6 +3926,10 @@
     stateOf: function (d) { return slotOf(d).fight },
     lockOf: function (d) { return slotOf(d).lock },
     cooldownUntilOf: function (d) { return slotOf(d).cooldownUntil },
+    cooldownRemainMsOf: function (d) {
+      var s = slotOf(d)
+      return (TICK < s.cooldownUntil) ? Math.max(0, (s.cooldownUntil - TICK) * 50) : 0
+    },
     pendingSpawnAtOf: function (d) { return slotOf(d).pendingSpawnAt },
     portalLock: function () { return PORTAL_LOCK },
     lockPortal: lockPortal,

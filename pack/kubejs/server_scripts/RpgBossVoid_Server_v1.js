@@ -13,6 +13,8 @@
 //          → 제단 위에 0.5초 서 있거나 우클릭하면 곧바로 텔레포트하지 않고 「공허의 꽃」 입장 UI 창(군주/보스 던전 스타일 —
 //            보스 이름·설명·권장 레벨·난이도 선택·파티 인원·[입장하기]/[닫기])을 열고, [입장하기] 를 눌렀을 때만 보스 차원으로 입장한다.
 //            (클라 UI: client_scripts/RpgBossVoidEntryUI_Client_v1.js · 채널 rpg:boss_void_ui / rpg:boss_void_act)
+//        · 2027-01-01 (추가 22번) — 입장 UI 상태에 재정비 쿨타임 남은 ms(cooldownMs · cooldownTotalMs)를 실어 보내
+//          클라가 입장 버튼 위에 '재도전까지 42초 / 1분 05초' 실시간 카운트다운 배너를 그리고 버튼을 잠근다
 //        · OP 입장 명령은 /rrpg보스 입장 식물 [쉬움|보통|어려움] (RpgBossSpore_Server_v1.js 명령 트리 → S.srv.enterFromCommand)
 //   ③ 보스 — bosses_of_mass_destruction:void_blossom · 태그 rrpg_boss · rrpg_boss_void · Lv.20
 //        · 원본 BOMD 공격 패턴 유지: 가시 솟구침 · 가시 파도(7/14/21 링) · 포자탄(착탄 → 반경 7 포자 지대) · 꽃잎 칼날 3회
@@ -2334,7 +2336,9 @@
     var reason = uiReasonOf(server, p, def)
     var group = partyNear(server, p, 16)
     var lockRemain = FIGHT ? Math.max(0, Math.ceil((FIGHT.deadlineTick - TICK) / 20)) : 0
-    var cd = (TICK < COOLDOWN_UNTIL) ? Math.max(1, Math.ceil((COOLDOWN_UNTIL - TICK) / 20)) : 0
+    // ⏳ 2027-01-01 (추가 22번) — 남은 재정비 쿨타임을 ms·초로 발송 (서버 틱 기준 · 창을 닫았다 다시 열거나 재접속해도 실제 남은 값)
+    var cdMs = (TICK < COOLDOWN_UNTIL) ? Math.max(0, (COOLDOWN_UNTIL - TICK) * 50) : 0
+    var cd = cdMs > 0 ? Math.max(1, Math.ceil(cdMs / 1000)) : 0
     return {
       bossKey: 'void_blossom', bossName: B.name, bossSub: '공허의 꽃 동굴',
       levelReq: Number(def.levelReq), levelReqBase: B.level,
@@ -2342,7 +2346,7 @@
       myLevel: myLevelOf(p), partySize: group.length,
       locked: FIGHT ? 1 : 0, lockMine: (FIGHT && isParticipant(p)) ? 1 : 0, lockOwner: '',
       lockRemain: lockRemain, lockRemainTxt: S.fmtTime(lockRemain),
-      cooldown: cd,
+      cooldown: cd, cooldownMs: cdMs, cooldownTotalMs: Math.max(0, Number(B.cooldownTicks) || 0) * 50,
       canEnter: reason === 'ok' ? 1 : 0, reason: reason,
       diffList: diffListText(), rewards: rewardsTextOf(def),
       limitSec: Math.round(B.timeLimitTicks / 20)
@@ -3335,6 +3339,7 @@
     tickNow: function () { return TICK },
     state: function () { return FIGHT },
     cooldownUntil: function () { return COOLDOWN_UNTIL },
+    cooldownRemainMs: function () { return (TICK < COOLDOWN_UNTIL) ? Math.max(0, (COOLDOWN_UNTIL - TICK) * 50) : 0 },
     arenaStat: function () { return ARENA_STAT },
     lastEnd: function () { return LAST_END },
     healStat: function () { return HEAL_STAT },
