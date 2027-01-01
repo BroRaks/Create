@@ -13,8 +13,10 @@
 //   · Space 조작(2026-12-26): 미니게임 중·종료 직후 Space 를 뗄 때까지 keyJump 클릭 대기열·눌림 상태를 비워 점프가 새지 않는다.
 //   · 미니게임 중에는 InteractionKeyMappingTriggered 를 취소해 낚싯대를 다시 던지거나 블록을 캐지 못하게 막는다.
 //   · 채팅/인벤토리 등 화면이 열리면 fishing:minigame_cancel 을 보내 세션을 안전 종료한다.
-//   · 장비 미니 배지(2027-01-01 · 18번 · 모노 다크 글래스 리디자인): 게이지 바로 위에 현재 낚싯대(Lv·이름) · 미끼(종류·잔여) · 장착 파츠 · 이번 입질에 실제 적용된
-//     효과(포획·충전·감쇠 % · 줄 끊김 방지)를 반투명 다크 글래스 2줄 스트립(1px 하이라이트 보더 · 세로 구분자 · 컬러 도트)으로 보여 준다. 실제 패킷 값만 사용하고 미니게임 중에만 그린다.
+//   · 장비 미니 배지(2027-01-01 · 18번 · 모노 다크 글래스 → 효과 수치만 1줄): 게이지 바로 위에 이번 입질에 실제로 적용되는 효과 수치
+//     (포획·충전·감쇠 % · 줄 끊김 방지 잔여 횟수)만 반투명 다크 글래스 1줄 스트립(1px 하이라이트 보더 · 세로 구분자 · 컬러 도트)으로 보여 준다.
+//     낚싯대(Lv·이름) · 미끼 · 장착 파츠 이름은 표시하지 않는다. 줄 끊김 방지는 발동(fishing:minigame_feedback kind='linesave')마다 1씩 줄어 실시간 반영되고,
+//     0이 되면 숨긴다. 표시할 효과가 하나도 없으면 빈 스트립 없이 배지 자체를 숨긴다. 실제 패킷 값만 사용하고 미니게임 중에만 그린다.
 //
 // ── 툴팁 ─────────────────────────────────────────────────────────
 //   · kubejs:fish_* → 등급·크기·무게·판정·판매가·기록 배지
@@ -155,9 +157,6 @@
   var mg = null      // 진행 중 미니게임
   var result = null  // 결과 배너
   var finishArc = null  // 성공 결과 패킷 수신 직후 100%(60/60) 아크 마감 연출 { until, gradeId }
-  // 2027-01-01 (18번) — 장비 미니 배지: 내 장착 파츠 중 fishing:player_parts 로 오는 찌·줄·바늘(릴은 rod_state.partsEquip 에만 있음)
-  var badgeSelfParts = null
-  var badgeRodReqAt = 0
   function requestResync(sid) {
     try { if (mc.player) mc.player.sendData(CH_RESYNC, { sid: String(sid || '') }); return true } catch (e1) { return false }
   }
@@ -192,13 +191,10 @@
       gradeId: gradeId,
       gradeName: dStr(d, 'gradeName', g ? g.name : gradeId),
       hint: dStr(d, 'hint', ''),
-      rodLevel: Math.floor(dNum(d, 'rodLevel', 0)),
-      rodName: dStr(d, 'rodName', ''),
-      baitName: dStr(d, 'baitName', ''),
-      baitLeft: Math.floor(dNum(d, 'baitLeft', 0)),
       roundActive: false,
       params: null,
       mods: { boxMult: 1, rodBoxMult: 1, baitBoxMult: 1, chargeMult: 1, decayMult: 1 },
+      lineSaveLeft: 0,   // 2027-01-01 — 줄 끊김 방지 잔여 횟수(라운드 패킷 lineSave 로 초기화 · feedback 'linesave' 마다 1 차감)
       sim: null,
       introMs: Math.max(0, dNum(d, 'introMs', F.TENSION.introMs)),
       roundStartAt: 0,
@@ -223,13 +219,6 @@
     mouseHoldBtn[0] = false
     mouseHoldBtn[1] = false
     spaceHoldDown = false
-    // 2027-01-01 (18번) — 장비 배지가 파츠(찌·릴·줄·바늘)까지 실제 장착값으로 보이도록, 아직 rod_state 를 못 받았으면 기존 채널로 한 번 요청한다
-    try {
-      if (!(rodUi.partsEquip && rodUi.partsEquip.reel)) {
-        var nowRq = Date.now()
-        if (nowRq - badgeRodReqAt > 8000) { badgeRodReqAt = nowRq; sendRodRequest() }
-      }
-    } catch (eBadgeRq) {}
   }
 
   function onRoundPacket(event) {
@@ -278,6 +267,8 @@
       decayMult: dNum(d, 'decayMult', 1),
       lineSave: Math.floor(dNum(d, 'lineSave', 0))
     }
+    // 2027-01-01 — 줄 끊김 방지 잔여 횟수: 서버가 라운드 패킷에 lineSaveLeft 를 보내면 그 값, 없으면 초기 lineSave
+    mg.lineSaveLeft = Math.max(0, Math.floor(dNum(d, 'lineSaveLeft', dNum(d, 'lineSave', 0))))
     mg.introMs = Math.max(0, dNum(d, 'introMs', F.TENSION.introMs))
     var startP = F.clamp01(dNum(d, 'startProgress', F.TENSION.startProgress))
     // 2026-12-28 — 커서는 제일 왼쪽(cursorStart=0)에서 시작하고 박스도 왼쪽 벽(t0)에서 출발한다
@@ -332,6 +323,9 @@
     }
     var half = dNum(d, 'half', NaN)
     if (isFinite(half) && half > 0.005) mg.sim.halfEff = half
+    // 2027-01-01 — 서버 상태 패킷에 lineSaveLeft 가 실려 오면 그 값으로 동기화한다(현재 서버 패킷에는 없음 — 있으면 권위 값 우선)
+    var lsSync = dNum(d, 'lineSaveLeft', NaN)
+    if (isFinite(lsSync)) mg.lineSaveLeft = Math.max(0, Math.floor(lsSync))
     // zone 은 시각 t 의 결정론적 함수라 클라 stepTension 이 매 스텝 다시 계산한다 — 패킷 zone 으로 100ms 마다 덮어쓰지 않는다.
   }
 
@@ -354,6 +348,10 @@
       mg.flashUntil = now + 900
       mg.flashKind = 'good'
       mg.flashText = '줄 끊김 방지! 1회 구제'
+      // 2027-01-01 — 서버(Fishing_Server_v1)는 이 발동 순간 s.lineSaveLeft 를 1 차감한다. 클라 배지도 같은 순간 1 차감해 잔여 횟수를 실시간 반영
+      var lsNow = Math.floor(Number(mg.lineSaveLeft))
+      if (!isFinite(lsNow)) lsNow = 0
+      mg.lineSaveLeft = Math.max(0, lsNow - 1)
     }
   }
 
@@ -1051,9 +1049,8 @@
       roundStartAt: Date.now() - 3000,
       flashUntil: 0, flashKind: '', flashText: '',
       params: {},
-      // 2027-01-01 (18번) — 장비 배지 데모 값: Lv.6 성운의 낚싯대 · 황금 떡밥 12 · 파츠(형광 전자찌·티타늄 토너먼트 릴·티타늄 코팅줄·티타늄 마스터 훅) 실제 배율
-      rodLevel: 6, rodName: '성운의 낚싯대', baitName: '황금 떡밥', baitLeft: 12,
-      demoParts: { bobber: 'bobber_led', reel: 'reel_titanium', line: 'line_titanium', hook: 'hook_titanium' },
+      // 2027-01-01 — 장비 배지 데모 값: 이번 입질에 실제 적용된 효과 4종(포획 +123% · 충전 +85% · 감쇠 -50% · 줄 끊김 방지 3회)
+      lineSaveLeft: 3,
       mods: { boxMult: 2.22784, rodBoxMult: 1.888, baitBoxMult: 1.18, chargeMult: 1.848, decayMult: 0.501294, lineSave: 3 },
       sim: { t: 3, x: 0.43, v: 0, zone: 0.52, progress: 0.62, inside: true, halfEff: 0.13 }
     }
@@ -1101,18 +1098,19 @@
   //   메달리온 D=round(sh×0.105) · medCy=round(sh×0.571) · 라벨 y=sh×0.369 · 안내 y=sh×0.641
   //   그리기 순서: track → fill(왼쪽 끝~커서) → zone(capL/mid/capR) → needle → medallion(base→track→atlas→hook) → 라벨 → 안내
   //   유지=금빛 존·아크 + 흰 바늘 + 에메랄드 필 / 이탈=코랄 톤 / 준비(0.6초)=라벨 72%·안내 '곧 입질이 시작됩니다...'
-  // ── 장비 미니 배지 (2027-01-01 · 18번 → 모노 다크 글래스 리디자인) — 게이지 바로 위, 바늘 위 끝과 겹치지 않는 자리 ──
-  //   실제 패킷 값만 표시한다(가짜 효과·없는 수치 0):
-  //     · fishing:minigame_start → rodLevel · rodName · baitName · baitLeft
-  //     · fishing:minigame_round → mods.boxMult · chargeMult · decayMult · lineSave (이번 입질에 실제로 적용된 배율)
-  //     · fishing:rod_state.partsEquip · fishing:player_parts → 현재 장착 파츠(찌·릴·낚싯줄·바늘)
+  // ── 장비 미니 배지 (2027-01-01 · 18번 → 모노 다크 글래스 → 효과 수치만 1줄) — 게이지 바로 위, 바늘 위 끝과 겹치지 않는 자리 ──
+  //   낚싯대·미끼·파츠 정보는 빼고, 이번 입질에 실제로 적용되는 효과 수치만 1줄로 표시한다(가짜 효과·없는 수치 0):
+  //     · fishing:minigame_round → rawMods.boxMult · chargeMult · decayMult(시뮬레이션 클램프 0.5 전 서버 원본 배율) · lineSave(초기 잔여 횟수)
+  //     · fishing:minigame_feedback kind='linesave' → 발동 순간 서버가 lineSaveLeft 를 1 차감하므로 클라 mg.lineSaveLeft 도 1 차감(3회 → 2회 → 1회 → 0)
+  //       (서버 minigame_state 에 lineSaveLeft 가 실려 오면 그 값으로 동기화 — 현재 서버 패킷에는 없어 feedback 차감이 1:1 기준)
+  //   · 표시 항목: 포획 +N% · 충전 +N% · 감쇠 -N%(좋으면 민트 / 나쁘면 소프트 레드) · 줄 끊김 방지 N회(1회 이상일 때)
+  //   · 0%·0회 항목은 숨기고, 표시할 효과가 하나도 없으면 빈 스트립을 그리지 않고 배지 자체를 숨긴다.
   //   · 모노 다크 글래스(ESC-A · CH-B · PF-A 계열): 옵시디언 반투명 유리 바탕(rgb 14,18,25 · α 0.68) + 1px 흰색 하이라이트 보더·
-  //     상단 광택 + 은은한 라운드 + 1px 세로 구분자 · 작은 컬러 도트(역할·등급·효과) · 라벨(소프트 그레이)+값(화이트/민트/골드) 타이포.
+  //     상단 광택 + 은은한 라운드 + 1px 세로 구분자 · 작은 컬러 도트 · 라벨(소프트 그레이)+값(민트/소프트 레드) 타이포.
   //   · 완전 검정(rgb<4) 금지: 바탕·그림자까지 모든 색의 RGB ≥ 5 → 밝은 바다/설원 위에서도 검정 뭉개짐 없이 또렷하게 읽힌다.
   //   · 텍스처 없이 fillRect + 글자만 사용 · drawMinigame 의 HudEdit pose 안에서 그려 숨김·이동·배율을 게이지와 똑같이 따른다.
   //   · 미니게임(mg) 중에만 호출된다 — 결과 배너·대회 현황·평상시 HUD 에는 그리지 않는다.
-  //   · 2027-01-01 (18번 후속) 컴팩트 — 글씨 스케일 약 21~22% 축소(0.62~1.1 → 0.50~0.86), 스트립 높이·좌우/상하 패딩·구분자 간격을
-  //     함께 줄여 2줄 블록 높이 약 -27%(480×270 26 → 19px) · 폭 약 -22%(최장 ~320 → ~246px). 디자인 요소(유리·보더·광택·구분자·도트·2줄 균형)·문구·값은 그대로.
+  //   · 2027-01-01 (18번 후속) 컴팩트 — 글씨 스케일 0.50~0.86 · 스트립 높이/패딩/구분자/도트 간격 유지(효과 최대 4종이라 항상 1줄).
   // ══════════════════════════════════════════════════════════
   var BD_BODY = (0xAD0E1219 | 0)       // 옵시디언 유리 바탕 rgb(14,18,25) α 0.68 — 반투명
   var BD_SHADOW = (0x4D0E121C | 0)     // 아래 1px 소프트 그림자 rgb(14,18,28) α 0.30
@@ -1120,73 +1118,28 @@
   var BD_REFLECT = (0x0CFFFFFF | 0)    // 하단 1px 은은한 반사 (흰색 α 0.05)
   var BD_BORDER = (0x38FFFFFF | 0)     // 1px 외곽 하이라이트 보더 (흰색 α 0.22)
   var BD_DIVIDER = (0x26FFFFFF | 0)    // 1px 세로 구분자 (흰색 α 0.15)
-  var BD_WHITE = (0xFFF5F7FA | 0)      // 값·장비 이름
   var BD_SOFT = (0xFFD5DCE8 | 0)       // 라벨·단위 (밝은 배경에서도 읽히는 소프트 그레이)
-  var BD_GOLD = (0xFFF8D48C | 0)       // 낚싯대 Lv · 강조
   var BD_MINT_DOT = (0xFF6EE7B7 | 0)
   var BD_MINT_TX = (0xFFB5F5D8 | 0)    // 좋은 효과 값
   var BD_RED_DOT = (0xFFFF9C9C | 0)
   var BD_RED_TX = (0xFFFFCECE | 0)     // 나쁜 효과 값
-  var BD_AQUA = (0xFF8FE2FF | 0)
-  var BD_ROLE_DOT = { bobber: (0xFFFF9E94 | 0), reel: (0xFFF2C879 | 0), line: (0xFF8FE2FF | 0), hook: (0xFFE6E0D0 | 0) }
+  var BD_AQUA = (0xFF8FE2FF | 0)       // 줄 끊김 방지 도트
   function badgePct(v) {
     var n = Math.round((Number(v) - 1) * 100)
     if (!isFinite(n) || n === 0) return ''
     return (n > 0 ? '+' : '') + String(n) + '%'
   }
-  function badgeBaitColor(name) {
-    try {
-      var arr = (F && F.BAITS) ? F.BAITS : null
-      if (arr) {
-        for (var i = 0; i < arr.length; i++) {
-          if (String(arr[i].name) === String(name)) {
-            var t = Math.floor(Number(arr[i].tier) || 1)
-            if (t >= 5) return (0xFFD8A8FF | 0)
-            if (t === 4) return (0xFFFFC078 | 0)
-            if (t === 3) return BD_AQUA
-            if (t === 2) return BD_GOLD
-            return (0xFF7FE3A8 | 0)
-          }
-        }
-      }
-    } catch (e0) {}
-    return BD_AQUA
+  // 줄 끊김 방지 잔여 횟수 — 실시간 mg.lineSaveLeft(발동마다 1 차감) 우선, 아직 없으면 라운드 패킷의 초기 lineSave
+  function badgeLineSaveLeft(m) {
+    var mods = m.rawMods || m.mods || null
+    var raw = m.lineSaveLeft
+    if (raw === undefined || raw === null) raw = mods ? mods.lineSave : 0
+    var n = Math.floor(Number(raw))
+    return (isFinite(n) && n > 0) ? n : 0
   }
-  // 장착 파츠 base — rod_state.partsEquip(4종 전부) 우선, 없으면 player_parts 로 받은 찌·줄·바늘
-  function badgePartBase(kind, m) {
-    if (m && m.demoParts) return String(m.demoParts[kind] || '')
-    var eq = (rodUi && rodUi.partsEquip) ? rodUi.partsEquip : null
-    if (eq && eq[kind]) return String(eq[kind])
-    if (badgeSelfParts && badgeSelfParts[kind]) return String(badgeSelfParts[kind])
-    return ''
-  }
-  // 배지 세그먼트 — runs(색이 다른 글자 조각) + dot(작은 컬러 도트). 실제 패킷 값만.
+  // 배지 세그먼트 — runs(색이 다른 글자 조각) + dot(작은 컬러 도트). 실제 적용되는 효과 수치만.
   function gearBadgeChips(m) {
     var chips = []
-    var i
-    var rl = Math.floor(Number(m.rodLevel) || 0)
-    var rn = String(m.rodName === undefined || m.rodName === null ? '' : m.rodName)
-    if (rl >= 1 && rn) chips.push({ runs: [{ s: 'Lv.' + String(rl), col: BD_GOLD }, { s: ' ', col: BD_GOLD }, { s: rn, col: BD_WHITE }], dot: BD_GOLD })
-    else if (rn) chips.push({ runs: [{ s: rn, col: BD_WHITE }], dot: BD_GOLD })
-    var bn = String(m.baitName === undefined || m.baitName === null ? '' : m.baitName)
-    if (bn) {
-      var bl = Math.floor(Number(m.baitLeft) || 0)
-      if (bl > 0) chips.push({ runs: [{ s: bn, col: BD_WHITE }, { s: ' ×' + String(bl), col: BD_SOFT }], dot: badgeBaitColor(bn) })
-      else chips.push({ runs: [{ s: bn, col: BD_WHITE }, { s: ' · 마지막', col: BD_GOLD }], dot: badgeBaitColor(bn) })
-    } else {
-      chips.push({ runs: [{ s: '미끼 없음', col: BD_SOFT }], dot: (0xFF8C97A9 | 0) })
-    }
-    var kinds = ['bobber', 'reel', 'line', 'hook']
-    for (i = 0; i < kinds.length; i++) {
-      var kd = kinds[i]
-      var base = badgePartBase(kd, m)
-      if (!base) continue
-      var def = null
-      try { def = F.partOf(base) } catch (eP) { def = null }
-      var pname = def ? String(def.name || '') : ''
-      if (!pname) continue
-      chips.push({ runs: [{ s: pname, col: BD_WHITE }], dot: BD_ROLE_DOT[kd] || BD_WHITE })
-    }
     var mods = m.rawMods || m.mods || null
     if (mods) {
       var pb = badgePct(mods.boxMult)
@@ -1204,9 +1157,9 @@
         var gd = pd.charAt(0) !== '+'
         chips.push({ runs: [{ s: '감쇠 ', col: BD_SOFT }, { s: pd, col: gd ? BD_MINT_TX : BD_RED_TX }], dot: gd ? BD_MINT_DOT : BD_RED_DOT })
       }
-      var ls = Math.floor(Number(mods.lineSave) || 0)
-      if (ls > 0) chips.push({ runs: [{ s: '줄 끊김 방지 ', col: BD_SOFT }, { s: String(ls) + '회', col: BD_MINT_TX }], dot: BD_AQUA })
     }
+    var ls = badgeLineSaveLeft(m)
+    if (ls > 0) chips.push({ runs: [{ s: '줄 끊김 방지 ', col: BD_SOFT }, { s: String(ls) + '회', col: BD_MINT_TX }], dot: BD_AQUA })
     return chips
   }
   function drawBadgeLabel(g, font, str, x, y, sc, col) {
@@ -2312,8 +2265,6 @@
     var bobber = dStr(d, 'bobber', '')
     var line = dStr(d, 'line', '')
     var hook = dStr(d, 'hook', '')
-    // 2027-01-01 (18번) — 장비 미니 배지용 내 파츠(찌·줄·바늘) 보관 — 외형 클래스 유무와 무관하게 기록
-    if (uuid === selfUuid()) badgeSelfParts = { bobber: bobber, line: line, hook: hook }
     if (!JTip) return
     try { JTip.setPlayerParts(uuid, bobber, line, hook) } catch (ePS) {}
     // 내 파츠도 서버 권위 값으로 맞춘다 — 접속 직후 낚시 UI 를 열지 않아도 내 찌·줄·바늘이 장착 외형으로 보인다
@@ -2322,7 +2273,6 @@
     }
   }
   function clearSyncedPlayerParts() {
-    badgeSelfParts = null
     try {
       var JTip = fishingTipClass()
       if (JTip) {
