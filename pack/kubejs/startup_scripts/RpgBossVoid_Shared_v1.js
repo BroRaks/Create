@@ -191,6 +191,11 @@ global.RpgBossVoid = (function () {
   // ── 난이도 ──────────────────────────────────────────────────────
   var DIFF_ORDER = ['easy', 'normal', 'hard']
   var DEFAULT_DIFF = 'easy'
+  //   피해 공식 (2027-01-01 정리): 최종 피해 = attack × dmgMult × 파티 atkMult × (VB-3 만 0.9)
+  //     · 서버 startFight 가 attack × dmgMult × atkMult 를 한 번만 계산해 FIGHT.atk 로 두고
+  //       그 값을 ATTACK_DAMAGE 속성(원작 BOMD 패턴)과 vbMotionHit(VB-2 · VB-3)가 함께 쓴다 — 난이도·인원수 배율은 어느 패턴이든 정확히 1회.
+  //     · 쉬움 1인 = 7.5 × 0.60 = 4.5 · 보통 1인 = 12 × 1.00 = 12 · 어려움 1인 = 16 × 1.35 = 21.6
+  //     ※ dmgMult 는 '추가' 피해 배율이다 — attack 은 dmgMult 적용 전 난이도 기본 공격력.
   var DIFFS = {
     easy: {
       id: 'easy', name: '쉬움', en: 'Easy',

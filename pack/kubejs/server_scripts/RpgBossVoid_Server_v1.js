@@ -1785,8 +1785,16 @@
     if (!(partyN > 0)) partyN = 1
     var hpScale = S.partyHpMult(partyN)
     var atkScale = S.partyAtkMult(partyN)
+    var dmgMult = Number(def.dmgMult)
+    if (!(dmgMult > 0)) dmgMult = 1
     var hpMax = Math.round(Number(def.hp) * hpScale)
-    var atk = Math.round(Number(def.attack) * atkScale * 100) / 100
+    // 최종 공격력 = 난이도 기본 ATK × 난이도 피해 배율(dmgMult) × 파티 공격력 배율(atkMult) — "한 번만" 곱한 값 하나를
+    //   ATTACK_DAMAGE 속성에 넣는다. 원작 BOMD 패턴(가시 · 가시 파도 · 포자탄 직격/폭발 · 꽃잎 칼날 · 가시 반사)은
+    //   전부 이 ATTACK_DAMAGE 속성값(Spikes.damageEntity · SporeBallProjectile.entityHit/doExplosion ·
+    //   PetalBladeProjectile.entityHit · VoidBlossomSpikeTick · VoidBlossomCompoundHitbox.afterDamage)을 그대로 읽고,
+    //   VB-2 · VB-3(vbMotionHit)도 FIGHT.atk(같은 값)만 읽는다 → 어느 패턴이든 배율은 정확히 1회.
+    //   2027-01-01 이전에는 dmgMult 가 vbMotionHit 에서만 곱해져 원작 패턴에 쉬움 ×0.60 이 빠져 있었다(7.5 → 4.5).
+    var atk = Math.round(Number(def.attack) * dmgMult * atkScale * 100) / 100
     FIGHT = {
       server: server,
       boss: boss,
@@ -1879,13 +1887,8 @@
   // ══════════════════════════════════════════════════════════════
   //  데미지 · 상태
   // ══════════════════════════════════════════════════════════════
-  function dmgScale() {
-    if (!FIGHT) return 1
-    var def = S.diffOf(FIGHT.diff)
-    var m = Number(def.dmgMult)
-    if (!(m > 0)) m = 1
-    return m * Number(FIGHT.atkMult || 1)
-  }
+  //  ※ 난이도 dmgMult · 파티 atkMult 는 startFight 에서 FIGHT.atk(= ATTACK_DAMAGE 속성)에 한 번만 합쳐 둔다.
+  //    (예전 dmgScale() 함수는 호출자 0의 죽은 코드라 제거 — 남겨 두면 vbMotionHit 등에서 또 곱해 이중 곱셈이 된다)
   function damagePlayer(p, amount, boss) {
     if (!p || !alive(p)) return false
     if (isCreative(p)) return false
@@ -2678,10 +2681,9 @@
   }
   function vbMotionHit(server, f, p, mult, kbx, kbz, kbStr) {
     if (!p || !alive(p) || isCreative(p)) return false
-    var def = f ? S.diffOf(f.diff) : null
-    var dm = def ? Number(def.dmgMult) : 1
-    if (!(dm > 0)) dm = 1
-    var amt = Number(f.atk) * dm * Number(mult || 1)
+    // f.atk 에는 이미 난이도 dmgMult 와 파티 atkMult 가 한 번씩 들어 있다(startFight · RpgBossPartyScale) —
+    //   여기서 dmgMult 를 또 곱하면 커스텀 모션만 이중 곱셈이 된다(2027-01-01 제거). mult 는 VB-2 ×1.0 · VB-3 ×0.9 뿐.
+    var amt = Number(f.atk) * Number(mult || 1)
     var hit = damagePlayer(p, amt, f ? f.boss : null)
     if (hit && kbStr > 0) { try { p.push(kbx * kbStr, 0.35, kbz * kbStr) } catch (e) {} }
     return hit

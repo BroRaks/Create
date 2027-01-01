@@ -28,6 +28,9 @@
 //        raks:boss_party_scale_hp · _atk · _armor 를 붙인다(영구 모디파이어 우선, 재로드에도 유지).
 //        드래곤 포격 화염구처럼 ATTACK_DAMAGE 를 안 읽는 보스 투사체·마법 피해는 beforeHurt 에서
 //        raks_scale_atk_mult 을 한 번 곱한다(근접·mobAttack 패턴은 제외 — 이중 곱셈 0).
+//        공허의 꽃(BOMD void_blossom)은 꽃잎 칼날·포자탄 '직격' 투사체(thrown)도 원본 모드가
+//        owner.getAttributeValue(ATTACK_DAMAGE) 를 그대로 피해로 쓰므로 beforeHurt 보정에서 제외한다
+//        (ATTACK_DAMAGE 에 이미 파티 atkMult 가 들어 있어 이중 곱셈이 된다 · 2027-01-01).
 //      · 쫄/소환수는 태그로 제외. 추후 보스가 자체 스케일을 갖고 있으면
 //        global.RaksBossScale.registerAdapter(fn) 로 어댑터를 붙일 수 있다.
 //   ⑦ 상향될 때 반경 내 참가자에게 액션바 1줄:
@@ -734,6 +737,7 @@
   //   ATTACK_DAMAGE 속성을 읽지 않는 보스 투사체 피해를 우리 공격력 배율(raks_scale_atk_mult)로 한 번 더 보정한다.
   //   source.directEntity === 공격자(모브 근접·mobAttack 패턴)는 건너뛴다 — 이중 곱셈 0.
   //   (스포어·보이드 패턴은 각 스크립트가 FIGHT.atkMult 로 이미 처리하고 mobAttack 이라 여기 걸리지 않는다.)
+  //   ※ 공허의 꽃(BOMD void_blossom)만 예외 — 아래 rrpg_boss_void 제외 참고.
   function scaleBossProjectileHurt(event) {
     if (!event) return
     var target = null
@@ -750,6 +754,16 @@
     // 생활 월드 피격은 차원 비교 한 번으로 즉시 빠져나간다
     if (entityDimId(attacker) !== BOSS_SCALE_CFG.BOSS_DIM) return
     if (!isBossEntity(attacker)) return
+    // ── 공허의 꽃(BOMD void_blossom · rrpg_boss_void) 제외 — 이중 곱셈 방지 (2027-01-01) ──
+    //   꽃잎 칼날 · 포자탄 '직격' 같은 thrown 투사체도 원본 모드가 owner.getAttributeValue(ATTACK_DAMAGE) 를
+    //   그대로 피해로 쓴다(BOMD 1.3.3 PetalBladeProjectile.entityHit · SporeBallProjectile.entityHit —
+    //   피해 소스는 damageSources().thrown(projectile, owner)). 그 ATTACK_DAMAGE 에는 이미 파티 atkMult 가
+    //   들어 있으므로(RpgBossVoid startFight = ATK × dmgMult × atkMult · void 모드 applyScaling 도 FIGHT.atk 와
+    //   ATTACK_DAMAGE 를 같은 배율로 갱신) 여기서 한 번 더 곱하면 2인 꽃잎/포자 직격이 8.4 → 9.408 이 된다.
+    //   공허의 꽃 원작 피해는 전부 ATTACK_DAMAGE 를 읽는다(Spikes · 가시 파도 Spikes · SporeBall 직격/폭발 ·
+    //   PetalBlade · VoidBlossomSpikeTick · 가시 반사 VoidBlossomCompoundHitbox) — 고정 피해 투사체가 없다.
+    //   드래곤 포격 화염구처럼 ATTACK_DAMAGE 를 안 읽는 고정 피해 투사체만 여기서 한 번 곱한다.
+    if (hasTag(attacker, 'rrpg_boss_void')) return
     var direct = null
     try { direct = source.getDirectEntity() } catch (e5) {}
     var msg = ''

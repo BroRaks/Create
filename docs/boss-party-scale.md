@@ -92,6 +92,7 @@ NeoForge 1.21.1 / KubeJS 2101.7.2 기준. 형락님 지시 **"그리고 레이�
   - `ARMOR` ← `raks:boss_party_scale_armor` (`ADD_VALUE`, 값 `+방어`)
 - 체력 비율을 보존하며 `setHealth` 로 새 최대 기준 체력을 넣는다.
 - 드래곤 포격 화염구(`minecraft:dragon_fireball` → `area_effect_cloud`)는 바닐라 고정 피해라 `ATTACK_DAMAGE` 속성을 읽지 않는다. 그래서 우리 스크립트의 `EntityEvents.beforeHurt` 가 **보스 태그 공격자의 투사체·마법 피해에만** `raks_scale_atk_mult` 을 한 번 곱한다. 근접(`directEntity === 공격자`)과 스포어·보이드 `mobAttack` 패턴은 건드리지 않는다(이중 곱셈 0).
+- **공허의 꽃(`rrpg_boss_void`) 제외 (2027-01-01)** — BOMD 원작의 꽃잎 칼날(`PetalBladeProjectile.entityHit`) · 포자탄 직격(`SporeBallProjectile.entityHit`)은 `damageSources().thrown(projectile, owner)` 이지만 피해량이 `owner.getAttributeValue(ATTACK_DAMAGE)` 다. 공허의 꽃은 그 속성에 이미 파티 `atkMult` 를 넣어 두므로(`startFight` = ATK × dmgMult × atkMult, void 어댑터 `applyScaling` 도 같은 값 유지) `beforeHurt` 는 `rrpg_boss_void` 태그 공격자를 건너뛴다. 이전에는 2인 꽃잎/포자 직격이 8.4 × 1.12 = 9.408 이 됐다. 포자탄 폭발(`shield_piercing`, message_id `mob`)과 가시·파도·반사는 원래 이 보정을 타지 않는다.
 - 가상 체력 풀(`raks_boss_max_hp`)만 있고 어댑터가 없는 보스는 `virtual` 모드로 풀을 직접 스케일한다(예비 경로).
 
 ### 4) 추후 보스가 자체 스케일을 가질 때
