@@ -21,6 +21,9 @@
 //   · 직업 탭 서브 필터 : 전체 / 무기 / 방어구 + 부위(전체 / 투구 / 갑옷 / 바지 / 신발)
 //       Lv.1 공용 4종(초보 모험가)은 모든 직업 탭의 방어구 맨 위에 노출된다.
 //   · 잡화 탭 서브 필터 : 전체 / 포션 / 초기화권 + 수량 ×1 / ×5 / ×10 (최대 10개)
+//   · 2027-01-02 개선 38번 — 잡화 효과 설명 카드(generalEffectCard) · 초기화권 4종 카드 문구(TICKET_CARDS).
+//       포션 회복량·지속·쿨타임은 RpgPotion_Shared_v1.js 의 실제 정의(effect/value/cooldownSec/TONIC_DURATION_MS)에서 읽고,
+//       초기화권 사용처·효과·환급·조건은 RpgJob_Server · RpgLevel_Server · SkillTab_Server 의 실제 처리와 대조해 적었다.
 //   · 2027-01-01 시안 점검 오기 2건 수정
 //       ① 무기 카드 badge 가 가격 티어(Lv.1)로 찍히던 것 → 실제 필요 레벨(Lv.5 / Lv.10)과 일치
 //       ② 방어구 flavor 가 투구·바지·신발에도 '전용 갑옷'으로 찍히던 것 → 실제 부위(slotLabel) 문구
@@ -135,6 +138,72 @@ global.RpgShop = (function () {
     { id: 'kubejs:adv_change_ticket', name: '전직 초기화권', rarity: 'rare',
       flavor: '전직을 초기화하거나 다른 전직으로 바꿀 때 1장 사용합니다. 첫 전직은 무료입니다.' }
   ]
+
+  // ── 잡화 효과 설명 카드 (2027-01-02 · 개선 38번) ─────────────────────
+  //   초기화권 4종의 효과 카드 문구. 실제 서버 코드 기준:
+  //     · 직업 초기화권(RpgJob_Server_v1.js performJobReset) — 능력치 창 [직업 초기화] 버튼,
+  //       직업 '' · 스탯 4종 0 · 전직 '' · 스킬 쿨타임/SP 초기화 · 레벨 유지 · 스탯/SP 전액 환급 · 단축키 비움 · 직업 없으면 미소모.
+  //     · 스탯 초기화권(RpgLevel_Server_v1.js performStatReset) — 능력치 창 [스탯 초기화] 버튼,
+  //       힘·체력·민첩·행운 4종 0 · 포인트 전액 환급 · 투자한 스탯 없으면 미소모.
+  //     · 스킬 초기화권(SkillTab_Server_v1.js onResetRequest / RpgSkill resetSkills) — 스킬 창 [스킬 초기화] 버튼,
+  //       투자 스킬 레벨·SP 전액 환급·쿨타임 0 · 단축키 슬롯 5칸 비움 · 투자/장착 스킬 없으면 미소모.
+  //     · 전직 초기화권(RpgJob_Server_v1.js performAdvReset · setAdvancement) — 능력치 창 [전직 초기화] 버튼·전직 창 변경,
+  //       전직만 초기화(기본 직업·레벨·스탯 유지) · 변경도 1장 · 첫 전직 무료 · 전직 스킬 투자/쿨타임 초기화(SP 복구).
+  //   공통: 4종 모두 우클릭 사용 없음 (아이템 등록 tooltip · 서버 우클릭 처리 없음).
+  var TICKET_CARDS = {
+    'kubejs:job_reset_ticket': {
+      accent: 'ticket',
+      headline: '직업·스탯·전직·스킬 초기화',
+      subline: '초기화권 1장 소모 · 레벨 유지',
+      short: '직업·스탯·전직·스킬 초기화',
+      hint: '능력치 창 [직업 초기화] · 1장',
+      rows: [
+        { label: '사용처', value: '능력치 창의 [직업 초기화] 버튼 (우클릭 없음)' },
+        { label: '정리', value: '직업 해제 · 스탯 4종 0 · 전직 해제 · 스킬 초기화' },
+        { label: '환급', value: '스탯 포인트·스킬 SP 전액 환급 · 단축키 비움' },
+        { label: '조건', value: '직업이 없으면 소모되지 않음' }
+      ]
+    },
+    'kubejs:stat_reset_ticket': {
+      accent: 'ticket',
+      headline: '스탯 4종 초기화 · 포인트 환급',
+      subline: '초기화권 1장 소모 · 우클릭 사용 없음',
+      short: '스탯 4종 초기화 · 포인트 환급',
+      hint: '능력치 창 [스탯 초기화] · 1장',
+      rows: [
+        { label: '사용처', value: '능력치 창의 [스탯 초기화] 버튼' },
+        { label: '효과', value: '힘·체력·민첩·행운 4종 → 0 초기화' },
+        { label: '환급', value: '투자한 스탯 포인트 전액 환급' },
+        { label: '조건', value: '투자한 스탯이 없으면 소모되지 않음' }
+      ]
+    },
+    'kubejs:skill_reset_ticket': {
+      accent: 'ticket',
+      headline: '스킬·SP 전액 환급 · 단축키 비움',
+      subline: '초기화권 1장 소모 · 우클릭 사용 없음',
+      short: '스킬·SP 환급 · 단축키 비움',
+      hint: '스킬 창 [스킬 초기화] · 1장',
+      rows: [
+        { label: '사용처', value: '스킬 창의 [스킬 초기화] 버튼' },
+        { label: '효과', value: '투자한 스킬 레벨·스킬 포인트(SP) 초기화' },
+        { label: '정리', value: '스킬 쿨타임 초기화 · 단축키 슬롯 5칸 비움' },
+        { label: '조건', value: '투자·장착 스킬이 없으면 소모되지 않음' }
+      ]
+    },
+    'kubejs:adv_change_ticket': {
+      accent: 'ticket',
+      headline: '전직 초기화 · 다른 전직으로 변경',
+      subline: '1회 1장 소모 · 첫 전직은 무료 · 우클릭 사용 없음',
+      short: '전직 초기화 · 다른 전직 변경',
+      hint: '첫 전직 무료 · 변경 1장',
+      rows: [
+        { label: '사용처', value: '능력치 창의 [전직 초기화] 버튼 · 전직 창에서 변경' },
+        { label: '효과', value: '전직만 초기화 · 기본 직업·레벨·스탯 유지' },
+        { label: '조건', value: '이미 전직한 뒤 다른 전직으로 바꿀 때 1장' },
+        { label: '정리', value: '전직 스킬 투자·쿨타임 초기화 (SP 복구)' }
+      ]
+    }
+  }
 
   function jobRank(j) {
     for (var i = 0; i < JOB_ORDER.length; i++) if (JOB_ORDER[i] === j) return i
@@ -617,6 +686,70 @@ global.RpgShop = (function () {
     return out
   }
 
+  // 잡화 효과 설명 카드 (개선 38번) — 포션 8종 · 초기화권 4종 전수.
+  //   포션 수치는 RpgPotion_Shared_v1.js 의 실제 정의(effect · value · cooldownSec · TONIC_DURATION_MS)에서
+  //   그대로 읽는다 — 문구에 숫자를 따로 박아 두지 않아 서버 밸런스 변경과 어긋나지 않는다.
+  //   반환: { accent:'heal'|'mana'|'tonic'|'ticket', headline, subline, rows:[{label,value}], short, hint }
+  //     header = 상세 패널 효과 카드의 제목 줄 · subline = 쿨타임/소모 줄 · rows = 라벨+값 줄
+  //     short/hint = 왼쪽 잡화 그리드 카드의 2·3번째 줄
+  function generalEffectCard(e) {
+    var out = { accent: 'ticket', headline: '', subline: '', rows: [], short: '', hint: '' }
+    if (!e) return out
+    if (e.cat === 'potion') {
+      var P = (typeof global !== 'undefined' && global) ? global.RpgPotion : null
+      var p = (P && typeof P.itemOf === 'function') ? P.itemOf(e.id) : null
+      var cat = p ? String(p.cat || '') : ''
+      var val = p ? (Number(p.value) || 0) : 0
+      var cd = p ? (Number(p.cooldownSec) || 0) : (Number(e.cooldownSec) || 0)
+      var catName = (p && P && typeof P.catLabel === 'function') ? String(P.catLabel(cat) || '') : String(e.subLabel || '')
+      if (!catName) catName = '포션'
+      var effect = (p && P && typeof P.effectText === 'function') ? String(P.effectText(p) || '') : String(e.effectText || '')
+      var desc = p ? String(p.desc || '') : ''
+      out.accent = (cat === 'heal' || cat === 'mana' || cat === 'tonic') ? cat : 'heal'
+      out.headline = effect
+      out.subline = '쿨타임 ' + numText(cd) + '초 (' + catName + ' 공용)'
+      out.short = effect
+      out.hint = '쿨타임 ' + numText(cd) + '초 · ' + catName + ' 공용'
+      if (cat === 'heal') {
+        // RpgPotion_Server_v1.js 우클릭(주손) · 퀵슬롯 1(HP) · RRPG 차원 전용 · 가득 차면 미소모 · 최대 체력에서 정지
+        out.rows = [
+          { label: '사용', value: '우클릭(주손) · 퀵슬롯 [1] HP' },
+          { label: '조건', value: 'RRPG 차원 전용 · 가득 차면 미사용' },
+          { label: '회복', value: '체력 +' + numText(val) + ' · 최대 체력에서 멈춤 · 1개 소모' },
+          { label: '설명', value: desc }
+        ]
+      } else if (cat === 'mana') {
+        // 마나 물약 — 직업 선택 후 사용(usesMana) · 퀵슬롯 2(MP) · 최대 마나에서 정지 · 가득 차면 미소모
+        out.rows = [
+          { label: '사용', value: '우클릭(주손) · 퀵슬롯 [2] MP' },
+          { label: '조건', value: 'RRPG 전용 · 직업 선택 후 · 가득 차면 미사용' },
+          { label: '회복', value: '마나 +' + numText(val) + ' · 최대 마나에서 멈춤 · 1개 소모' },
+          { label: '설명', value: desc }
+        ]
+      } else if (cat === 'tonic') {
+        // 전투 비약 — 60초(TONIC_DURATION_MS) 지속 · 우클릭만(퀵슬롯 없음) · RRPG 차원 이탈 시 즉시 해제
+        var sec = 60
+        try { if (P && Number(P.TONIC_DURATION_MS) > 0) sec = Math.round(Number(P.TONIC_DURATION_MS) / 1000) } catch (eTd) {}
+        out.rows = [
+          { label: '사용', value: '우클릭(주손) · 퀵슬롯 없음' },
+          { label: '지속', value: numText(sec) + '초 · RRPG 차원을 벗어나면 즉시 해제' },
+          { label: '조건', value: 'RRPG 차원 전용 · 1개 소모' },
+          { label: '설명', value: desc }
+        ]
+      }
+      return out
+    }
+    var t = TICKET_CARDS[String(e.id || '')]
+    if (!t) return out
+    out.accent = String(t.accent || 'ticket')
+    out.headline = String(t.headline || '')
+    out.subline = String(t.subline || '')
+    out.rows = t.rows || []
+    out.short = String(t.short || t.headline || '')
+    out.hint = String(t.hint || '')
+    return out
+  }
+
   // ── 금액 표기 ────────────────────────────────────────────────────
   function format(n) {
     var W = (typeof global !== 'undefined' && global) ? global.RaksWallet : null
@@ -695,6 +828,7 @@ global.RpgShop = (function () {
     numText: numText,
     statText: statText,
     detail: detail,
+    generalEffectCard: generalEffectCard,
     format: format,
     won: won,
     isAdventureDim: isAdventureDim,

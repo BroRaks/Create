@@ -18,6 +18,9 @@
 //     · 방어력 / 세트 합계 / 2세트 · 4세트 보너스(2027-01-01) · [장착 중 비교](EquipCompare 재사용: equipCompareBlock)
 //     · 설명 · 가격 · 구매 후 잔액(부족 시 빨강) · [구매하기 · N원] (부족 시 빨간 [잔액 부족] 잠금)
 //     · 잡화 : 효과·쿨타임·설명 · 수량 ×1/×5/×10 · 합계 · 구매 후 잔액 · [N개 구매 · N원]
+//     · 2027-01-02 개선 38번 — 잡화 12종(포션 8 · 초기화권 4) 우측 상세에 「효과 설명 카드」
+//       (generalEffectCard: 효과 제목 · 쿨타임 · 사용처 · 조건 · 지속/회복량 · 설명, 실제 서버 수치 기준 · 카테고리 강조색)
+//       + 왼쪽 잡화 그리드 카드 2줄 체계(효과 강조색 + 쿨타임/사용처 힌트).
 //   · 하단 : ESC 키캡 + 조작 안내 (서버 sync 결과가 오면 그 메시지로 바뀐다)
 //   · 텍스처 assets/kubejs/textures/gui/shop_rsa/ — 모든 blit 은 rawBlit 하나를 거친다
 //     (RenderSystem.enableBlend / defaultBlendFunc / setShaderColor(1,1,1,1) → 틴트 → g.blit → finally 복원)
@@ -1306,10 +1309,14 @@
     textFitL(g, font, String(e.name || ''), x + 12, y + 86, 14, nameMax, rarCol(e.rarity), false, 0.84)
     if (nameMax < 40) nameMax = 40
     var d = detailOf(e)
-    var line2 = ''
-    if (e.cat === 'potion') line2 = d.stats.length > 0 ? String(d.stats[0]) : String(e.effectText || '')
-    else line2 = '사용 시 초기화 · ' + String(d.rarityLabel || '')
-    textFitL(g, font, line2, x + 12, y + 107, 11.2, w - 24, T(176, 184, 197, 0.92), false, 0.82)
+    // 2027-01-02 개선 38번 — 효과 설명 카드 요약(효과 줄 + 쿨타임/사용처 줄)
+    var ec = (typeof CORE.generalEffectCard === 'function') ? CORE.generalEffectCard(e) : null
+    var eac = genAccentRgb(ec ? ec.accent : 'ticket')
+    var line2 = ec ? String(ec.short || '') : ''
+    if (!line2) line2 = (e.cat === 'potion') ? (d.stats.length > 0 ? String(d.stats[0]) : String(e.effectText || '')) : ('사용 시 초기화 · ' + String(d.rarityLabel || ''))
+    var line3 = ec ? String(ec.hint || '') : ''
+    textFitL(g, font, line2, x + 12, y + 106, 11.4, w - 24, T(eac[0], eac[1], eac[2], 1), false, 0.8)
+    if (line3) textFitL(g, font, line3, x + 12, y + 124, 10.4, w - 24, T(146, 155, 170, 0.95), false, 0.8)
     var perTxt = '개당'
     var perW = twOf(font, perTxt, 10)
     textL(g, font, perTxt, x + 12, y + h - 22, 10, T(176, 184, 197, 0.85), false)
@@ -1649,6 +1656,50 @@
     else drawBuyButton(g, font, '잔액 부족', ' (필요: ' + CORE.won(price) + ')', false)
     clickPool.push({ x: DX0, y: BUY_Y, w: DW, h: BUY_H, kind: 'buy', arg: e.id })
   }
+  // ── 잡화 효과 설명 카드 (2027-01-02 · 개선 38번) ─────────────────
+  //   실제 서버 수치(RpgShop_Shared_v1.js generalEffectCard)를 RS-A 모노 다크 글래스 카드로 그린다.
+  //   accent 색: 체력=에메랄드 · 마나=스카이 · 비약=골드 · 초기화권=바이올렛
+  function genAccentRgb(accent) {
+    if (accent === 'heal') return [52, 211, 153]
+    if (accent === 'mana') return [124, 183, 255]
+    if (accent === 'tonic') return [240, 200, 120]
+    return [216, 166, 255]
+  }
+  function drawGeneralEffectCard(g, font, card, y0) {
+    if (!card) return
+    var x0 = DX0
+    var w = DW
+    var h = 124
+    var ac = genAccentRgb(card.accent)
+    box(g, 'glassSoft', x0, y0, w, h, argb(10, 255, 255, 255), argb(26, 255, 255, 255))
+    if (!txNine(g, 'fillTint', x0, y0, w, h, ac[0] / 255, ac[1] / 255, ac[2] / 255, 0.07)) fillRect(g, x0, y0, w, h, T(ac[0], ac[1], ac[2], 0.07))
+    if (!txNine(g, 'ringRar', x0, y0, w, h, ac[0] / 255, ac[1] / 255, ac[2] / 255, 0.42)) boxFallback(g, x0, y0, w, h, argb(0, 0, 0, 0), T(ac[0], ac[1], ac[2], 0.42))
+    // 왼쪽 강조 띠 — 등급 띠와 같은 3px
+    fillRect(g, x0 + 4, y0 + 14, 3, h - 28, argb(235, ac[0], ac[1], ac[2]))
+    var tx = x0 + 15
+    var tmax = w - 27
+    // 제목(효과) · 보조 줄(쿨타임/소모)
+    textFitL(g, font, String(card.headline || ''), tx, y0 + 19, 16.5, tmax, T(ac[0], ac[1], ac[2], 1), false, 0.78)
+    textFitL(g, font, String(card.subline || ''), tx, y0 + 40, 11.5, tmax, T(176, 184, 197, 0.95), false, 0.8)
+    fillRect(g, x0 + 13, y0 + 51, w - 26, 1, T(255, 255, 255, 0.10))
+    var rows = card.rows || []
+    var i, lw
+    var labW = 0
+    for (i = 0; i < rows.length; i++) {
+      lw = twOf(font, String(rows[i].label || ''), 10.2)
+      if (lw > labW) labW = lw
+    }
+    labW = Math.round(labW) + 10
+    var vx = tx + labW
+    var vmax = x0 + w - 12 - vx
+    var step = rows.length > 4 ? 13.5 : 15.5
+    for (i = 0; i < rows.length; i++) {
+      var ry = y0 + 64 + i * step
+      var isDesc = (String(rows[i].label || '') === '설명')
+      textL(g, font, String(rows[i].label || ''), tx, ry, 10.2, T(176, 184, 197, 0.82), false)
+      textFitL(g, font, String(rows[i].value || ''), vx, ry, 10.6, vmax, isDesc ? T(176, 184, 197, 0.92) : T(245, 247, 250, 0.94), false, 0.78)
+    }
+  }
   function drawDetailGeneral(g, font, e) {
     var rar = e.rarity
     drawShowcase(g, e, DX0, DP_Y + 12, DW, 150, 112)
@@ -1658,20 +1709,9 @@
     textFitL(g, font, String(e.name || ''), DX0, DP_Y + 184, 24, DW, rarCol(rar), false, 0.8)
     textFitL(g, font, String(d0.tag || ''), DX0, DP_Y + 210, 12, DW, T(176, 184, 197, 0.92), false, 0.82)
     fillRect(g, DX0, DP_Y + 228, DW, 1, T(255, 255, 255, 0.10))
-    var y = DP_Y + 256
-    var stats = d0.stats || []
-    var i
-    if (stats.length > 0) {
-      textFitL(g, font, String(stats[0]), DX0, y, 21, DW, EMERALD_HI, false, 0.8)
-    }
-    for (i = 1; i < stats.length && i <= 2; i++) {
-      textFitL(g, font, String(stats[i]), DX0, y + 30 + (i - 1) * 20, 12.5, DW, T(176, 184, 197, 0.92), false, 0.85)
-    }
-    var dy = y + (stats.length > 1 ? 58 : 28)
-    var flines = wrapLines(font, String(e.flavor || ''), DW, 11.5, 3)
-    for (i = 0; i < flines.length; i++) {
-      textFitL(g, font, flines[i], DX0, dy + i * 17, 11.5, DW, T(176, 184, 197, 0.88), false, 0.86)
-    }
+    // 효과 설명 카드 — 실제 서버 수치 기준 (체력·마나 회복량 · 비약 지속/가산 · 쿨타임 · 사용처 · 조건)
+    var card = (typeof CORE.generalEffectCard === 'function') ? CORE.generalEffectCard(e) : null
+    drawGeneralEffectCard(g, font, card, DP_Y + 236)
     // 수량 ×1 / ×5 / ×10
     var qy = DP_Y + 378
     fillRect(g, DX0, qy - 14, DW, 1, T(255, 255, 255, 0.10))
@@ -1681,6 +1721,7 @@
     var steps = CORE.QTY_STEPS
     var qx = DX0
     var qty = qtyNow()
+    var i
     for (i = 0; i < steps.length; i++) {
       var n = Math.floor(Number(steps[i]) || 1)
       var lb = '×' + n
