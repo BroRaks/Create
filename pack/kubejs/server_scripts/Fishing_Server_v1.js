@@ -1498,14 +1498,16 @@
         zone: F.round3(st.zone),
         half: F.round3(st.halfEff),
         progress: F.round3(st.progress),
-        hold: s.hold ? 1 : 0
+        hold: s.hold ? 1 : 0,
+        lineSaveLeft: Math.max(0, Math.floor(Number(s.lineSaveLeft) || 0))   // 2027-01-01 — 서버 권위 줄 끊김 방지 잔여 횟수(되감기 복구 값 포함 그대로)
       })
       s.lastStateAt = Date.now()
     } catch (e1) { logOnce('send_state', e1) }
   }
   function sendFeedback(p, s, kind) {
     try {
-      p.sendData(CH_FEEDBACK, { sid: s.id, round: 0, kind: String(kind || '') })
+      // 2027-01-01 — 줄 끊김 방지 발동(feedback 'linesave') 순간의 서버 권위 잔여 횟수를 함께 실어 보낸다(클라 1회 차감 대신 이 값으로 정확히 맞춤)
+      p.sendData(CH_FEEDBACK, { sid: s.id, round: 0, kind: String(kind || ''), lineSaveLeft: Math.max(0, Math.floor(Number(s.lineSaveLeft) || 0)) })
     } catch (e1) {}
   }
   function sendResult(p, s, outcome, reason, roll, recInfo, given, extra) {
@@ -1614,7 +1616,7 @@
       hold: false,
       hist: [],               // 25ms 서브스텝 스냅샷 — onInputPacket 지연 보정(되감기)용
       lineSaveUsed: false,    // 줄 끊김 방지 1회라도 발동했는가(완벽 포획 불가 · 호환용)
-      lineSaveLeft: Math.max(0, Math.floor(Number(mods.lineSave) || 0)),   // 줄 끊김 방지 잔여 횟수 — 라운드당 파츠 lineSave 만큼(플루오로 1 · 티타늄 2)
+      lineSaveLeft: Math.max(0, Math.floor(Number(mods.lineSave) || 0)),   // 줄 끊김 방지 잔여 횟수 — 라운드당 파츠 lineSave 만큼(합사 PE 1 · 플루오로 2 · 티타늄 3)
       introMs: F.TENSION.introMs,
       roundStartedAt: now,
       startedAt: now,
@@ -1804,6 +1806,8 @@
     }
     if (s.hold !== hold) s.hold = hold
     s.lastInputAt = now
+    // 2027-01-01 — 되감기(rewindAndApply)로 줄 끊김 방지 잔여 횟수·진행도가 복구/재계산된 직후 최신 권위 상태를 즉시 내려 준다(틱 주기 100ms 기다리지 않음)
+    sendState(p, s)
   }
   //   서버 틱 적분. 'win' | 'lose' | 'timeout' | 'run'
   //   ★ 2026-12-28 C-3 — 클라가 보낸 로컬 시각(clientT ms)으로 지연 보정: 도착보다 lag 만큼 전 시점(targetT)으로
@@ -1826,7 +1830,7 @@
       if (s.state.progress < s.lowest) s.lowest = s.state.progress
       // 완벽 포획 — 시작 0.25초 유예 이후에 포획 범위(inBox)를 한 틱이라도 벗어나면 everLeftBox = true (복귀해도 완벽 아님)
       if (!s.state.inside && s.state.t >= PERFECT_GRACE_SEC) s.everLeftBox = true
-      // 줄 끊김 방지 1회 — 진행도가 0에 닿는 순간, 라운드당 1회 0.10로 구제 (발동하면 포획 범위를 벗어난 것 → 완벽 아님)
+      // 줄 끊김 방지 — 진행도가 0에 닿는 순간, 잔여 횟수(lineSaveLeft)가 1회 이상일 때 1회 소모하고 0.10로 구제 (발동하면 포획 범위를 벗어난 것 → 완벽 아님)
       if (s.state.progress <= F.TENSION.loseAt && Number(s.lineSaveLeft || 0) > 0) {
         s.lineSaveLeft = Number(s.lineSaveLeft) - 1
         s.lineSaveUsed = true

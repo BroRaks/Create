@@ -15,7 +15,7 @@
 //   · 채팅/인벤토리 등 화면이 열리면 fishing:minigame_cancel 을 보내 세션을 안전 종료한다.
 //   · 장비 미니 배지(2027-01-01 · 18번 · 모노 다크 글래스 → 효과 수치만 1줄): 게이지 바로 위에 이번 입질에 실제로 적용되는 효과 수치
 //     (포획·충전·감쇠 % · 줄 끊김 방지 잔여 횟수)만 반투명 다크 글래스 1줄 스트립(1px 하이라이트 보더 · 세로 구분자 · 컬러 도트)으로 보여 준다.
-//     낚싯대(Lv·이름) · 미끼 · 장착 파츠 이름은 표시하지 않는다. 줄 끊김 방지는 발동(fishing:minigame_feedback kind='linesave')마다 1씩 줄어 실시간 반영되고,
+//     낚싯대(Lv·이름) · 미끼 · 장착 파츠 이름은 표시하지 않는다. 줄 끊김 방지 잔여 횟수는 서버 권위 lineSaveLeft(state·feedback 패킷)로 실시간 동기화되고,
 //     0이 되면 숨긴다. 표시할 효과가 하나도 없으면 빈 스트립 없이 배지 자체를 숨긴다. 실제 패킷 값만 사용하고 미니게임 중에만 그린다.
 //
 // ── 툴팁 ─────────────────────────────────────────────────────────
@@ -194,7 +194,7 @@
       roundActive: false,
       params: null,
       mods: { boxMult: 1, rodBoxMult: 1, baitBoxMult: 1, chargeMult: 1, decayMult: 1 },
-      lineSaveLeft: 0,   // 2027-01-01 — 줄 끊김 방지 잔여 횟수(라운드 패킷 lineSave 로 초기화 · feedback 'linesave' 마다 1 차감)
+      lineSaveLeft: 0,   // 2027-01-01 — 줄 끊김 방지 잔여 횟수(라운드 패킷 lineSave 로 초기화 · state·feedback lineSaveLeft 로 서버 권위 동기화)
       sim: null,
       introMs: Math.max(0, dNum(d, 'introMs', F.TENSION.introMs)),
       roundStartAt: 0,
@@ -323,7 +323,7 @@
     }
     var half = dNum(d, 'half', NaN)
     if (isFinite(half) && half > 0.005) mg.sim.halfEff = half
-    // 2027-01-01 — 서버 상태 패킷에 lineSaveLeft 가 실려 오면 그 값으로 동기화한다(현재 서버 패킷에는 없음 — 있으면 권위 값 우선)
+    // 2027-01-01 — 서버 권위 lineSaveLeft(줄 끊김 방지 잔여 횟수)로 항상 동기화한다 — 되감기 복구 값·재계산 값·같은 틱 2회 발동까지 서버 숫자 그대로
     var lsSync = dNum(d, 'lineSaveLeft', NaN)
     if (isFinite(lsSync)) mg.lineSaveLeft = Math.max(0, Math.floor(lsSync))
     // zone 은 시각 t 의 결정론적 함수라 클라 stepTension 이 매 스텝 다시 계산한다 — 패킷 zone 으로 100ms 마다 덮어쓰지 않는다.
@@ -348,10 +348,16 @@
       mg.flashUntil = now + 900
       mg.flashKind = 'good'
       mg.flashText = '줄 끊김 방지! 1회 구제'
-      // 2027-01-01 — 서버(Fishing_Server_v1)는 이 발동 순간 s.lineSaveLeft 를 1 차감한다. 클라 배지도 같은 순간 1 차감해 잔여 횟수를 실시간 반영
-      var lsNow = Math.floor(Number(mg.lineSaveLeft))
-      if (!isFinite(lsNow)) lsNow = 0
-      mg.lineSaveLeft = Math.max(0, lsNow - 1)
+      // 2027-01-01 — 서버가 이 발동 순간의 권위 잔여 횟수(lineSaveLeft)를 함께 보내면 그 값을 그대로 쓴다.
+      //   (구형·필드 없는 패킷만 예전처럼 1 차감. 다음 state 패킷의 lineSaveLeft 로도 즉시 덮어써 정확히 맞춘다)
+      var lsAuth = dNum(d, 'lineSaveLeft', NaN)
+      if (isFinite(lsAuth)) {
+        mg.lineSaveLeft = Math.max(0, Math.floor(lsAuth))
+      } else {
+        var lsNow = Math.floor(Number(mg.lineSaveLeft))
+        if (!isFinite(lsNow)) lsNow = 0
+        mg.lineSaveLeft = Math.max(0, lsNow - 1)
+      }
     }
   }
 
@@ -1101,8 +1107,8 @@
   // ── 장비 미니 배지 (2027-01-01 · 18번 → 모노 다크 글래스 → 효과 수치만 1줄) — 게이지 바로 위, 바늘 위 끝과 겹치지 않는 자리 ──
   //   낚싯대·미끼·파츠 정보는 빼고, 이번 입질에 실제로 적용되는 효과 수치만 1줄로 표시한다(가짜 효과·없는 수치 0):
   //     · fishing:minigame_round → rawMods.boxMult · chargeMult · decayMult(시뮬레이션 클램프 0.5 전 서버 원본 배율) · lineSave(초기 잔여 횟수)
-  //     · fishing:minigame_feedback kind='linesave' → 발동 순간 서버가 lineSaveLeft 를 1 차감하므로 클라 mg.lineSaveLeft 도 1 차감(3회 → 2회 → 1회 → 0)
-  //       (서버 minigame_state 에 lineSaveLeft 가 실려 오면 그 값으로 동기화 — 현재 서버 패킷에는 없어 feedback 차감이 1:1 기준)
+  //     · fishing:minigame_feedback kind='linesave' → 서버가 보낸 권위 lineSaveLeft 로 즉시 교체(3회 → 2회 → 1회 → 0), 없으면 1 차감
+  //     · fishing:minigame_state → 서버 권위 lineSaveLeft 를 받을 때마다 그대로 동기화(되감기 복구·같은 틱 2회 발동도 서버 숫자와 100% 일치)
   //   · 표시 항목: 포획 +N% · 충전 +N% · 감쇠 -N%(좋으면 민트 / 나쁘면 소프트 레드) · 줄 끊김 방지 N회(1회 이상일 때)
   //   · 0%·0회 항목은 숨기고, 표시할 효과가 하나도 없으면 빈 스트립을 그리지 않고 배지 자체를 숨긴다.
   //   · 모노 다크 글래스(ESC-A · CH-B · PF-A 계열): 옵시디언 반투명 유리 바탕(rgb 14,18,25 · α 0.68) + 1px 흰색 하이라이트 보더·
@@ -2960,7 +2966,7 @@
       ['감쇠 배율', fmtMul(rodUi.stDecay), PC.ink],
       ['입질 대기', fmtMul(rodUi.stBite), PC.ink],
       ['대어·월척', fmtMul(rodUi.stBig), rodUi.stBig < 1 ? PC.sageDeep : PC.ink],
-      ['줄 끊김 방지', rodUi.stLine > 0 ? '1회' : '없음', rodUi.stLine > 0 ? PC.water : PC.inkFaint]
+      ['줄 끊김 방지', rodUi.stLine > 0 ? String(Math.floor(rodUi.stLine)) + '회' : '없음', rodUi.stLine > 0 ? PC.water : PC.inkFaint]
     ]
     for (var si = 0; si < stats.length; si++) {
       drawScaledLeft(g, font, stats[si][0], x + 10, yy + 2, 0.94, PC.inkSoft, 80)
