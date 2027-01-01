@@ -2,6 +2,21 @@
 // 생활 수첩 + 인벤토리 확장 창 + 왼쪽 사이드 독 + 장신구(Curios) 칸 + 위치 공유 HUD
 // 필요: kubejs/startup_scripts/Life_Shared_v4.js + kubejs/server_scripts/Life_Server_v6.js
 //
+// v20 (2027-01-02) — 모노 다크 글래스 리뉴얼 (RS-A · PF-C · AT-B v2 / party_glass · invsee_glass 디자인 언어)
+//   · 남은 양피지(life_parchment)를 버리고 assets/kubejs/textures/gui/life_glass/ 로 전면 교체
+//     (win9 · panel · card/cardHi/cardSel/cardHov · slot/slotHot · chipDark/chipMint ·
+//      barTrack/barGold/barMint/barRed · tabOff/tabHov · nodeOff/nodeOn/nodeDone ·
+//      closeC/closeCHov · tipBg · moneyPlate · glow · icons Phosphor 34칸 — 2배 밀도 PNG)
+//   · 반투명 옵시디언 유리 rgb(14,18,25) + 1px 흰색 하이라이트 보더 + 상단 광택 / 하단 반사
+//     에메랄드 = 선택/활성/완료 · 골드 = 생활·수련·돈 · 레드 = 위험/닫기 호버 · 스카이 = 레벨순
+//   · 모든 blit 은 rawBlit 하나를 거친다 — RenderSystem.enableBlend / defaultBlendFunc /
+//     setShaderColor(1,1,1,1) → 틴트 → g.blit(11인자) → finally 복원. 텍스처가 없거나 실패하면
+//     그 조각만 fill 그리기로 폴백한다 (검정 뭉개짐 방지)
+//   · 아이콘은 흰색 Phosphor 글리프를 셰이더 색으로 틴트, 왼쪽 독은 Party 와 같은 다크 글래스 알약
+//     (선택 탭 = 에메랄드 유리 카드 + 글로우, 바깥으로 4px 튀어나옴 — 좌표는 v19.2 그대로)
+//   · 생활 수첩 = 옵시디언 유리 창 + 에메랄드 선택 카드/글로우 + 골드 등급 노선 · 진행 게이지
+//   · 좌표·클릭 판정·패킷·기능(정렬·장신구·제작·위치 공유·생활 10종)은 v19.2 와 100% 같다 (그림만)
+//
 // v19.2 — 인벤토리 장비 등급·레벨순 원클릭 정렬 바 (2027-01-01 · 17번)
 //   · 인벤토리 위 띠(머리띠 아래·소지품 판 위)에 정렬 칩 3개 — [기본정렬] [등급순] [레벨순] 원클릭.
 //     클릭하면 life:sort_inv { mode: 'default' | 'grade' | 'level' } 를 보내 메인 가방(9~35)만 정렬한다.
@@ -305,129 +320,109 @@
   }
 
   // ══════════════════════════════════════════════
-  // 팔레트 — 우편함톤 2번 '차분한 다크 베이지' (웜 토프 + 세이지 올리브 포인트)
-  //   이름은 v14 그대로 두고 의미만 바꾼다:
-  //   글자(ink/cream 계열)는 짙은 에스프레소 올리브(#2E2A22)로,
-  //   배경(paper/wood 계열)은 다크 웜 베이지(#C4B9A3~#D6CCB7)로,
-  //   강조(brass 계열)는 절제된 브론즈·세이지 그린(#4E6E42~#5D7E4F)으로.
+  // 팔레트 — «모노 다크 글래스» (RS-A · PF-C · AT-B v2 · party_glass · invsee_glass 와 같은 값)
+  //   반투명 옵시디언 유리 rgb(14,18,25) 위에 읽히는 밝은 글자 + 에메랄드/골드/레드 포인트
+  //   이름은 v14 그대로 두고 의미만 바꾼다 (fill 폴백 색으로도 쓴다).
   // ══════════════════════════════════════════════
   var TH = {
-    // 창 바탕 (구 가죽 계열)
-    woodDk: (0xFFB3A68D | 0),
-    wood: (0xFFC5B9A1 | 0),
-    woodHi: (0xFFD6CCB7 | 0),
-    // 브론즈 포인트 (구 황동 계열)
-    brass: (0xFF8C7A54 | 0),
-    brassHi: (0xFFCDBE9C | 0),
-    brassMd: (0xFF7A6743 | 0),
-    brassDk: (0xFF5E523E | 0),
-    brassDeep: (0xFF3F382B | 0),
-    copper: (0xFFA89670 | 0),
-    copperHi: (0xFFD0C4A8 | 0),
-    // 카드 · 홈 (구 양피지 계열)
-    paper: (0xFFC8BCA4 | 0),
-    paperHi: (0xFFD2C8B3 | 0),
-    paper2: (0xFFBEB29A | 0),
-    paperDk: (0xFFAFA38B | 0),
-    paperEdge: (0xFF6E6654 | 0),
-    slot: (0xFFBEB39C | 0),
-    slotS: (0xFF9C9079 | 0),
-    // 글자 — 차분한 베이지 위 짙은 에스프레소 올리브
-    ink: (0xFF2E2A22 | 0),
-    inkSoft: (0xFF57503F | 0),
-    inkFaint: (0xFF7A7260 | 0),
-    inkGold: (0xFF6E5A2C | 0),
-    cream: (0xFF2E2A22 | 0),
-    creamDim: (0xFF57503F | 0),
-    gold: (0xFF6E5A2C | 0),
+    // 창 바탕 (옵시디언 유리)
+    woodDk: (0xFF080A0E | 0),
+    wood: (0xFF0E1118 | 0),
+    woodHi: (0xFF161B24 | 0),
+    // 골드 포인트 (생활·수련)
+    brass: (0xFFF0C878 | 0),
+    brassHi: (0xFFFFE4A5 | 0),
+    brassMd: (0xFFD9B25F | 0),
+    brassDk: (0xFF8A7438 | 0),
+    brassDeep: (0xFF3A3220 | 0),
+    copper: (0xFFB98A54 | 0),
+    copperHi: (0xFFE3C48E | 0),
+    // 카드 · 홈 (옵시디언 유리)
+    paper: (0xCC0E1118 | 0),
+    paperHi: (0xE6161B25 | 0),
+    paper2: (0xCC12151C | 0),
+    paperDk: (0xE60A0C11 | 0),
+    paperEdge: (0x40FFFFFF | 0),
+    slot: (0xCC0A0B0F | 0),
+    slotS: (0x66FFFFFF | 0),
+    // 글자 — 어두운 유리 위 밝은 글자 (#F2F5FA / #AEB8C6 / #7C8796 / 골드 #F0C878)
+    ink: (0xFFF2F5FA | 0),
+    inkSoft: (0xFFAEB8C6 | 0),
+    inkFaint: (0xFF7C8796 | 0),
+    inkGold: (0xFFF0C878 | 0),
+    cream: (0xFFF2F5FA | 0),
+    creamDim: (0xFFAEB8C6 | 0),
+    gold: (0xFFF0C878 | 0),
     // 상태
-    emerald: (0xFF4E6E42 | 0),
-    emeraldHi: (0xFFB5CC9E | 0),
-    emeraldDk: (0xFF3F5B36 | 0),
-    ruby: (0xFFC0524A | 0),
-    rubyHi: (0xFFE89089 | 0),
+    emerald: (0xFF34D399 | 0),
+    emeraldHi: (0xFF6EE7B7 | 0),
+    emeraldDk: (0xFF34D399 | 0),
+    ruby: (0xFFFF7A70 | 0),
+    rubyHi: (0xFFFFB0A8 | 0),
     // 반투명
-    shade: (0x331A1812 | 0),
-    shade2: (0x1F1A1812 | 0),
-    glow: (0x405D7E4F | 0),
-    hi: (0x55FFF7E8 | 0),
+    shade: (0x66040608 | 0),
+    shade2: (0x33040608 | 0),
+    glow: (0x4034D399 | 0),
+    hi: (0x14FFFFFF | 0),
   }
   TH.text = TH.ink
   TH.dim = TH.inkSoft
   TH.faint = TH.inkFaint
+  TH.faint = TH.inkFaint
 
 
   // ══════════════════════════════════════════════════════════════
-  // 텍스처 — assets/kubejs/textures/gui/life_parchment/ (v18 양피지 · 4배 슈퍼샘플로 구움)
-  //   · 키마다 따로 없어도 되는 구조 (없는 부품만 폴백)
-  //   · blit 은 반드시 11인자 (x,y,w,h,u,v,sw,sh,texW,texH)
-  //   · 유리는 매끈한 재질이라 9조각의 변·가운데를 '늘려서' 그린다 (txNineScale)
+  // 텍스처 — assets/kubejs/textures/gui/life_glass/ (v20 모노 다크 글래스 · 논리 px ×2 PNG)
+  //   · TEXDEF = { path, size:[w,h], corner } — 9-slice 한 변 = 4×corner px (= 2×corner 논리)
+  //   · 모든 blit 은 rawBlit 하나를 거친다 — RenderSystem.enableBlend / defaultBlendFunc /
+  //     setShaderColor(1,1,1,1) → 틴트 → g.blit(11인자) → finally 복원 (RS-A · PF-C 와 같은 규칙)
+  //   · 텍스처가 없거나 blit 이 실패하면 그 조각만 fill 그리기로 폴백 (검정 뭉개짐 방지)
   // ══════════════════════════════════════════════════════════════
-  var TEX = {
-    frame: 'kubejs:textures/gui/life_parchment/frame.png',
-    widgets: 'kubejs:textures/gui/life_parchment/widgets.png',
-    icons: 'kubejs:textures/gui/life_parchment/icons.png',
-    book: 'kubejs:textures/gui/life_parchment/book.png'
+  var LG = 'textures/gui/life_glass/'
+  var TEXDEF = {
+    win9:       { path: LG + 'win9.png', size: [56, 56], corner: 14 },
+    panel:      { path: LG + 'panel.png', size: [40, 40], corner: 10 },
+    card:       { path: LG + 'card.png', size: [28, 28], corner: 7 },
+    cardHi:     { path: LG + 'cardHi.png', size: [28, 28], corner: 7 },
+    cardSel:    { path: LG + 'cardSel.png', size: [28, 28], corner: 7 },
+    cardHov:    { path: LG + 'cardHov.png', size: [28, 28], corner: 7 },
+    slot:       { path: LG + 'slot.png', size: [20, 20], corner: 5 },
+    slotHot:    { path: LG + 'slotHot.png', size: [20, 20], corner: 5 },
+    chipDark:   { path: LG + 'chipDark.png', size: [20, 20], corner: 5 },
+    chipMint:   { path: LG + 'chipMint.png', size: [20, 20], corner: 5 },
+    barTrack:   { path: LG + 'barTrack.png', size: [12, 12], corner: 3 },
+    barGold:    { path: LG + 'barGold.png', size: [12, 12], corner: 3 },
+    barMint:    { path: LG + 'barMint.png', size: [12, 12], corner: 3 },
+    barRed:     { path: LG + 'barRed.png', size: [12, 12], corner: 3 },
+    tabOff:     { path: LG + 'tabOff.png', size: [28, 28], corner: 7 },
+    tabHov:     { path: LG + 'tabHov.png', size: [28, 28], corner: 7 },
+    nodeOff:    { path: LG + 'nodeOff.png', size: [36, 36], corner: 0 },
+    nodeOn:     { path: LG + 'nodeOn.png', size: [36, 36], corner: 0 },
+    nodeDone:   { path: LG + 'nodeDone.png', size: [36, 36], corner: 0 },
+    closeC:     { path: LG + 'closeC.png', size: [16, 16], corner: 4 },
+    closeCHov:  { path: LG + 'closeCHov.png', size: [16, 16], corner: 4 },
+    tipBg:      { path: LG + 'tipBg.png', size: [32, 32], corner: 8 },
+    moneyPlate: { path: LG + 'moneyPlate.png', size: [20, 20], corner: 5 },
+    glow:       { path: LG + 'glow.png', size: [128, 128], corner: 0 },
+    icons:      { path: LG + 'icons.png', size: [2176, 64], corner: 0 }
   }
-  var TEX_SIZE = {
-    frame: [256, 256],
-    widgets: [256, 128],
-    icons: [384, 240],
-    book: [520, 302]
+  // icons.png 칸 순서 — life_glass_art/build_textures.py 의 ICONS 와 같아야 한다 (34칸 × 64px · 흰색 → 셰이더 색 틴트)
+  var ICON_IDX = {
+    user: 0, chart: 1, sparkle: 2, plant: 3, storefront: 4, fish: 5,
+    users: 6, book: 7, grid: 8,
+    crest: 9, coin: 10, map: 11, gear: 12, arrow: 13, close: 14,
+    armor_helmet: 15, armor_chest: 16, armor_leggings: 17, armor_boots: 18, armor_shield: 19,
+    necklace: 20, ring: 21, belt: 22, charm: 23, back: 24, head: 25,
+    hands: 26, feet: 27, trinket: 28, coinbag: 29,
+    sort_name: 30, sort_count: 31, sort_type: 32, sort_merge: 33
   }
-
-  // 9조각 판 — [x, y, 모서리c, 변e] (블록 = 2c+e, 모서리는 1:1 · 변/가운데는 늘린다)
-  var N9 = {
-    win: [0, 0, 12, 16],        // 창 본체 (양피지)
-    card: [44, 0, 8, 8],        // 안쪽 양피지 카드
-    cardHi: [72, 0, 8, 8],      // 불투명 카드 (캐릭터 — 바닐라 미리보기를 가린다)
-    well: [100, 0, 4, 6],       // 슬롯 홈
-    wellHot: [118, 0, 4, 6],    // 핫바 홈 (조금 진하다)
-    chip: [136, 0, 5, 6],       // 돈 명판 · 작은 알약
-    shadow: [156, 0, 14, 8]     // 창 바깥 그림자
-  }
-  // 고정 크기 스프라이트 — [x, y, w, h]
-  var REG = {
-    cardOff: [0, 44, 72, 44],
-    cardOn: [76, 44, 72, 44],
-    dial: [0, 96, 96, 96]
-  }
-
-  // 위젯 (widgets.png) — 9조각은 [x, y, c, e], 고정은 [x, y, w, h]
-  var W = {
-    btn_mint_normal: [0, 0, 4, 6], btn_mint_hover: [16, 0, 4, 6], btn_mint_disabled: [32, 0, 4, 6],
-    btn_glass_normal: [0, 16, 4, 6], btn_glass_hover: [16, 16, 4, 6], btn_glass_disabled: [32, 16, 4, 6],
-    btn_ghost_normal: [0, 32, 4, 6], btn_ghost_hover: [16, 32, 4, 6], btn_ghost_disabled: [32, 32, 4, 6],
-    chip: [48, 0, 5, 6], chipMint: [66, 0, 5, 6], chipDark: [84, 0, 5, 6],
-    barTrack: [48, 18, 2, 6], barMint: [60, 18, 2, 6], barGold: [72, 18, 2, 6], barRed: [84, 18, 2, 6],
-    tab_off: [0, 52, 6, 8], tab_on: [44, 52, 6, 8], tab_hover: [88, 52, 6, 8],
-    node_off: [0, 80, 18, 18], node_on: [20, 80, 18, 18], node_done: [40, 80, 18, 18],
-    close0: [60, 80, 14, 14], close1: [76, 80, 14, 14]
-  }
-  // 아이콘 (icons.png) — 48x48 셀 · 8열 x 5행 (TEX_SIZE.icons = 384x240 · 4배 슈퍼샘플)
-  //   v18.5 — 전 아이콘 고퀄리티 컬러 리뉴얼. 화면에는 size(16 등) 그대로 그리고 소스만 48x48.
-  //   빈 칸 실루엣(투구·갑옷·바지·부츠·방패·장신구)은 은은한 실버-브론즈, 탭·동전·정렬·화살표는 컬러.
-  var ICON_CELL = 48
-  var IC = {
-    helmet: [0, 0, 48, 48], sprout: [48, 0, 48, 48], coinbag: [96, 0, 48, 48],
-    map: [144, 0, 48, 48], party: [192, 0, 48, 48], crest: [240, 0, 48, 48],
-    gear: [288, 0, 48, 48], coin: [336, 0, 48, 48],
-    necklace: [0, 48, 48, 48], ring: [48, 48, 48, 48], belt: [96, 48, 48, 48],
-    charm: [144, 48, 48, 48], back: [192, 48, 48, 48], head: [240, 48, 48, 48],
-    hands: [288, 48, 48, 48], feet: [336, 48, 48, 48],
-    trinket: [0, 96, 48, 48], arrow: [48, 96, 48, 48], lock: [96, 96, 48, 48],
-    check: [144, 96, 48, 48], book: [192, 96, 48, 48], skill: [288, 192, 48, 48], calendar: [240, 96, 48, 48],
-    fishing: [336, 192, 48, 48],   // 2026-12-28 — '낚시' 탭 전용 글리프(아틀라스 빈 칸에 새로 그림: 황금 낚싯대 + 파란 물고기)
-    crown: [288, 96, 48, 48], scales: [336, 96, 48, 48],
-    mail: [0, 144, 48, 48], leggings: [48, 144, 48, 48], shield: [96, 144, 48, 48],
-    sort_name: [144, 144, 48, 48], sort_count: [192, 144, 48, 48],
-    sort_type: [240, 144, 48, 48], sort_merge: [288, 144, 48, 48], craft_arrow: [336, 144, 48, 48],
-    // v18.5 — 캐릭터 탭 전용 컬러 기사 투구 (빈 칸 'helmet' 실루엣과 분리)
-    knight: [0, 192, 48, 48],
-    // v18.6 — 갑옷·보조손 빈 칸 전용 연한 웜 올리브 실루엣 (장신구 글리프와 분리)
-    armor_helmet: [48, 192, 48, 48], armor_chest: [96, 192, 48, 48],
-    armor_leggings: [144, 192, 48, 48], armor_boots: [192, 192, 48, 48],
-    armor_shield: [240, 192, 48, 48]
+  var ICON_CELL = 64
+  var ICON_N = 34
+  // 왼쪽 독 글리프 — MenuCore 탭 id → icons.png 이름 (Party_Client_v2 · PF-C · RS-A 와 같은 배정)
+  var DOCK_ICON = {
+    character: 'user', stats: 'chart', skill: 'sparkle', life: 'plant',
+    shop: 'storefront', adventureshop: 'storefront', fishing: 'fish',
+    party: 'users', codex: 'book', menu: 'grid'
   }
 
   var TX = { tried: false, map: {}, n: 0, fail: 0 }
@@ -435,10 +430,10 @@
   function txRl(path) {
     try {
       var RL = Java.loadClass('net.minecraft.resources.ResourceLocation')
-      try { return RL.fromNamespaceAndPath('kubejs', path) } catch (e1) {}
-      try { return RL.parse('kubejs:' + path) } catch (e2) {}
+      try { if (typeof RL.fromNamespaceAndPath === 'function') return RL.fromNamespaceAndPath('kubejs', path) } catch (e0) {}
+      try { return RL.parse('kubejs:' + path) } catch (e1) {}
       return null
-    } catch (e) { return null }
+    } catch (e2) { return null }
   }
 
   function txInit() {
@@ -447,13 +442,11 @@
     try {
       var rm = null
       try { rm = mc.getResourceManager() } catch (eRm) { rm = null }
-      if (!rm) {
-        TX.tried = false
-        return
-      }
-      for (var k in TEX) {
+      if (!rm) { TX.tried = false; return }
+      for (var k in TEXDEF) {
+        if (!Object.prototype.hasOwnProperty.call(TEXDEF, k)) continue
         try {
-          var p = String(TEX[k])
+          var p = String(TEXDEF[k].path)
           if (p.indexOf('kubejs:') === 0) p = p.substring(7)
           var rl = txRl(p)
           if (!rl) continue
@@ -462,31 +455,162 @@
           if (present) TX.map[k] = rl
         } catch (e1) {}
       }
-    } catch (e) {}
+    } catch (e2) {}
   }
 
-  // 11인자 blit — 목적 크기와 소스 사각형을 따로 준다
-  function txBlit(g, key, dx, dy, dw, dh, u, v, sw, sh) {
-    if (!TX.tried) txInit()
-    var rl = TX.map[key]
-    var sz = TEX_SIZE[key]
-    if (!rl || !sz) return false
-    dx = Math.round(dx); dy = Math.round(dy)
-    dw = Math.round(dw); dh = Math.round(dh)
-    if (dw <= 0 || dh <= 0 || sw <= 0 || sh <= 0) return true
+  // ── 블렌드 가드 — 모든 blit 은 rawBlit 하나로 ─────────────────
+  var blendLogged = {}
+  function logOnce(what, err) {
+    var k = what + ':' + String(err)
+    if (blendLogged[k]) return
+    blendLogged[k] = true
+    try { console.error(logTag + what + ': ' + err) } catch (e0) {}
+  }
+  function blendBegin() {
+    var prev = null
+    if (!RenderSysCls) return prev
     try {
-      g.blit(rl, dx, dy, dw, dh, u, v, sw, sh, sz[0], sz[1])
+      var c = RenderSysCls.getShaderColor()
+      if (c && c.length >= 4) prev = [Number(c[0]), Number(c[1]), Number(c[2]), Number(c[3])]
+    } catch (eC) { prev = null }
+    try { RenderSysCls.enableBlend() } catch (eB) { logOnce('blend', eB) }
+    try { RenderSysCls.defaultBlendFunc() } catch (eF) {}
+    try { RenderSysCls.setShaderColor(1, 1, 1, 1) } catch (eS) {}
+    return prev
+  }
+  function blendEnd(prev) {
+    if (!RenderSysCls) return
+    try {
+      if (prev && prev.length >= 4) RenderSysCls.setShaderColor(prev[0], prev[1], prev[2], prev[3])
+      else RenderSysCls.setShaderColor(1, 1, 1, 1)
+    } catch (e0) {}
+    try { RenderSysCls.enableBlend() } catch (e1) {}
+    try { RenderSysCls.defaultBlendFunc() } catch (e2) {}
+  }
+
+  // 11인자 blit + 틴트(셰이더 색 배율) — 전후 블렌드·셰이더 색을 강제하고 finally 로 되돌린다
+  function rawBlit(g, rl, dx, dy, dw, dh, u, v, uw, vh, twx, thx, tr, tg, tb, ta) {
+    if (!rl) return false
+    dx = Math.round(dx); dy = Math.round(dy); dw = Math.round(dw); dh = Math.round(dh)
+    if (dw <= 0 || dh <= 0 || !(uw > 0) || !(vh > 0)) return true
+    var prev = blendBegin()
+    try {
+      if (RenderSysCls && (tr !== 1 || tg !== 1 || tb !== 1 || ta !== 1)) {
+        RenderSysCls.setShaderColor(tr, tg, tb, ta)
+      }
+      g.blit(rl, dx, dy, dw, dh, u, v, uw, vh, twx, thx)
       TX.n++
       return true
     } catch (e) {
       TX.fail++
-      delete TX.map[key]
-      console.error(logTag + '텍스처 blit 실패(' + key + ') → 기본 그리기로 전환: ' + e)
+      logOnce('blit', e)
       return false
+    } finally {
+      blendEnd(prev)
     }
   }
 
-  // ══════════════════════════════════════════════
+  // 파일 전체 blit (틴트 = 0..1 배율) — key 의 실제 PNG 크기를 그대로 쓴다
+  function txFull(g, key, x, y, w, h, tr, tg, tb, ta) {
+    if (!TX.tried) txInit()
+    var rl = TX.map[key]
+    var def = TEXDEF[key]
+    if (!rl || !def) return false
+    return rawBlit(g, rl, x, y, w, h, 0, 0, def.size[0], def.size[1], def.size[0], def.size[1],
+      tr === undefined ? 1 : tr, tg === undefined ? 1 : tg, tb === undefined ? 1 : tb, ta === undefined ? 1 : ta)
+  }
+
+  // 9조각 — 모서리 C 논리 px 고정 · 가운데는 텍스처 중심 2px 를 늘린다
+  function txNine(g, key, x, y, w, h, tr, tg, tb, ta) {
+    if (!TX.tried) txInit()
+    var rl = TX.map[key]
+    var def = TEXDEF[key]
+    if (!rl || !def || !def.corner) return false
+    var r2 = tr === undefined ? 1 : tr
+    var g2 = tg === undefined ? 1 : tg
+    var b2 = tb === undefined ? 1 : tb
+    var a2 = ta === undefined ? 1 : ta
+    x = Math.round(x); y = Math.round(y); w = Math.round(w); h = Math.round(h)
+    if (w <= 0 || h <= 0) return true
+    var twx = def.size[0]
+    var thx = def.size[1]
+    var C = def.corner
+    var cs = Math.round(twx / 2)
+    var mx0 = Math.round(twx / 2) - 1
+    var my0 = Math.round(thx / 2) - 1
+    if (w <= C * 2 && h <= C * 2) {
+      return rawBlit(g, rl, x, y, w, h, 0, 0, twx, thx, twx, thx, r2, g2, b2, a2)
+    }
+    if (h <= C * 2) {
+      var midW1 = w - C * 2
+      if (!rawBlit(g, rl, x, y, C, h, 0, 0, cs, thx, twx, thx, r2, g2, b2, a2)) return false
+      if (!rawBlit(g, rl, x + w - C, y, C, h, twx - cs, 0, cs, thx, twx, thx, r2, g2, b2, a2)) return false
+      if (midW1 > 0) {
+        if (!rawBlit(g, rl, x + C, y, midW1, h, mx0, 0, 2, thx, twx, thx, r2, g2, b2, a2)) return false
+      }
+      return true
+    }
+    if (w <= C * 2) {
+      var midH1 = h - C * 2
+      if (!rawBlit(g, rl, x, y, w, C, 0, 0, twx, cs, twx, thx, r2, g2, b2, a2)) return false
+      if (!rawBlit(g, rl, x, y + h - C, w, C, 0, thx - cs, twx, cs, twx, thx, r2, g2, b2, a2)) return false
+      if (midH1 > 0) {
+        if (!rawBlit(g, rl, x, y + C, w, midH1, 0, my0, twx, 2, twx, thx, r2, g2, b2, a2)) return false
+      }
+      return true
+    }
+    var midW = w - C * 2
+    var midH = h - C * 2
+    if (!rawBlit(g, rl, x, y, C, C, 0, 0, cs, cs, twx, thx, r2, g2, b2, a2)) return false
+    if (!rawBlit(g, rl, x + w - C, y, C, C, twx - cs, 0, cs, cs, twx, thx, r2, g2, b2, a2)) return false
+    if (!rawBlit(g, rl, x, y + h - C, C, C, 0, thx - cs, cs, cs, twx, thx, r2, g2, b2, a2)) return false
+    if (!rawBlit(g, rl, x + w - C, y + h - C, C, C, twx - cs, thx - cs, cs, cs, twx, thx, r2, g2, b2, a2)) return false
+    if (!rawBlit(g, rl, x + C, y, midW, C, mx0, 0, 2, cs, twx, thx, r2, g2, b2, a2)) return false
+    if (!rawBlit(g, rl, x + C, y + h - C, midW, C, mx0, thx - cs, 2, cs, twx, thx, r2, g2, b2, a2)) return false
+    if (!rawBlit(g, rl, x, y + C, C, midH, 0, my0, cs, 2, twx, thx, r2, g2, b2, a2)) return false
+    if (!rawBlit(g, rl, x + w - C, y + C, C, midH, twx - cs, my0, cs, 2, twx, thx, r2, g2, b2, a2)) return false
+    return rawBlit(g, rl, x + C, y + C, midW, midH, mx0, my0, 2, 2, twx, thx, r2, g2, b2, a2)
+  }
+
+  // 0xAARRGGBB 색 → 셰이더 색 배율 성분
+  function alphaCol(col) {
+    var c = (col | 0)
+    return { r: ((c >> 16) & 0xFF), g: ((c >> 8) & 0xFF), b: (c & 0xFF), a: (((c >>> 24) & 0xFF) / 255) }
+  }
+
+  // 색 틴트 9조각 — col 은 0xAARRGGBB, am 은 추가 알파 배율
+  function txNineTint(g, key, x, y, w, h, col, am) {
+    var p = alphaCol(col)
+    return txNine(g, key, x, y, w, h, p.r / 255, p.g / 255, p.b / 255, p.a * (am === undefined ? 1 : am))
+  }
+
+  // 고정 스프라이트(등급 노드) — 파일 전체를 목적 크기로 (col 틴트 선택)
+  function txSprite(g, key, x, y, w, h, col, am) {
+    if (col === undefined || col === null) return txFull(g, key, x, y, w, h)
+    var p = alphaCol(col)
+    return txFull(g, key, x, y, w, h, p.r / 255, p.g / 255, p.b / 255, p.a * (am === undefined ? 1 : am))
+  }
+
+  // 아이콘 아틀라스 — 가운데(cx,cy) 기준 size 정사각형 · col 은 0xAARRGGBB (기본 흰색)
+  function txIcon(g, name, cx, cy, size, col, am) {
+    var idx = ICON_IDX[name]
+    if (idx === undefined) return false
+    if (!TX.tried) txInit()
+    var rl = TX.map.icons
+    if (!rl) return false
+    var p = alphaCol(col === undefined || col === null ? (0xFFF2F5FA | 0) : col)
+    var a = p.a * (am === undefined ? 1 : am)
+    return rawBlit(g, rl, cx - size / 2, cy - size / 2, size, size, idx * ICON_CELL, 0,
+      ICON_CELL, ICON_CELL, ICON_CELL * ICON_N, ICON_CELL, p.r / 255, p.g / 255, p.b / 255, a)
+  }
+
+  // 방사형 글로우 — 가운데(cx,cy) 기준 size 정사각형
+  function txGlow(g, cx, cy, size, r, gg, b, am) {
+    return txFull(g, 'glow', cx - size / 2, cy - size / 2, size, size, r / 255, gg / 255, b / 255, am === undefined ? 1 : am)
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 그리기 기본 — g.fill 은 끝점 좌표라 w/h 를 넘기면 뒤집힌다. 항상 fillRect 로.  // ══════════════════════════════════════════════
   // 그리기 기본 — g.fill 은 끝점 좌표라 w/h 를 넘기면 뒤집힌다. 항상 fillRect 로.
   // ══════════════════════════════════════════════
   function fillRect(g, x, y, w, h, col) {
@@ -539,14 +663,6 @@
       var y = Math.round(y1 + dy * s / steps)
       fillRect(g, x, y, t, t, col)
     }
-  }
-
-  // 갈색 리벳
-  function drawRivet(g, cx, cy, r) {
-    var rr = r || 2
-    fillCircle(g, cx, cy, rr + 1, (0x604A4232 | 0), 1)
-    fillCircle(g, cx, cy, rr, TH.brassMd, 1)
-    fillRect(g, cx - rr + 1, cy - rr + 1, 1, 1, (0xE0F3E9D6 | 0))
   }
 
   // ══════════════════════════════════════════════
@@ -680,139 +796,48 @@
     } catch (e) {}
   }
 
-  // 9조각 — 모서리는 1:1, 변·가운데는 '늘려서' 그린다.
-  //   유리처럼 매끈한 재질은 1:1 타일로 이으면 이음새가 보인다. (v18)
-  function txNineScale(g, key, reg, x, y, w, h) {
-    if (!reg) return false
-    var sx = reg[0]
-    var sy = reg[1]
-    var c = reg[2]
-    var e = reg[3]
-    x = Math.round(x); y = Math.round(y); w = Math.round(w); h = Math.round(h)
-    if (w <= 0 || h <= 0) return true
-    var full = 2 * c + e
-    if (w < 2 * c + 2 || h < 2 * c + 2) return txBlit(g, key, x, y, w, h, sx, sy, full, full)
-    var mw = w - 2 * c
-    var mh = h - 2 * c
-    if (!txBlit(g, key, x, y, c, c, sx, sy, c, c)) return false
-    if (!txBlit(g, key, x + w - c, y, c, c, sx + c + e, sy, c, c)) return false
-    if (!txBlit(g, key, x, y + h - c, c, c, sx, sy + c + e, c, c)) return false
-    if (!txBlit(g, key, x + w - c, y + h - c, c, c, sx + c + e, sy + c + e, c, c)) return false
-    if (!txBlit(g, key, x + c, y, mw, c, sx + c, sy, e, c)) return false
-    if (!txBlit(g, key, x + c, y + h - c, mw, c, sx + c, sy + c + e, e, c)) return false
-    if (!txBlit(g, key, x, y + c, mw * 0 + c, mh, sx, sy + c, c, e)) return false
-    if (!txBlit(g, key, x + w - c, y + c, c, mh, sx + c + e, sy + c, c, e)) return false
-    if (!txBlit(g, key, x + c, y + c, mw, mh, sx + c, sy + c, e, e)) return false
-    return true
-  }
-
-  // 위젯 9조각(늘리기) — W 항목은 [x, y, c, e] 이므로 그대로 넘긴다
-  function txNineWScale(g, reg, x, y, w, h) {
-    if (!reg) return false
-    return txNineScale(g, 'widgets', reg, x, y, w, h)
-  }
-
-  // 고정 크기 스프라이트 (탭 · 노드 · 닫기 · 카드 · 다이얼)
-  function txSprite(g, key, reg, x, y, w, h) {
-    if (!reg) return false
-    return txBlit(g, key, x, y, w, h, reg[0], reg[1], reg[2], reg[3])
-  }
-
-  // 48x48 아이콘 — 화면에는 size(16 · 12 등) 크기로 그린다 (소스는 고해상도 셀 48x48)
-  function txIcon(g, name, x, y, size) {
-    var reg = IC[name]
-    if (!reg) return false
-    var s = size || 16
-    return txBlit(g, 'icons', x, y, s, s, reg[0], reg[1], ICON_CELL, ICON_CELL)
-  }
-
   // ══════════════════════════════════════════════
-  // 공용 부품 — 오래된 양피지 (텍스처 우선 · 실패하면 fill 폴백)
+  // 공용 부품 — 모노 다크 글래스 (텍스처 우선 · 실패하면 fill 폴백)
   // ══════════════════════════════════════════════
-  // 판 — 양피지 카드 (텍스처 우선 · 실패하면 fill 폴백)
-  //   tone: win / card / cardHi / well / chip
-  function drawPanel(g, x, y, w, h, tone) {
-    var t = (tone === undefined || tone === null) ? 'card' : String(tone)
-    var reg = N9[t] ? N9[t] : N9.card
-    if (txNineScale(g, 'frame', reg, x, y, w, h)) return true
-    fillRect(g, x, y, w, h, TH.paper)
-    boxBorder(g, x, y, w, h, TH.paperEdge)
-    return false
-  }
 
-  // 홈 한 칸 (장신구 · 제작 · 빈 칸) — state: normal / hover
-  function drawSlotWell(g, x, y, w, h, state) {
-    var hov = (state === 'hover')
-    if (txNineScale(g, 'frame', N9.well, x, y, w, h)) {
-      if (hov) boxBorder(g, x - 1, y - 1, w + 2, h + 2, TH.brassHi)
-      return true
-    }
-    fillRect(g, x, y, w, h, TH.slot)
-    boxBorder(g, x, y, w, h, TH.paperEdge)
-    if (hov) boxBorder(g, x - 1, y - 1, w + 2, h + 2, TH.brassHi)
-    return false
-  }
-
-  // 게이지 — 양피지 트랙 + 골드/레드 채움 (둥근 9조각)
+  // 게이지 — 어두운 유리 트랙 + 골드(수련)/에메랄드(완료)/레드 채움 (9조각)
   function drawBar(g, x, y, w, h, pct, kind) {
     var p = clampNum(pct, 0, 100)
     if (w <= 0 || h <= 0) return
-    if (!txNineWScale(g, W.barTrack, x, y, w, h)) {
-      fillRect(g, x, y, w, h, (0xFFD6CEB9 | 0))
-      boxBorder(g, x, y, w, h, (0x806E6654 | 0))
+    if (!txNine(g, 'barTrack', x, y, w, h)) {
+      fillRect(g, x, y, w, h, (0xB808090C | 0))
+      boxBorder(g, x, y, w, h, (0x1FFFFFFF | 0))
     }
     var fw = Math.round(w * p / 100)
     if (fw <= 2) return
-    var reg = (kind === 'red') ? W.barRed : W.barMint
-    if (!txNineWScale(g, reg, x, y, fw, h)) {
-      var col = kind === 'red' ? TH.ruby : TH.emerald
+    var key = (kind === 'red') ? 'barRed' : (kind === 'gold' ? 'barGold' : 'barMint')
+    if (!txNine(g, key, x, y, fw, h)) {
+      var col = kind === 'red' ? TH.ruby : (kind === 'gold' ? TH.gold : TH.emerald)
       fillRect(g, x + 1, y + 1, fw - 2, h - 2, col)
     }
   }
 
-  // 버튼 — tone: gold(골드) / bronze(유리) / dark(고스트)
-  function drawButton(g, font, x, y, w, h, label, tone, hovered, active) {
-    var t = tone ? String(tone) : 'bronze'
-    var base = (t === 'gold') ? 'mint' : (t === 'dark' ? 'ghost' : 'glass')
-    var st = !active ? 'disabled' : (hovered ? 'hover' : 'normal')
-    var reg = W['btn_' + base + '_' + st]
-    var ok = false
-    if (reg) ok = txNineWScale(g, reg, x, y, w, h)
-    if (!ok) {
-      var top = base === 'mint' ? TH.brassHi : (active ? TH.paperHi : TH.paper2)
-      var bot = base === 'mint' ? TH.brass : (active ? TH.paper : TH.paperDk)
-      vgrad(g, x, y, w, h, top, bot)
-      boxBorder(g, x, y, w, h, active ? TH.brassDk : TH.paperEdge)
-    }
-    var tx = base === 'mint' ? (0xFFF4F1EA | 0) : TH.ink
-    if (!active) tx = TH.inkFaint
-    else if (hovered && base !== 'mint') tx = TH.inkGold
-    drawCenterStr(g, font, fitText(font, String(label), w - 6), x + Math.round(w / 2),
-      y + Math.round((h - 8) / 2), tx, false)
-  }
-
-  // 가는 구분선 — 옅은 청회 선 + 가운데 골드 다이아몬드
+  // 가는 구분선 — 옅은 흰 선 + 가운데 골드 다이아몬드
   function drawDivider(g, x, y, w) {
     if (w <= 0) return
-    fillRect(g, x, y, w, 1, (0x556E6654 | 0))
+    fillRect(g, x, y, w, 1, (0x24FFFFFF | 0))
     var cx = Math.round(x + w / 2)
-    fillRect(g, cx - 1, y - 1, 3, 3, TH.brass)
-    fillRect(g, cx, y - 2, 1, 5, TH.brass)
-    fillRect(g, cx, y - 1, 1, 1, (0xCCFFF7E8 | 0))
+    fillRect(g, cx - 1, y - 1, 3, 3, TH.gold)
+    fillRect(g, cx, y - 2, 1, 5, TH.gold)
+    fillRect(g, cx, y - 1, 1, 1, (0xFFFFE4A5 | 0))
   }
 
-  // 닫기 단추 (14x14)
+  // 닫기 단추 (14x14) — 옵시디언 유리 + x 글리프 · 호버 레드
   function drawCloseButton(g, font, x, y, hovered) {
-    var reg = hovered ? W.close1 : W.close0
-    if (txSprite(g, 'widgets', reg, x, y, 14, 14)) return true
-    fillRect(g, x, y, 14, 14, hovered ? TH.ruby : TH.paper2)
-    boxBorder(g, x, y, 14, 14, TH.paperEdge)
-    drawLine(g, x + 4, y + 4, x + 9, y + 9, TH.ink, 1)
-    drawLine(g, x + 9, y + 4, x + 4, y + 9, TH.ink, 1)
-    return false
+    if (!txNine(g, hovered ? 'closeCHov' : 'closeC', x, y, 14, 14)) {
+      fillRect(g, x, y, 14, 14, hovered ? (0x38FF7A70 | 0) : (0xB80E1014 | 0))
+      boxBorder(g, x, y, 14, 14, hovered ? TH.ruby : (0x57FFFFFF | 0))
+    }
+    txIcon(g, 'close', x + 7, y + 7, 9, hovered ? TH.rubyHi : TH.ink, 1)
+    return true
   }
 
-  // 툴팁 — 밝은 카드 + 딥 슬레이트 글자
+  // 툴팁 — 짙은 옵시디언 유리 카드 · 밝은 글자 (z·Depth Test 는 부르는 쪽에서 잡는다)
   //   z=500 — 장신구·생활 패널은 아이콘(z=150)을 먼저 그리고, 툴팁은 패널 그리는 중간에
   //   호출된다. z 를 올리지 않으면 뒤에 그리는 패널/아이콘이 툴팁을 덮는다.
   //   v18.6 — InventoryScreen 의 3D 캐릭터 미리보기는 깊이 버퍼에 z≈100~150 을 남긴다.
@@ -842,8 +867,10 @@
     if (st.depthOff && RenderSysCls) { try { RenderSysCls.enableDepthTest() } catch (eE) {} }
   }
 
-  // 실제 양피지 툴팁 — 위치·모양은 그대로. 렌더 상태(z·Depth Test)는 부르는 쪽에서 잡는다.
-  function drawTooltipBox(g, font, mx, my, sw, sh, lines) {
+  // 실제 툴팁 — 위치·모양은 그대로. 렌더 상태(z · Depth Test)는 부르는 쪽에서 잡는다.
+  //   v20 — lx, ly: 화면을 축소 배율(k<1)로 그리는 수첩 안에서 툴팁을 화면 안에 맞추기 위한
+  //   좌표 원점 보정 (경계 계산은 0..sw-4 기준, 그리기는 +lx,+ly — 기본값 0 이면 예전과 같다)
+  function drawTooltipBox(g, font, mx, my, sw, sh, lines, lx, ly) {
     var maxW = 0
     var i
     for (i = 0; i < lines.length; i++) {
@@ -858,10 +885,12 @@
     if (tx < 4) tx = 4
     if (ty + boxH > sh - 4) ty = sh - boxH - 6
     if (ty < 4) ty = 4
-    fillRect(g, tx + 2, ty + 3, boxW, boxH, (0x40241F18 | 0))
-    if (!txNineScale(g, 'frame', N9.cardHi, tx, ty, boxW, boxH)) {
-      fillRect(g, tx, ty, boxW, boxH, TH.paper)
-      boxBorder(g, tx, ty, boxW, boxH, TH.paperEdge)
+    if (lx) tx += lx
+    if (ly) ty += ly
+    fillRect(g, tx + 2, ty + 3, boxW, boxH, (0x66040608 | 0))
+    if (!txNine(g, 'tipBg', tx, ty, boxW, boxH)) {
+      fillRect(g, tx, ty, boxW, boxH, (0xF70A0B0F | 0))
+      boxBorder(g, tx, ty, boxW, boxH, (0x47FFFFFF | 0))
     }
     for (i = 0; i < lines.length; i++) {
       drawStr(g, font, String(lines[i].text), tx + 7, ty + 5 + i * 9, (lines[i].color | 0), false)
@@ -869,10 +898,10 @@
   }
 
   // 생활 수첩 화면 등에서 바로 부르는 툴팁 — 최상단 렌더 상태로 감싼다
-  function drawTooltip(g, font, mx, my, sw, sh, lines) {
+  function drawTooltip(g, font, mx, my, sw, sh, lines, lx, ly) {
     var st = beginTopTip(g)
     try {
-      drawTooltipBox(g, font, mx, my, sw, sh, lines)
+      drawTooltipBox(g, font, mx, my, sw, sh, lines, lx, ly)
     } finally {
       endTopTip(g, st)
     }
@@ -942,10 +971,8 @@
   function drawCoinIcon(g, x, y, shadow) {
     x = Math.round(x)
     y = Math.round(y)
-    // 명판 위에 살짝 떠 보이도록 아래 그림자
-    if (shadow !== false) fillCircle(g, x + 8, y + 15, 6, (0x38000000 | 0), 1)
-    // v18.5 — 입체 금화 아이콘 (icons.png 48x48). 텍스처가 없을 때만 아래 코드 픽셀로 폴백
-    if (txIcon(g, 'coin', x, y, 16)) return
+    // v20 — 옵시디언 유리 위 금화 글리프 (icons.png · 골드 틴트). 텍스처가 없을 때만 아래 코드 픽셀로 폴백
+    if (txIcon(g, 'coin', x + 8, y + 8, 16, TH.gold, 1)) return
     for (var row = 0; row < COIN_MAP.length; row++) {
       var line = COIN_MAP[row]
       for (var col = 0; col < line.length; col++) {
@@ -968,13 +995,12 @@
     var h = MONEY_H
     var x = Math.round(right - w)
     y = Math.round(y)
-    txNineScale(g, 'frame', N9.shadow, x - 2, y + 1, w + 4, h + 4)
-    if (!txNineWScale(g, W.chip, x, y, w, h)) {
-      fillRect(g, x, y, w, h, TH.paperHi)
-      boxBorder(g, x, y, w, h, TH.paperEdge)
+    if (!txNine(g, 'moneyPlate', x, y, w, h)) {
+      fillRect(g, x, y, w, h, (0xDC0C0D12 | 0))
+      boxBorder(g, x, y, w, h, (0x73F0C878 | 0))
     }
     drawCoinIcon(g, x + 5, y + Math.round((h - 16) / 2))
-    drawStr(g, font, text, x + icon + 9, y + Math.round((h - 8) / 2), TH.ink, false)
+    drawStr(g, font, text, x + icon + 9, y + Math.round((h - 8) / 2), TH.inkGold, false)
     return w
   }
 
@@ -992,16 +1018,11 @@
     var h = INV_MONEY_H
     var text = moneyText()
     var tw = Math.max(1, font.width(text))
-    // 진한 양피지 명판 — 밝은 내부 위에서 chip 텍스처가 묻혀 안 보이던 것을
-    // 직접 그린다: 아래 그늘 + 진한 그라데이션 + 진갈색 이중 테두리 + 위쪽 광택선
-    fillRect(g, x + 2, y + h, w - 4, 1, (0x402E2A22 | 0))
-    vgrad(g, x, y, w, h, (0xFFD5C9B2 | 0), (0xFFBEB29A | 0))
-    boxBorder(g, x, y, w, h, TH.brassDeep)
-    boxBorder(g, x + 1, y + 1, w - 2, h - 2, (0xFF6E6250 | 0))
-    fillRect(g, x + 2, y + 2, w - 4, 1, (0x8CF3E9D6 | 0))
-    // 동전 뒤 어두운 원판 — 동전이 명판 위에서 또렷하게
-    fillCircle(g, x + 12, y + 8, 7, (0xFF8C7A54 | 0), 1)
-    fillCircle(g, x + 12, y + 8, 6, (0xFF5E523E | 0), 1)
+    // 옵시디언 유리 돈 명판 + 골드 보더 (life_glass/moneyPlate) — 인벤토리 위 행 왼쪽
+    if (!txNine(g, 'moneyPlate', x, y, w, h)) {
+      fillRect(g, x, y, w, h, (0xDC0C0D12 | 0))
+      boxBorder(g, x, y, w, h, (0x73F0C878 | 0))
+    }
     drawCoinIcon(g, x + 4, y + Math.round((h - 16) / 2), false)
     // 금액은 조금 키워서(최대 1.15배) 잘 보이게, 큰 금액은 명판을 넘지 않게 비례 축소
     var maxTextW = w - 28
@@ -1009,9 +1030,9 @@
     var textX = x + w - 6 - tw * scale
     var textY = y + (h - 8 * scale) / 2
     if (scale >= 0.999 && scale <= 1.001) {
-      drawStr(g, font, text, textX, textY, TH.ink, false)
+      drawStr(g, font, text, textX, textY, TH.inkGold, false)
     } else {
-      drawTextScaled(g, font, text, textX, textY, scale, TH.ink)
+      drawTextScaled(g, font, text, textX, textY, scale, TH.inkGold)
     }
     return { x: x, y: y, w: w, h: h, scale: scale }
   }
@@ -1307,39 +1328,41 @@
     var py = ty + CRAFT_PANEL.y
     var pw = CRAFT_PANEL.w
     var ph = CRAFT_PANEL.h
-    txNineScale(g, 'frame', N9.shadow, px - 5, py - 4, pw + 10, ph + 12)
-    if (!txNineScale(g, 'frame', N9.win, px, py, pw, ph)) {
+    // v20 — 옵시디언 유리 패널 (life_glass/panel) + 안쪽 카드 트레이
+    if (!txNine(g, 'panel', px, py, pw, ph)) {
       fillRect(g, px, py, pw, ph, TH.wood)
       boxBorder(g, px, py, pw, ph, TH.paperEdge)
     }
     // 제목 + 골드 밑줄
     drawStr(g, font, '제작', px + 9, py + 8, TH.ink, false)
-    fillRect(g, px + 9, py + 19, 15, 2, TH.brass)
+    fillRect(g, px + 9, py + 19, 15, 2, TH.gold)
     // 재료·결과 자리 트레이 — 패널 아래쪽에 맞춰 내용이 위로 몰리지 않게 한다
-    txNineScale(g, 'frame', N9.card, px + 4, py + 24, pw - 8, ph - 30)
-    boxBorder(g, px + 4, py + 24, pw - 8, ph - 30, TH.paperEdge)
+    if (!txNine(g, 'card', px + 4, py + 24, pw - 8, ph - 30)) {
+      fillRect(g, px + 4, py + 24, pw - 8, ph - 30, TH.paper)
+      boxBorder(g, px + 4, py + 24, pw - 8, ph - 30, TH.paperEdge)
+    }
     var i
     for (i = 0; i < cells.length; i++) {
-      // v18.5 — 제작 칸도 다른 칸과 같은 밝은 샌드 홈 텍스처 (실패할 때만 예전 폴백 색)
+      // v20 — 제작 칸도 같은 옵시디언 슬롯 홈 (실패할 때만 폴백 색)
       var wx = lx + cells[i].x - 1
       var wy = ty + cells[i].y - 1
-      if (!txNineScale(g, 'frame', N9.well, wx, wy, 18, 18)) {
+      if (!txNine(g, 'slot', wx, wy, 18, 18)) {
         fillRect(g, wx, wy, 18, 18, TH.slot)
         fillRect(g, wx, wy, 18, 1, TH.slotS)
         fillRect(g, wx, wy, 1, 18, TH.slotS)
         boxBorder(g, wx, wy, 18, 18, TH.paperEdge)
       }
     }
-    // 화살표 — 금빛 입체 화살 아이콘 (실패할 때만 예전 코드 픽셀 화살)
+    // 화살표 — 골드 글리프 (실패할 때만 예전 코드 픽셀 화살)
     var ax = px + 48
     var ay = py + 44
-    if (!txIcon(g, 'craft_arrow', ax, ay - 8, 16)) {
-      fillRect(g, ax, ay - 1, 12, 2, TH.brass)
-      fillRect(g, ax + 1, ay - 2, 10, 4, TH.brass)
-      fillRect(g, ax + 12, ay - 4, 2, 8, TH.brass)
-      fillRect(g, ax + 14, ay - 3, 1, 6, TH.brass)
-      fillRect(g, ax + 15, ay - 2, 1, 4, TH.brass)
-      fillRect(g, ax + 16, ay - 1, 1, 2, TH.brass)
+    if (!txIcon(g, 'arrow', ax + 8, ay, 16, TH.gold, 1)) {
+      fillRect(g, ax, ay - 1, 12, 2, TH.gold)
+      fillRect(g, ax + 1, ay - 2, 10, 4, TH.gold)
+      fillRect(g, ax + 12, ay - 4, 2, 8, TH.gold)
+      fillRect(g, ax + 14, ay - 3, 1, 6, TH.gold)
+      fillRect(g, ax + 15, ay - 2, 1, 4, TH.gold)
+      fillRect(g, ax + 16, ay - 1, 1, 2, TH.gold)
       fillRect(g, ax, ay - 1, 12, 1, TH.brassHi)
     }
   }
@@ -1477,13 +1500,16 @@
     var c0
     if (jl.side !== 'inside') {
       // 폴백 배치 — 창 밖에 붙는 카드 (레이아웃 이동이 실패했을 때만)
-      txNineScale(g, 'frame', N9.card, jl.x, jl.y, jl.w, jl.h)
-      txIcon(g, 'gear', jl.x + 6, jl.y + 5, 16)
+      if (!txNine(g, 'card', jl.x, jl.y, jl.w, jl.h)) {
+        fillRect(g, jl.x, jl.y, jl.w, jl.h, TH.paper)
+        boxBorder(g, jl.x, jl.y, jl.w, jl.h, TH.paperEdge)
+      }
+      txIcon(g, 'gear', jl.x + 14, jl.y + 13, 16, TH.gold, 1)
       drawStr(g, font, '장신구', jl.x + 26, jl.y + 9, TH.ink, false)
     }
     for (r0 = 0; r0 < jl.rows; r0++) {
       for (c0 = 0; c0 < jl.cols; c0++) {
-        txNineScale(g, 'frame', N9.well, jewelCellX(jl, c0) - 1, jewelCellY(jl, r0) - 1, jl.cell + 2, jl.cell + 2)
+        txNine(g, 'slot', jewelCellX(jl, c0) - 1, jewelCellY(jl, r0) - 1, jl.cell + 2, jl.cell + 2)
       }
     }
     var list = curioCellList()
@@ -1501,19 +1527,19 @@
       if (has) {
         drawStackAt(g, item.stack, sx + iconOff, sy + iconOff)
       } else {
-        txIcon(g, curioGlyph(item.type), sx + iconOff, sy + iconOff, 16)
+        txIcon(g, curioGlyph(item.type), sx + jl.cell / 2, sy + jl.cell / 2, 15, TH.gold, 0.58)
       }
-      // 커서에 맞는 장신구를 들었으면 그 칸이 은은하게 빛난다
+      // 커서에 맞는 장신구를 들었으면 그 칸이 은은하게 빛난다 (에메랄드)
       if (!item.locked && curioAccepts(item.type, held)) {
-        fillRect(g, sx, sy, jl.cell, jl.cell, (0x405D7E4F | 0))
-        boxBorder(g, sx, sy, jl.cell, jl.cell, (0xA05D7E4F | 0))
+        fillRect(g, sx, sy, jl.cell, jl.cell, (0x3334D399 | 0))
+        boxBorder(g, sx, sy, jl.cell, jl.cell, (0x9934D399 | 0))
       }
       if (item.locked) {
-        fillRect(g, sx, sy, jl.cell, jl.cell, (0x301A1812 | 0))
+        fillRect(g, sx, sy, jl.cell, jl.cell, (0x66040608 | 0))
       }
       if (hov) {
-        boxBorder(g, sx - 1, sy - 1, jl.cell + 2, jl.cell + 2, TH.brass)
-        fillRect(g, sx, sy, jl.cell, 1, (0x55FFF7E8 | 0))
+        boxBorder(g, sx - 1, sy - 1, jl.cell + 2, jl.cell + 2, TH.gold)
+        fillRect(g, sx, sy, jl.cell, 1, (0x33FFFFFF | 0))
       }
       if (areas) {
         areas.push({ x: sx, y: sy, w: jl.cell, h: jl.cell, fn: makeCurioClick(item), tip: item })
@@ -1523,7 +1549,7 @@
     for (i = list.length; i < JCELLS; i++) {
       var ex = jewelCellX(jl, i % jl.cols)
       var ey = jewelCellY(jl, Math.floor(i / jl.cols))
-      fillRect(g, ex, ey, jl.cell, jl.cell, (0x201A1812 | 0))
+      fillRect(g, ex, ey, jl.cell, jl.cell, (0x40040608 | 0))
     }
   }
 
@@ -1667,26 +1693,34 @@
     return { x: dock.x, y: y, w: TAB_W, h: dock.tabH }
   }
 
-  // 큰 탭 한 칸 (v18) — 양피지 카드 위에 아이콘(위) + 이름(아래) 가운데 정렬.
-  //   선택된 탭은 골드 카드로 바깥쪽으로 4px 튀어나온다.
+  // 큰 탭 한 칸 (v20) — 모노 다크 글래스 알약 (Party 와 같은 모양) 위에 Phosphor 글리프 + 이름.
+  //   선택된 탭은 에메랄드 유리 카드 + 글로우로 바깥쪽으로 4px 튀어나온다 (좌표는 v18 그대로).
   function drawSideTab(g, font, x, y, tab, sel, hov, dir, tabH) {
     var th = tabH || TAB_H
     var ox = sel ? (dir === 'right' ? 0 : -4) : 0
     var ow = sel ? TAB_W + 4 : TAB_W
     var bx = x + ox
-    var reg = sel ? W.tab_on : (hov ? W.tab_hover : W.tab_off)
-    if (!txNineWScale(g, reg, bx, y, ow, th)) {
-      fillRect(g, bx, y, ow, th, sel ? TH.emerald : TH.paper)
-      boxBorder(g, bx, y, ow, th, sel ? TH.emeraldDk : TH.paperEdge)
-    }
-    // 아이콘 — 위 가운데 (16 은 1:1 픽셀이라 선명하다, 탭이 낮으면 줄인다)
-    var isz = th >= 26 ? 16 : (th >= 22 ? 12 : 10)
-    var iconX = bx + Math.round((ow - isz) / 2)
-    txIcon(g, tab.glyph, iconX, y + 1, isz)
-    // 이름 — 아이콘 아래 가운데
+    var cx = bx + ow / 2
+    var glyph = DOCK_ICON[String(tab.id)] || 'grid'
+    var isz = th >= 26 ? 14 : (th >= 22 ? 12 : 10)
+    var icy = y + (th >= 26 ? 9 : Math.max(5, Math.round(th / 2) - 4))
     var label = fitText(font, tab.label, ow - 4)
-    drawCenterStr(g, font, label, bx + Math.round(ow / 2), y + th - 10,
-      sel ? (0xFFF4F1EA | 0) : (hov ? TH.ink : TH.inkSoft), false)
+    if (sel) {
+      txGlow(g, cx, y + th / 2, ow + 12, 52, 211, 153, 0.30)
+      if (!txNine(g, 'cardSel', bx, y, ow, th)) {
+        fillRect(g, bx, y, ow, th, (0xD9122A24 | 0))
+        boxBorder(g, bx, y, ow, th, TH.emeraldHi)
+      }
+      txIcon(g, glyph, cx, icy, isz, TH.emeraldHi, 1)
+      drawCenterStr(g, font, label, cx, y + th - 10, TH.ink, false)
+      return
+    }
+    if (!txNine(g, hov ? 'tabHov' : 'tabOff', bx, y, ow, th)) {
+      fillRect(g, bx, y, ow, th, hov ? (0x18FFFFFF | 0) : (0x0DFFFFFF | 0))
+      boxBorder(g, bx, y, ow, th, hov ? (0x47FFFFFF | 0) : (0x1AFFFFFF | 0))
+    }
+    txIcon(g, glyph, cx, icy, isz, TH.ink, hov ? 0.95 : 0.62)
+    drawCenterStr(g, font, label, cx, y + th - 10, hov ? TH.ink : TH.inkSoft, false)
   }
 
   function drawTabStrip(g, font, dock, activeId, mx, my, areas) {
@@ -2071,7 +2105,7 @@
     var hy = Math.max(0, Math.round((headPad - 36) / 2))
     var right = '프로필 >'
     var rx = f.x + f.w - 12 - font.width(right)
-    txIcon(g, 'crest', f.x + 12, f.y + hy + 4, 16)
+    txIcon(g, 'crest', f.x + 20, f.y + hy + 12, 16)
     drawStr(g, font, fitText(font, playerName(), Math.max(24, rx - 12 - (f.x + 36))),
       f.x + 36, f.y + hy + 8, TH.ink, false)
     drawStr(g, font, right, rx, f.y + hy + 8, hov ? TH.inkGold : TH.inkSoft, false)
@@ -2166,7 +2200,7 @@
 
   // 버튼 아이콘 — v18.5 부터 icons.png 의 컬러 아이콘(sort_*)을 쓰고, 아래는 폴백용 코드 픽셀
   function drawSortIcon(g, mode, x, y, hov) {
-    var col = hov ? TH.inkGold : TH.brassDeep
+    var col = hov ? TH.inkGold : TH.inkSoft
     if (mode === 'merge') {
       boxBorder(g, x + 2, y + 3, 5, 5, col)
       boxBorder(g, x + 9, y + 3, 5, 5, col)
@@ -2187,11 +2221,11 @@
     for (var i = 0; i < SORT_BTNS.length; i++) {
       var r = sortBtnRect(geo, i)
       var hov = hit(mx, my, r.x, r.y, r.w, r.h)
-      if (!txNineWScale(g, hov ? W.chipMint : W.chipDark, r.x, r.y, r.w, r.h)) {
-        fillRect(g, r.x, r.y, r.w, r.h, hov ? TH.paperHi : TH.paper)
-        boxBorder(g, r.x, r.y, r.w, r.h, TH.paperEdge)
+      if (!txNine(g, hov ? 'chipMint' : 'chipDark', r.x, r.y, r.w, r.h)) {
+        fillRect(g, r.x, r.y, r.w, r.h, hov ? (0x2934D399 | 0) : (0x0EFFFFFF | 0))
+        boxBorder(g, r.x, r.y, r.w, r.h, hov ? (0x9A6EE7B7 | 0) : (0x29FFFFFF | 0))
       }
-      if (!txIcon(g, 'sort_' + SORT_BTNS[i].mode, r.x, r.y, r.w)) {
+      if (!txIcon(g, 'sort_' + SORT_BTNS[i].mode, r.x + r.w / 2, r.y + r.h / 2, 12, hov ? TH.emeraldHi : TH.ink, hov ? 1 : 0.80)) {
         drawSortIcon(g, SORT_BTNS[i].mode, r.x, r.y, hov)
       }
       if (areas) areas.push({ x: r.x, y: r.y, w: r.w, h: r.h, fn: makeSortClick(SORT_BTNS[i].mode) })
@@ -2203,11 +2237,11 @@
   //   칩 안: 왼쪽 색 띠(모드 구분) + 이름. 호버 시 민트 칩 + 최상단 툴팁(기존 정렬 버튼과 같은 방식).
   var SORT_CHIPS = [
     { mode: 'default', label: '기본정렬', tip: '기본정렬 — 종류·이름 순으로 정리',
-      accent: (0xFF7A6A48 | 0), accentHi: (0xFF5E5238 | 0) },
+      accent: (0xFFB98A54 | 0), accentHi: (0xFFE3C48E | 0) },
     { mode: 'grade', label: '등급순', tip: '등급순 — 장비 등급·강화 높은 순',
-      accent: (0xFFD9A441 | 0), accentHi: (0xFFB5821E | 0) },
+      accent: (0xFFF0C878 | 0), accentHi: (0xFFFFE4A5 | 0) },
     { mode: 'level', label: '레벨순', tip: '레벨순 — 필요 레벨(Lv.N) 높은 순',
-      accent: (0xFF4F8FD6 | 0), accentHi: (0xFF3570B5 | 0) }
+      accent: (0xFF7CC8FF | 0), accentHi: (0xFFBEE7FF | 0) }
   ]
   var SORTBAR_X = 8
   var SORTBAR_W = 162
@@ -2240,21 +2274,21 @@
       var r = rects[i]
       var ch = SORT_CHIPS[i]
       var hov = hit(mx, my, r.x, r.y, r.w, r.h)
-      if (!txNineWScale(g, hov ? W.chipMint : W.chipDark, r.x, r.y, r.w, r.h)) {
-        fillRect(g, r.x, r.y, r.w, r.h, hov ? TH.paperHi : TH.paper)
-        boxBorder(g, r.x, r.y, r.w, r.h, TH.paperEdge)
+      if (!txNine(g, hov ? 'chipMint' : 'chipDark', r.x, r.y, r.w, r.h)) {
+        fillRect(g, r.x, r.y, r.w, r.h, hov ? (0x2934D399 | 0) : (0x0EFFFFFF | 0))
+        boxBorder(g, r.x, r.y, r.w, r.h, hov ? (0x9A6EE7B7 | 0) : (0x29FFFFFF | 0))
       }
-      // 왼쪽 색 띠 — 기본(브론즈) · 등급(골드) · 레벨(블루)
+      // 왼쪽 색 띠 — 기본(브론즈) · 등급(골드) · 레벨(스카이)
       fillRect(g, r.x + 4, r.y + 4, 3, r.h - 8, hov ? ch.accentHi : ch.accent)
-      fillRect(g, r.x + 5, r.y + 4, 1, r.h - 8, (0x66FFF7E8 | 0))
+      fillRect(g, r.x + 5, r.y + 4, 1, r.h - 8, (0x66FFFFFF | 0))
       var tw = font.width(ch.label)
       var tx = r.x + 8 + Math.max(0, Math.floor((r.w - 10 - tw) / 2))
-      drawStr(g, font, ch.label, tx, r.y + 4, hov ? TH.inkGold : TH.ink, false)
+      drawStr(g, font, ch.label, tx, r.y + 4, hov ? TH.brassHi : TH.ink, false)
       if (areas) areas.push({ x: r.x, y: r.y, w: r.w, h: r.h, fn: makeSortClick(ch.mode) })
     }
   }
 
-  // 정렬 설명 — 양피지 한 줄 박스. 버튼 위쪽에 오른쪽 정렬로 그린다.
+  // 정렬 설명 — 옵시디언 유리 한 줄 박스(tipBg). 버튼 위쪽에 오른쪽 정렬로 그린다.
   //   v18.6 — 예전에는 Post 단계에서 z=0 그대로 그려, 캐릭터 미리보기(깊이 버퍼 z≈100~150)와
   //   겹치는 부분이 깊이 테스트에 져 가려졌다(2026-12-18 제보 사진). 이제는 pendingTip 에
   //   요청만 담고, flushPendingTip 이 Post 끝에서 z=500 · Depth Test 끔 으로 그린다.
@@ -2266,7 +2300,10 @@
       var tw = font.width(label) + 10
       var tx = Math.max(2, r.x + r.w - tw)
       var ty = r.y - 20
-      txNineScale(g, 'frame', N9.cardHi, tx, ty, tw, 14)
+      if (!txNine(g, 'tipBg', tx, ty, tw, 14)) {
+        fillRect(g, tx, ty, tw, 14, (0xF70A0B0F | 0))
+        boxBorder(g, tx, ty, tw, 14, (0x47FFFFFF | 0))
+      }
       drawStr(g, font, label, tx + 5, ty + 3, TH.ink, false)
       return
     }
@@ -2328,7 +2365,10 @@
     if (tx < 2) tx = 2
     var ty = r.y - 20
     if (ty < 2) ty = r.y + r.h + 4
-    txNineScale(g, 'frame', N9.cardHi, tx, ty, tw, 14)
+    if (!txNine(g, 'tipBg', tx, ty, tw, 14)) {
+      fillRect(g, tx, ty, tw, 14, (0xF70A0B0F | 0))
+      boxBorder(g, tx, ty, tw, 14, (0x47FFFFFF | 0))
+    }
     drawStr(g, font, label, tx + 5, ty + 3, TH.ink, false)
   }
 
@@ -2356,12 +2396,6 @@
   //   (ScreenEvent$Render$Post 에서 채우면 아이템과 그 툴팁을 덮는다 — v17 의 문제)
   //   z 는 올리지 않는다: Tooltip_Client_v1 의 RPG 카드(CARD_Z 800)가 늘 위에 온다.
   // ══════════════════════════════════════════════
-  // 카드 아래 1px 그늘 — 카드가 양피지 위에 살짝 떠 보이게
-  function cardShadow(g, x, y, w, h) {
-    fillRect(g, x + 2, y + h, w - 4, 1, (0x38261F17 | 0))
-    fillRect(g, x + w, y + 6, 1, h - 8, (0x2E261F17 | 0))
-  }
-
   function drawInvWindow(g, scr, mx, my, areas) {
     var font = mc.font
     applyInvLayout(scr)
@@ -2370,9 +2404,8 @@
     var lx = Math.round(geo.left)
     var ty = Math.round(geo.top)
 
-    // 창 + 바깥 그림자
-    txNineScale(g, 'frame', N9.shadow, f.x - 6, f.y - 5, f.w + 12, f.h + 14)
-    if (!txNineScale(g, 'frame', N9.win, f.x, f.y, f.w, f.h)) {
+    // 창 — 옵시디언 유리 + 1px 흰 하이라이트 보더 (life_glass/win9)
+    if (!txNine(g, 'win9', f.x, f.y, f.w, f.h)) {
       fillRect(g, f.x, f.y, f.w, f.h, TH.wood)
       boxBorder(g, f.x, f.y, f.w, f.h, TH.paperEdge)
     }
@@ -2380,18 +2413,25 @@
     // 머리띠 — 문장 · 이름 · 프로필 > / 생활 Lv · 게이지
     drawInvHeader(g, font, f, lx, ty, hit(mx, my, f.x, f.y, f.w, f.topPad))
 
-    // 안쪽 카드 3장 — 갑옷 / 캐릭터(불투명: 바닐라 미리보기를 가린다) / 장신구
-    //   카드 아래에 1px 그늘을 깔아 살짝 떠 보이게 한다
-    cardShadow(g, lx + CARD_ARMOR.x, ty + CARD_ARMOR.y, CARD_ARMOR.w, CARD_ARMOR.h)
-    txNineScale(g, 'frame', N9.card, lx + CARD_ARMOR.x, ty + CARD_ARMOR.y, CARD_ARMOR.w, CARD_ARMOR.h)
-    cardShadow(g, lx + CARD_CHAR.x, ty + CARD_CHAR.y, CARD_CHAR.w, CARD_CHAR.h)
-    txNineScale(g, 'frame', N9.cardHi, lx + CARD_CHAR.x, ty + CARD_CHAR.y, CARD_CHAR.w, CARD_CHAR.h)
-    cardShadow(g, lx + CARD_JEWEL.x, ty + CARD_JEWEL.y, CARD_JEWEL.w, CARD_JEWEL.h)
-    txNineScale(g, 'frame', N9.card, lx + CARD_JEWEL.x, ty + CARD_JEWEL.y, CARD_JEWEL.w, CARD_JEWEL.h)
+    // 안쪽 카드 3장 — 갑옷(card) / 캐릭터(불투명에 가까운 cardHi: 바닐라 미리보기를 가린다) / 장신구(card)
+    if (!txNine(g, 'card', lx + CARD_ARMOR.x, ty + CARD_ARMOR.y, CARD_ARMOR.w, CARD_ARMOR.h)) {
+      fillRect(g, lx + CARD_ARMOR.x, ty + CARD_ARMOR.y, CARD_ARMOR.w, CARD_ARMOR.h, TH.paper)
+      boxBorder(g, lx + CARD_ARMOR.x, ty + CARD_ARMOR.y, CARD_ARMOR.w, CARD_ARMOR.h, TH.paperEdge)
+    }
+    if (!txNine(g, 'cardHi', lx + CARD_CHAR.x, ty + CARD_CHAR.y, CARD_CHAR.w, CARD_CHAR.h)) {
+      fillRect(g, lx + CARD_CHAR.x, ty + CARD_CHAR.y, CARD_CHAR.w, CARD_CHAR.h, TH.paperDk)
+      boxBorder(g, lx + CARD_CHAR.x, ty + CARD_CHAR.y, CARD_CHAR.w, CARD_CHAR.h, TH.paperEdge)
+    }
+    if (!txNine(g, 'card', lx + CARD_JEWEL.x, ty + CARD_JEWEL.y, CARD_JEWEL.w, CARD_JEWEL.h)) {
+      fillRect(g, lx + CARD_JEWEL.x, ty + CARD_JEWEL.y, CARD_JEWEL.w, CARD_JEWEL.h, TH.paper)
+      boxBorder(g, lx + CARD_JEWEL.x, ty + CARD_JEWEL.y, CARD_JEWEL.w, CARD_JEWEL.h, TH.paperEdge)
+    }
 
     // 소지품 카드 — 9x3 + 핫바를 한 덩어리로 묶는다 (홈보다 먼저 깔아야 아래에 온다)
-    cardShadow(g, lx + 2, ty + 133, 172, 82)
-    txNineScale(g, 'frame', N9.card, lx + 2, ty + 133, 172, 82)
+    if (!txNine(g, 'card', lx + 2, ty + 133, 172, 82)) {
+      fillRect(g, lx + 2, ty + 133, 172, 82, TH.paper)
+      boxBorder(g, lx + 2, ty + 133, 172, 82, TH.paperEdge)
+    }
 
     // 슬롯 홈 — 메뉴의 실제 좌표에서 1px 바깥 18x18 (갑옷 · 메인 9x3 · 핫바)
     var cells = slotCells(scr)
@@ -2400,8 +2440,8 @@
     for (i = 0; i < cells.length; i++) {
       var c = cells[i]
       if (c.idx >= 0 && c.idx <= 4) { craft.push(c); continue }
-      var wreg = (c.idx >= 36 && c.idx <= 44) ? N9.wellHot : N9.well
-      txNineScale(g, 'frame', wreg, lx + c.x - 1, ty + c.y - 1, 18, 18)
+      var wkey = (c.idx >= 36 && c.idx <= 44) ? 'slotHot' : 'slot'
+      txNine(g, wkey, lx + c.x - 1, ty + c.y - 1, 18, 18)
     }
 
     // 갑옷·보조손 빈 칸 표식 (아이콘) — 슬롯이 실제로 비어 있을 때(!slot.hasItem())만 그린다.
@@ -2424,7 +2464,7 @@
           } catch (eS) { empty = false }
         }
       }
-      if (empty) txIcon(g, ac.glyph, lx + 8, ty + ac.y, 16)
+      if (empty) txIcon(g, ac.glyph, lx + 16, ty + ac.y + 8, 16, TH.ink, 0.42)
     }
 
     // 캐릭터 미리보기는 Post 에서 그린다 — 바닐라 미리보기가 Background 뒤에 그려지고
@@ -2486,9 +2526,9 @@
       pushed = false
     }
     try {
-      fillRect(g, lx + 25, ty + CARD_CHAR.y, CARD_CHAR.x + CARD_CHAR.w - 25, CARD_CHAR.h, TH.paper)
-      txNineScale(g, 'frame', N9.cardHi, lx + CARD_CHAR.x, ty + CARD_CHAR.y, CARD_CHAR.w, CARD_CHAR.h)
-      fillRect(g, lx + CARD_CHAR.x + 3, ty + CARD_CHAR.y + 3, CARD_CHAR.w - 6, CARD_CHAR.h - 6, TH.paper)
+      fillRect(g, lx + 25, ty + CARD_CHAR.y, CARD_CHAR.x + CARD_CHAR.w - 25, CARD_CHAR.h, (0xFF0B0D12 | 0))
+      txNine(g, 'cardHi', lx + CARD_CHAR.x, ty + CARD_CHAR.y, CARD_CHAR.w, CARD_CHAR.h)
+      fillRect(g, lx + CARD_CHAR.x + 3, ty + CARD_CHAR.y + 3, CARD_CHAR.w - 6, CARD_CHAR.h - 6, (0xFF0B0D12 | 0))
     } finally {
       if (pushed) { try { g.pose().popPose() } catch (eP) {} }
     }
@@ -2737,19 +2777,17 @@
     //   10종이 모두 들어가면서 카드가 좁아지지 않게 왼쪽 면을 꽉 채운다.
     //   카드 안: 아이콘 + 이름 / 퍼센트 · 둘째 줄 Lv.N 등급 · 아래 게이지
     function drawCard(g, font, x, y, w, h, on, hov) {
-      fillRect(g, x + 1, y + 2, w, h, (0x40000000 | 0))
-      var okCard = txNineScale(g, 'frame', on ? N9.cardHi : N9.card, x, y, w, h)
+      if (on) txGlow(g, x + w / 2, y + h / 2, w + 24, 52, 211, 153, 0.20)
+      fillRect(g, x + 1, y + 2, w, h, (0x55040608 | 0))
+      var key = on ? 'cardSel' : (hov ? 'cardHov' : 'card')
+      var okCard = txNine(g, key, x, y, w, h)
       if (!okCard) {
-        vgrad(g, x, y, w, h, on ? (0xFFD4C9B4 | 0) : TH.paperHi, on ? (0xFFCBC0AA | 0) : TH.paper2)
+        vgrad(g, x, y, w, h, on ? (0xFF10221E | 0) : (0xFF161B25 | 0), on ? (0xFF0C1715 | 0) : (0xFF0E1118 | 0))
+        boxBorder(g, x, y, w, h, on ? TH.emeraldHi : (hov ? TH.brassHi : TH.paperEdge))
       }
       if (on) {
-        boxBorder(g, x, y, w, h, TH.brassMd)
-        fillRect(g, x + 1, y + 1, w - 2, 1, TH.brassHi)
-        fillRect(g, x + 3, y + 5, 2, h - 10, TH.brassMd)
-      } else if (hov) {
-        boxBorder(g, x, y, w, h, TH.brassMd)
-      } else {
-        boxBorder(g, x, y, w, h, (0x806E6654 | 0))
+        fillRect(g, x + 3, y + 5, 2, h - 10, TH.emeraldHi)
+        fillRect(g, x + 3, y + 5, 1, h - 10, (0x66FFFFFF | 0))
       }
     }
 
@@ -2807,7 +2845,7 @@
         var bx = x0 + (i + 1) * step + 9
         var cy = y0 + 9
         var passed = cur.level >= S.tierRange(i + 2).from
-        drawLine(g, ax, cy, bx, cy, passed ? TH.brassMd : (0x406E6654 | 0), 2)
+        drawLine(g, ax, cy, bx, cy, passed ? (0xB3F0C878 | 0) : (0x24FFFFFF | 0), 2)
       }
       // 노드 1~10
       for (var n = 0; n < NT; n++) {
@@ -2816,22 +2854,20 @@
         var range = S.tierRange(n + 1)
         var done = cur.level > range.to
         var on = (tier === n + 1)
-        var reg = on ? W.node_on : (done ? W.node_done : W.node_off)
-        if (on) {
-          fillCircle(g, nx + 9, ny + 9, 12, (0x505D7E4F | 0), 1)
-          fillCircle(g, nx + 9, ny + 9, 11, (0x305D7E4F | 0), 1)
-        }
-        if (!txSprite(g, 'widgets', reg, nx, ny, 18, 18)) {
-          fillCircle(g, nx + 9, ny + 9, 8, on ? TH.brass : (done ? TH.emerald : TH.paperEdge), 1)
-          fillCircle(g, nx + 9, ny + 9, 6, on ? TH.brassHi : (done ? TH.emeraldHi : TH.paperHi), 1)
+        var nkey = on ? 'nodeOn' : (done ? 'nodeDone' : 'nodeOff')
+        if (on) txGlow(g, nx + 9, ny + 9, 36, 240, 200, 120, 0.42)
+        if (!txSprite(g, nkey, nx, ny, 18, 18)) {
+          fillCircle(g, nx + 9, ny + 9, 8, on ? TH.gold : (done ? TH.emerald : TH.paperEdge), 1)
+          fillCircle(g, nx + 9, ny + 9, 6, (0xFF0E1118 | 0), 1)
         }
         drawCenterStr(g, font, String(n + 1), nx + 9, ny + 5,
-          on ? TH.inkGold : (done ? TH.ink : TH.creamDim), false)
+          on ? (0xFFFFE4A5 | 0) : (done ? TH.emeraldHi : TH.inkFaint), false)
       }
     }
 
     // ── 오른쪽 상세 ─────────────────────────────────────────
-    function drawDetail(g, font, px, py, mx, my, sw, sh) {
+    // bx,by,bw,bh — 화면을 수첩 좌표계로 옮긴 경계 (v20: 툴팁이 축소 배율에서도 화면 밖으로 나가지 않게)
+    function drawDetail(g, font, px, py, mx, my, sw, sh, bx, by, bw, bh) {
       var sk = S.skillById(selected)
       var cur = currentOf(selected)
       var x = px + 276
@@ -2861,11 +2897,11 @@
       y += 11
 
       var boxH = 26
-      if (!txNineScale(g, 'frame', N9.card, x, y, w, boxH)) {
+      if (!txNine(g, 'card', x, y, w, boxH)) {
         fillRect(g, x, y, w, boxH, TH.paperHi)
         boxBorder(g, x, y, w, boxH, TH.paperEdge)
       }
-      fillRect(g, x + 4, y + 3, 2, boxH - 6, TH.brassMd)
+      fillRect(g, x + 4, y + 3, 2, boxH - 6, TH.gold)
       var todo
       if (cur.level >= maxLevel) {
         todo = '50단계 절대장인입니다. 더 오를 단계가 없습니다.'
@@ -2932,10 +2968,10 @@
         var tlv = titles[k2][0]
         var have = cur.level >= tlv
         if (have) {
-          fillRect(g, tx0, ty0 + 2, 2, 4, TH.brassMd)
-          fillRect(g, tx0, ty0 + 2, 1, 2, (0xC0F3E9D6 | 0))
+          fillRect(g, tx0, ty0 + 2, 2, 4, TH.gold)
+          fillRect(g, tx0, ty0 + 2, 1, 2, (0xCCFFE4A5 | 0))
         } else {
-          fillRect(g, tx0, ty0 + 3, 2, 3, TH.brassDk)
+          fillRect(g, tx0, ty0 + 3, 2, 3, (0x66FFFFFF | 0))
         }
         drawStr(g, font, fitText(font, tlv + ' ' + titles[k2][1], colW - 8), tx0 + 5, ty0,
           have ? TH.inkGold : TH.inkFaint, false)
@@ -2966,7 +3002,7 @@
         for (var r = 0; r < accAll.length; r++) full.push({ text: accAll[r], color: TH.inkSoft })
         var perkAll = S.perkText(selected, cur.level)
         if (perkAll) full.push({ text: perkAll, color: cur.level >= S.perkLevel(selected) ? TH.emeraldDk : TH.inkFaint })
-        drawTooltip(g, font, mx, my, sw, sh, full)
+        drawTooltip(g, font, mx + bx, my + by, bw, bh, full, -bx, -by)
       }
     }
 
@@ -2994,13 +3030,12 @@
           if (k !== 1) g.pose().scale(k, k, 1)
         } catch (ePose) {}
 
-        // ── 수첩 (텍스처 한 장) ──────────────────────────────
-        fillRect(g, px + 3, py + 4, BOOK_W, BOOK_H, (0x50000000 | 0))
-        if (!txBlit(g, 'book', px, py, BOOK_W, BOOK_H, 0, 0, TEX_SIZE.book[0], TEX_SIZE.book[1])) {
-          vgrad(g, px, py, BOOK_W, BOOK_H, (0xFFD3C8B2 | 0), (0xFFC5B9A1 | 0))
-          boxBorder(g, px, py, BOOK_W, BOOK_H, TH.brassDeep)
-          boxBorder(g, px + 2, py + 2, BOOK_W - 4, BOOK_H - 4, TH.brassMd)
-          fillRect(g, px + 17, py + 15, BOOK_W - 34, BOOK_H - 30, TH.paper)
+        // ── 생활 수첩 창 — 옵시디언 유리 (life_glass/win9) ────────────
+        fillRect(g, px + 3, py + 4, BOOK_W, BOOK_H, (0x66040608 | 0))
+        if (!txNine(g, 'win9', px, py, BOOK_W, BOOK_H)) {
+          vgrad(g, px, py, BOOK_W, BOOK_H, (0xFF151A23 | 0), (0xFF0C0F15 | 0))
+          boxBorder(g, px, py, BOOK_W, BOOK_H, TH.paperEdge)
+          boxBorder(g, px + 2, py + 2, BOOK_W - 4, BOOK_H - 4, (0x24FFFFFF | 0))
         }
 
         // 제목 (수첩 위쪽)
@@ -3014,6 +3049,7 @@
         var sellPct = S.sellBonusPct(skills)
         var sellText = '상점 판매 보너스 +' + sellPct + '%'
         drawRightStr(g, font, sellText, px + BOOK_W - 22, py + 8, TH.inkGold, false)
+        fillRect(g, px + 20, py + 22, BOOK_W - 40, 1, (0x24FFFFFF | 0))
 
         // 닫기 (아래 오른쪽 모서리)
         var closeX = px + BOOK_W - 20
@@ -3023,7 +3059,7 @@
 
         drawCards(g, font, px, py, vmx, vmy)
         drawTiers(g, font, px, py, vmx, vmy)
-        drawDetail(g, font, px, py, vmx, vmy, this.width, this.height)
+        drawDetail(g, font, px, py, vmx, vmy, this.width, this.height, L.ox / k, L.oy / k, this.width / k, this.height / k)
 
         if (statusMsg) {
           drawStr(g, font, fitText(font, statusMsg, 340), px + 22, py + BOOK_H - 15, TH.inkGold, false)
@@ -3113,15 +3149,15 @@
       hePose = !!sharedHudEdit.beginPose(g, 'life_shared', x, y, w, h)
     }
     try {
-      fillRect(g, x + 2, y + 3, w, h, (0x50000000 | 0))
-      if (!txNineScale(g, 'frame', N9.card, x, y, w, h)) {
+      fillRect(g, x + 2, y + 3, w, h, (0x66040608 | 0))
+      if (!txNine(g, 'card', x, y, w, h)) {
         fillRect(g, x, y, w, h, TH.paper)
-        boxBorder(g, x, y, w, h, TH.ink)
-        boxBorder(g, x + 1, y + 1, w - 2, h - 2, TH.paperEdge)
+        boxBorder(g, x, y, w, h, TH.paperEdge)
+        boxBorder(g, x + 1, y + 1, w - 2, h - 2, (0x24FFFFFF | 0))
       }
-      txIcon(g, 'map', x + 3, y + 1, 16)
-      drawStr(g, font, '공유 위치', x + 16, y + 3, TH.ink, false)
-      fillRect(g, x + 3, y + 13, w - 6, 1, (0x606E6654 | 0))
+      txIcon(g, 'map', x + 11, y + 9, 13, TH.gold, 1)
+      drawStr(g, font, '공유 위치', x + 20, y + 3, TH.ink, false)
+      fillRect(g, x + 3, y + 13, w - 6, 1, (0x24FFFFFF | 0))
 
       for (var i = 0; i < rows; i++) {
         var e = sharedPos[i]
@@ -3355,5 +3391,5 @@
     }
   } catch (eHeReg) {}
 
-  console.info(logTag + '생활 수첩 클라이언트(v17.1 · 6종 카드 3×2 · 8탭 1열 · 출석·랭킹·거래소) 준비 완료 (탭 ' + ALL_TABS.length + '개)')
+  console.info(logTag + '생활 수첩 클라이언트(v20 · 모노 다크 글래스 · life_glass · 10종 카드 2열×5행) 준비 완료 (탭 ' + ALL_TABS.length + '개)')
 })()

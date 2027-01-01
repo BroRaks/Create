@@ -1,0 +1,17 @@
+생활(Life) LG «모노 다크 글래스» (life_glass) 텍스처 출처
+- 아이콘: Phosphor Icons — MIT License (https://phosphoricons.com)
+  user-circle-fill · chart-bar-fill · sparkle-fill · plant-fill · storefront-fill ·
+  fish-fill · users-three-fill · book-open-fill · squares-four-fill · shield-star-fill ·
+  coins-fill · map-trifold-fill · gear-fill · arrow-right-fill · x-fill ·
+  helmet-fill · t-shirt-fill · pants-fill · boot-fill · shield-fill ·
+  medal-fill · diamond-fill · barbell-fill · seal-fill · backpack-fill · crown-fill ·
+  hand-grabbing-fill · footprints-fill · star-four-fill · bank-fill ·
+  text-aa-fill · rows-fill · arrows-left-right-fill
+- 9-slice 유리 패널(win9 · panel · card/cardHi/cardSel/cardHov · slot/slotHot ·
+  chipDark/chipMint · barTrack/barGold/barMint/barRed · tabOff/tabHov ·
+  closeC/closeCHov · tipBg · moneyPlate): 합성 제작 — RS-A/PF-C/AT-B v2/party_glass/
+  invsee_glass 모노 다크 글래스 디자인 언어 (반투명 옵시디언 유리 rgb(14,18,25) ·
+  1px 흰색 하이라이트 보더 · 상단 광택 / 하단 반사 · 에메랄드/골드/레드 포인트)
+- 등급 노선 노드 3종(nodeOff/nodeOn/nodeDone · 36×36 px = 18×18 논리): 합성 제작
+- 글로우(glow · 128×128): 흰 방사형 (런타임 셰이더 색 틴트)
+- 전 파일 8-bit RGBA · 완전 검정(RGB 0,0,0 · A=255) 0픽셀 · rgb<4 0픽셀

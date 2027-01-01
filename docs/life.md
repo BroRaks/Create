@@ -56,12 +56,26 @@ NeoForge 1.21.1 / KubeJS 2101.7.2 기준.
 - `Shop_Server_v12.lifeSellPct(player) = 100 + sellBonusPct(skills)` (100~150%).
 - 생활 수첩 상단 요약에 **총합 Lv.N / 500** 과 **상점 판매 보너스 +N%** 를 한 곳에 표시하고, 스킬별 판매 보너스 표기는 없다(실제 계산과 일치).
 
-## 화면 (Life_Client_v19)
+## 화면 (Life_Client_v19 · v20 모노 다크 글래스)
 
-- 왼쪽 면: **10종 카드 2열×5행** (115×40, 9조각 카드 배경) — 아이콘·이름·진행%·`Lv.N 등급`·게이지.
-- 왼쪽 면 아래: **10등급 가로 노선** (5단계씩 10칸, 지금 등급 하이라이트).
+- **디자인 언어**: RS-A / PF-C / AT-B v2 «모노 다크 글래스» — 반투명 옵시디언 유리 rgb(14,18,25) + 1px 흰 하이라이트 보더,
+  에메랄드 `#34D399`(선택 · 활성 · 완료) · 골드 `#F0C878`(생활 · 수련 · 돈) · 레드 `#FF7A70`(위험 · 닫기 호버) · 스카이 `#7CC8FF`(레벨순).
+  글자 `#F2F5FA` / `#AEB8C6` / `#7C8796`.
+- **텍스처**: `assets/kubejs/textures/gui/life_glass/` 25장 + `CREDITS.txt` (8-bit RGBA · rgb<4 0픽셀 · 논리 px ×2 밀도).
+  `win9 · panel · card/cardHi/cardSel/cardHov · slot/slotHot · chipDark/chipMint · barTrack/barGold/barMint/barRed ·
+  tabOff/tabHov · nodeOff/nodeOn/nodeDone · closeC/closeCHov · tipBg · moneyPlate · glow · icons`(Phosphor 34칸, 흰색 → 셰이더 색 틴트).
+  모든 blit 은 `rawBlit` 하나를 거친다 — `RenderSystem.enableBlend / defaultBlendFunc / setShaderColor(1,1,1,1)` → 틴트 → `g.blit(11인자)` → `finally` 복원.
+  텍스처가 없거나 실패하면 그 조각만 fill 그리기로 폴백(검정 뭉개짐 방지).
+- **인벤토리 창**: 옵시디언 유리 창 + 머리띠(문장 · 이름 · `프로필 >` · `생활 Lv N` 골드 게이지) · 갑옷/캐릭터/장신구 카드 3장 ·
+  소지품 카드 · 슬롯 홈(핫바는 진한 홈) · 금화 명판(`moneyPlate` + 골드 `coins` 글리프) · 정렬 버튼 4개/정렬 칩 3개(기본=브론즈 · 등급=골드 · 레벨=스카이 띠, 호버=에메랄드 칩) ·
+  제작 날개(`panel` + `card` 트레이 + 골드 화살표) · 왼쪽 사이드 독 7~8탭(Party 와 같은 다크 글래스 알약, 선택 탭 = 에메랄드 유리 + 글로우, 바깥으로 4px) ·
+  장신구 12칸(빈 칸 = 골드 나침 글리프 · 낄 수 있는 칸 = 에메랄드 글로우) · 툴팁 = 짙은 옵시디언 유리(`tipBg`, z=500 · Depth Test 끔).
+- 왼쪽 면: **10종 카드 2열×5행** (115×40, 9조각 유리 카드 — 선택 = 에메랄드 `cardSel` + 글로우 + 왼쪽 띠, 호버 = 골드 `cardHov`) — 아이콘·이름·진행%·`Lv.N 등급`·게이지(골드, MAX = 에메랄드).
+- 왼쪽 면 아래: **10등급 가로 노선** (5단계씩 10칸 — 지금 등급 = 골드 링 + 글로우, 지난 등급 = 에메랄드 링).
 - 오른쪽 면: 선택한 생활 상세 (아이콘·이름·Lv, 지금 할 일, 인정되는 행동, 해금 특전, 숙련 진행(숙련치·게이지·남은 숙련치), 단계 보상, 생활 보너스).
-- 상단 요약: `총합 Lv.N / 500` · `상점 판매 보너스 +N%`.
+- 상단 요약: `총합 Lv.N / 500` · `상점 판매 보너스 +N%` · `생활 수첩` 제목 + 헤어라인, 아래 오른쪽 `moneyPlate` 보유 금액·닫기 버튼.
+- **유지되는 동작**: 좌표 · 클릭 판정 · 패킷(`life:open` · `life:bar` · `life:bar_info` · `life:pos` · `life:request_open` · `life:sort_inv` · `life:curio_click`) ·
+  레이아웃 이동(실패 시 옛 배치 폴백) · 위치 공유 HUD(`life_shared`)는 v19.2 와 같다.
 
 ## 명령
 
