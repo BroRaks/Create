@@ -1,12 +1,18 @@
 // kubejs/client_scripts/RRPG_Map_Client_v1.js
-// 🗺️ RRPG 시작의 섬 모험 지도 — 인벤토리 통합 UI(512×302 + 왼쪽 7탭 독) 안의 고퀄 지도 (v1 · 2026-12-20 v7 4구역: 초원·숲·어두운 숲·늪지 + 늪지 보스 텔포진)
+// 🗺️ RRPG 3개 섬 모험 월드 지도 — 모노 다크 글래스 리뉴얼 (2027-01-02 · map_glass · RS-A / PF-C / AT-B v2)
 // 필요: kubejs/startup_scripts/RRPG_World_Shared_v1.js + 서버 RRPG_Portal_Server_v1.js · RRPG_Server_v1.js
 //
 // ── 무엇을 하나 ────────────────────────────────────────────────────
-//   · 전체 화면 지도를 없애고, 메뉴 · 생활 화면과 같은 다크 베이지 & 세이지 올리브 카드 프레임(창 512×302 +
-//     왼쪽 7탭 독 · '메뉴' 탭 활성 · MenuCore.dockTabRects) 안에서 지도가 열린다.
-//   · 지도 그림은 실제 시작 섬 지형을 1:1 로 구운 PNG 텍스처(starter_map.png · 1024×1024 · 월드 [-640,640])를
-//     g.blit 으로 표시한다 — 해안선·수심·모래·바이옴 색(벚꽃·가을 숲·이끼·호박 늪·고원)·길·연못·개울·다리·광장·관문·폐허까지.
+//   · 전체 화면 지도를 없애고, 인벤 통합 카드 프레임(창 512×302 + 왼쪽 탭 독 · '메뉴' 탭 활성 · MenuCore.dockTabRects) 안에서 지도가 열린다.
+//   · 2027-01-02 모노 다크 글래스 리뉴얼 — 남아 있던 양피지 틀·독·버튼·팝업을 버리고 반투명 옵시디언 유리 +
+//     1px 흰 하이라이트 보더 + Phosphor 글리프(에메랄드 활성 · 골드 포인트)로 통일.
+//     · 텍스처 assets/kubejs/textures/gui/map_glass/ (MG · 9-slice + 글로우 + 아이콘 아틀라스) + rrpg_map(섬 PNG·마커)
+//       없거나 blit 이 실패하면 그 조각만 fill 그리기로 폴백(검정 뭉개짐 방지).
+//     · 모든 blit 은 rawBlit 하나를 거친다 — RenderSystem.enableBlend / defaultBlendFunc /
+//       setShaderColor(1,1,1,1) → 틴트 → g.blit → finally 복원.
+//     · 짙은 밤바다(옵시디언 해역) 위에 섬 PNG 3장을 제 자리에 blit — 마커·라벨·뱃길·구역 경계는 그대로.
+//   · 지도 그림은 실제 섬 지형을 1:1 로 구운 PNG 텍스처(starter_map.png · 1024×1024 · 월드 [-640,640])를
+//     rawBlit 으로 표시한다 — 해안선·수심·모래·바이옴 색·길·연못·개울·다리·광장·관문·폐허까지.
 //   · 마커(마을 · 사냥터 · 포탈) + 이름 라벨 + KubejsRPG 스타일 클릭 팝업(취소 · 정보 · 길 안내 · 이동)
 //     미방문 사냥터는 "한 번 가 본 뒤부터 이동할 수 있습니다" 안내 + [이동] 잠금.
 //     마을(모험가 광장) · 모험가 포탈 · 한 번 방문한 장소는 바로 이동할 수 있다(서버 rrpg:map_act warp).
@@ -22,7 +28,7 @@
 //   · v15(2026-12-28) 비대칭 RPG 월드맵 — 섬 좌표 자체를 비대칭으로 옮겼다(디스플레이 오프셋 없음 · 실제 월드 1:1):
 //       - 시작의 섬(0,0) · 잿빛 왕관(3000,-650 · 북동) · 침몰한 산호 도시(2300,1800 · 남동) · 모험가 마을(-1000,540).
 //       - 3개 섬 PNG 는 바다 알파 투명 컷아웃(네모 테두리 0) · 구워진 글자 0 → 동적 라벨만 표시.
-//       - 바다 배경: 맑은 판타지 해역 그라데이션 + 미세 해도 격자 · 등심선 · 나침반. 뱃길 3개는 자연스러운 cubic 베지어 곡선 점선.
+//       - 바다 배경: 짙은 옵시디언 밤바다 그라데이션 + 미세 해도 격자 · 등심선 · 나침반. 뱃길 3개는 자연스러운 cubic 베지어 곡선 점선.
 //   · v16(2026-12-31) 1·2·3섬 마커 1:1 동기화 — 1섬 v16(새 동선 13구간 · H1~H14 · 보스 입구 443,-285 · 다음 섬 부두 544,148) · 2·3섬 v4.
 //       - 뱃길 점선 좌표를 POI 표(poiById)에서 직접 읽어 옛 v3 좌표(2099,-481 · 1527,1917) 제거 · 사냥터 아이콘이 랜드마크 아이콘과 겹치면 확대 전까지 접음 · 범례 호버 툴팁.
 //   · 구역 호버: 마우스를 구역 위(또는 그 구역 마커·이름 라벨·상단 구역 칩)에 올리면 그 구역 경계(ZONE_RINGS — 실제
@@ -30,10 +36,9 @@
 //   · 여는 법: /대륙지도 · /RRPG지도 · /지도(대륙지도 별칭) · 메뉴의 지도 카드 · 각 화면의 지도 버튼(RRPGWorld.cli.open)
 //
 // ── 그리기 규칙 ────────────────────────────────────────────────────
-//   · 텍스처: life_parchment(frame·widgets·icons) + rrpg_map(starter_map · marker_*.png). 없으면 fill 폴백.
+//   · 텍스처: map_glass(옵시디언 유리 9조각·아이콘 아틀라스) + rrpg_map(starter_map · marker_*.png). 없으면 fill 폴백.
 //   · Rhino: var 만 · 화살표 함수/템플릿/구조분해 금지 · 8자리 색은 |0 · drawString 시그니처 명시.
 (function () {
-  'use strict'
   var W = (typeof global !== 'undefined' && global && global.RRPGWorld) ? global.RRPGWorld : null
   if (!W) {
     console.error('[시작지도] kubejs/startup_scripts/RRPG_World_Shared_v1.js 가 없습니다. 파일을 넣고 게임을 "재시작"하세요.')
@@ -47,62 +52,97 @@
   var McScreen = null
   try { McScreen = Java.loadClass('net.minecraft.client.gui.screens.Screen') } catch (e0) { McScreen = null }
   if (!McScreen) { console.error(logTag + 'Screen 클래스를 읽지 못했습니다.'); return }
+  var RenderSysCls = null
+  try { RenderSysCls = Java.loadClass('com.mojang.blaze3d.systems.RenderSystem') } catch (eRS) { RenderSysCls = null }
 
   // ══════════════════════════════════════════════════════════════
-  // 1. 색 — 다크 베이지 & 세이지 올리브 (메뉴·생활 화면과 같은 값)
+  // 1. 색 — 모노 다크 글래스 (RS-A · PF-C · AT-B v2 · party_glass 와 같은 값)
+  //    그리기 코드가 쓰는 양피지 이름을 그대로 옮겨 쓰고 값만 옵시디언 유리 팔레트로 바꿨다.
   // ══════════════════════════════════════════════════════════════
   var C = {
-    ink: (0xFF2E2A22 | 0), inkSoft: (0xFF57503F | 0), inkFaint: (0xFF7A7260 | 0),
-    inkBrown: (0xFF4A3520 | 0), inkGold: (0xFF6E5A2C | 0),
-    paper: (0xFFC5B9A1 | 0), paperHi: (0xFFD6CCB7 | 0), paperDk: (0xFFB6AA92 | 0),
-    card: (0xFFD0C5AF | 0), cardHi: (0xFFD9CFBB | 0), parchment: (0xFFF0E8D6 | 0), parchmentHi: (0xFFFAF4E4 | 0),
-    line: (0xFF6E6654 | 0), lineSoft: (0x886E6654 | 0), edgeDark: (0xFF4A4232 | 0),
-    offwhite: (0xFFF4F1EA | 0), cream: (0xFFFFF9EC | 0),
-    sage: (0xFF506B3E | 0), sageHi: (0xFF92B27A | 0), sageDk: (0xFF33462A | 0), sageDeep: (0xFF3D562F | 0), sageLight: (0xFFCDE6B6 | 0),
-    red: (0xFFA1453C | 0), redHi: (0xFFE0685C | 0),
-    gold: (0xFFE8C96A | 0), goldHi: (0xFFFFE58A | 0), goldDk: (0xFF8A5C1C | 0),
-    sea: (0xFF1E548D | 0), seaDeep: (0xFF143A63 | 0),
-    overlay: (0xE61A2430 | 0), overlaySoft: (0xCC1A2430 | 0), overlayEdge: (0xAAE8DCC0 | 0),
-    white: (0xFFFFFFFF | 0), shadow: (0x66000000 | 0), shade: (0x22000000 | 0),
-    outline: (0xEE10161E | 0), label: (0xFFF7F3E8 | 0), disabled: (0xFFC9C0AE | 0), disabledTxt: (0xFF8A8170 | 0)
+    ink: (0xFFF2F5FA | 0), inkSoft: (0xFFAEB8C6 | 0), inkFaint: (0xFF7C8796 | 0),
+    inkBrown: (0xFFFFE4A5 | 0), inkGold: (0xFFF0C878 | 0),
+    paper: (0xCC12161E | 0), paperHi: (0xCC1B222D | 0), paperDk: (0xCC0E1219 | 0),
+    card: (0xCC11151C | 0), cardHi: (0xCC171C25 | 0), popup: (0xFB0B0C10 | 0), popupHi: (0xCC1D242F | 0),
+    line: (0x33FFFFFF | 0), lineSoft: (0x1FFFFFFF | 0), edgeDark: (0x42FFFFFF | 0),
+    offwhite: (0xFFF5F7FA | 0), cream: (0xFFF5F7FA | 0),
+    sage: (0xFF34D399 | 0), sageHi: (0xFF6EE7B7 | 0), sageDk: (0xFF0E3A2C | 0), sageDeep: (0xFF6EE7B7 | 0), sageLight: (0xFF6EE7B7 | 0),
+    red: (0xFFFF7A70 | 0), redHi: (0xFFFFA8A0 | 0),
+    gold: (0xFFF0C878 | 0), goldHi: (0xFFFFE4A5 | 0), goldDk: (0xFF8A6A2C | 0),
+    sea: (0xFF0E1B2B | 0), seaDeep: (0xFF070C14 | 0),
+    overlay: (0xE60C1017 | 0), overlaySoft: (0xCC0C1017 | 0), overlayEdge: (0x66FFFFFF | 0),
+    white: (0xFFF5F7FA | 0), shadow: (0x80030508 | 0), shade: (0x33030508 | 0),
+    outline: (0xEE05080C | 0), label: (0xFFF7F9FC | 0), disabled: (0xCC12161E | 0), disabledTxt: (0xFF7C8796 | 0)
   }
+  var WHITE = (0xFFF5F7FA | 0)
+  var SOLID_WHITE = (0xFFF5F7FA | 0)
+  var SOFT_WHITE = (0xFFDDE3EC | 0)
+  var MUTED = (0xFFB0B8C5 | 0)
+  var FAINT = (0xFF7C8796 | 0)
+  var EMERALD = (0xFF34D399 | 0)
+  var EMERALD_HI = (0xFF6EE7B7 | 0)
+  var GOLD = (0xFFF0C878 | 0)
+  var GOLD_HI = (0xFFFFE4A5 | 0)
+  var RED = (0xFFFF7A70 | 0)
+  var RED_HI = (0xFFFFA8A0 | 0)
+  var DARK_TXT = (0xFF07221A | 0)
 
   // ══════════════════════════════════════════════════════════════
-  // 2. 텍스처 — life_parchment(틀·독·아이콘) + rrpg_map(지도 PNG·마커)
+  // 2. 텍스처 — map_glass(옵시디언 유리 9조각·아이콘) + rrpg_map(지도 PNG·마커)
+  //    size = 실제 PNG px · corner = 9조각 모서리 논리 px (텍스처 한 변 = 4×corner px = 2×corner 논리)
+  //    map_glass_art/build_textures.py · Map_Client_v1.js 와 같은 값
   // ══════════════════════════════════════════════════════════════
-  var TEX = {
-    frame: { id: 'kubejs:textures/gui/life_parchment/frame.png', w: 256, h: 256 },
-    widgets: { id: 'kubejs:textures/gui/life_parchment/widgets.png', w: 256, h: 128 },
-    icons: { id: 'kubejs:textures/gui/life_parchment/icons.png', w: 384, h: 240 },
-    map: { id: 'kubejs:textures/gui/rrpg_map/starter_map.png', w: 1024, h: 1024 },
-    map2: { id: 'kubejs:textures/gui/rrpg_map/island2_map.png', w: 1024, h: 1024 },
-    map3: { id: 'kubejs:textures/gui/rrpg_map/island3_map.png', w: 1024, h: 1024 },
-    mk_village: { id: 'kubejs:textures/gui/rrpg_map/marker_village.png', w: 16, h: 16 },
-    mk_hunt: { id: 'kubejs:textures/gui/rrpg_map/marker_hunt.png', w: 16, h: 16 },
-    mk_portal: { id: 'kubejs:textures/gui/rrpg_map/marker_portal.png', w: 16, h: 16 },
-    mk_boss: { id: 'kubejs:textures/gui/rrpg_map/marker_boss.png', w: 16, h: 16 },
-    mk_dock: { id: 'kubejs:textures/gui/rrpg_map/marker_dock.png', w: 16, h: 16 },
-    mk_player: { id: 'kubejs:textures/gui/rrpg_map/marker_player.png', w: 16, h: 16 },
-    mk_flag: { id: 'kubejs:textures/gui/rrpg_map/marker_flag.png', w: 16, h: 16 }
+  var MG = 'textures/gui/map_glass/'
+  var RM = 'textures/gui/rrpg_map/'
+  var TEXDEF = {
+    win9: { path: MG + 'win9.png', size: [56, 56], corner: 14 },
+    shadow9: { path: MG + 'shadow9.png', size: [56, 56], corner: 14 },
+    popupBg: { path: MG + 'popupBg.png', size: [56, 56], corner: 14 },
+    panel: { path: MG + 'panel.png', size: [40, 40], corner: 10 },
+    well: { path: MG + 'well.png', size: [40, 40], corner: 10 },
+    card: { path: MG + 'card.png', size: [28, 28], corner: 7 },
+    chip: { path: MG + 'chip.png', size: [28, 28], corner: 7 },
+    pillOff: { path: MG + 'pillOff.png', size: [28, 28], corner: 7 },
+    pillHov: { path: MG + 'pillHov.png', size: [28, 28], corner: 7 },
+    pillOn: { path: MG + 'pillOn.png', size: [28, 28], corner: 7 },
+    btn: { path: MG + 'btn.png', size: [24, 24], corner: 6 },
+    btnHover: { path: MG + 'btnHover.png', size: [24, 24], corner: 6 },
+    btnPrimary: { path: MG + 'btnPrimary.png', size: [24, 24], corner: 6 },
+    btnPrimaryHover: { path: MG + 'btnPrimaryHover.png', size: [24, 24], corner: 6 },
+    btnOff: { path: MG + 'btnOff.png', size: [24, 24], corner: 6 },
+    closeC: { path: MG + 'closeC.png', size: [36, 36], corner: 9 },
+    closeCHov: { path: MG + 'closeCHov.png', size: [36, 36], corner: 9 },
+    tabOn: { path: MG + 'tabOn.png', size: [28, 28], corner: 7 },
+    tabOff: { path: MG + 'tabOff.png', size: [28, 28], corner: 7 },
+    tabHov: { path: MG + 'tabHov.png', size: [28, 28], corner: 7 },
+    tipBg: { path: MG + 'tipBg.png', size: [32, 32], corner: 8 },
+    glow: { path: MG + 'glow.png', size: [128, 128], corner: 0 },
+    fillTint: { path: MG + 'fillTint.png', size: [16, 16], corner: 4 },
+    icons: { path: MG + 'icons.png', size: [1024, 64], corner: 0 },
+    map: { path: RM + 'starter_map.png', size: [1024, 1024], corner: 0 },
+    map2: { path: RM + 'island2_map.png', size: [1024, 1024], corner: 0 },
+    map3: { path: RM + 'island3_map.png', size: [1024, 1024], corner: 0 },
+    mk_village: { path: RM + 'marker_village.png', size: [16, 16], corner: 0 },
+    mk_hunt: { path: RM + 'marker_hunt.png', size: [16, 16], corner: 0 },
+    mk_portal: { path: RM + 'marker_portal.png', size: [16, 16], corner: 0 },
+    mk_boss: { path: RM + 'marker_boss.png', size: [16, 16], corner: 0 },
+    mk_dock: { path: RM + 'marker_dock.png', size: [16, 16], corner: 0 },
+    mk_player: { path: RM + 'marker_player.png', size: [16, 16], corner: 0 },
+    mk_flag: { path: RM + 'marker_flag.png', size: [16, 16], corner: 0 }
   }
-  var N9 = {
-    win: [0, 0, 12, 16],
-    card: [44, 0, 8, 8],
-    cardHi: [72, 0, 8, 8],
-    shadow: [156, 0, 14, 8]
+  // icons.png 칸 순서 — build_textures.py 의 ICONS 와 같아야 한다 (16칸 × 64px)
+  var ICON_IDX = {
+    user: 0, chart: 1, sparkle: 2, plant: 3, storefront: 4,
+    fish: 5, users: 6, book: 7, grid: 8,
+    map: 9, x: 10, pin: 11, flag: 12, locate: 13, plus: 14, minus: 15
   }
-  var WG = {
-    tab_off: [0, 52, 6, 8], tab_on: [44, 52, 6, 8], tab_hover: [88, 52, 6, 8],
-    close0: [60, 80, 14, 14], close1: [76, 80, 14, 14]
-  }
-  var IC_CELL = 48
-  var IC = {
-    map: [144, 0, 48, 48], gear: [288, 0, 48, 48], crest: [240, 0, 48, 48],
-    sprout: [48, 0, 48, 48], coinbag: [96, 0, 48, 48], party: [192, 0, 48, 48],
-    book: [192, 96, 48, 48], skill: [288, 192, 48, 48], knight: [0, 192, 48, 48], check: [144, 96, 48, 48],
-    mail: [0, 144, 48, 48], calendar: [240, 96, 48, 48], crown: [288, 96, 48, 48],
-    scales: [336, 96, 48, 48], shield: [96, 144, 48, 48], sort_name: [144, 144, 48, 48],
-    lock: [96, 96, 48, 48], arrow: [48, 96, 48, 48]
+  var ICON_CELL = 64
+  var ICON_N = 16
+  // 왼쪽 독 글리프 — MenuCore 탭 id → icons.png 이름 (party_glass · exchange_glass · PF-C 와 같은 배정)
+  var DOCK_ICON = {
+    character: 'user', stats: 'chart', skill: 'sparkle', life: 'plant',
+    shop: 'storefront', adventureshop: 'storefront', fishing: 'fish',
+    party: 'users', codex: 'book', menu: 'grid'
   }
   var TX = { tried: false, map: {}, n: 0, fail: 0 }
 
@@ -121,13 +161,14 @@
       var rm = null
       try { rm = mc.getResourceManager() } catch (eRm) { rm = null }
       if (!rm) { TX.tried = false; return }
-      for (var k in TEX) {
+      for (var k in TEXDEF) {
+        if (!Object.prototype.hasOwnProperty.call(TEXDEF, k)) continue
         try {
-          var rl = txRl(TEX[k].id)
+          var rl = txRl(TEXDEF[k].path)
           if (!rl) continue
           var res = rm.getResource(rl)
           var ok = false
-          try { ok = !!(res && res.isPresent()) } catch (eP) { ok = false }
+          try { ok = !!(res && (typeof res.isPresent === 'function' ? res.isPresent() : true)) } catch (eP) { ok = false }
           if (ok) TX.map[k] = rl
         } catch (eOne) {}
       }
@@ -137,53 +178,160 @@
     if (!TX.tried) txInit()
     return !!TX.map[key]
   }
-  function txBlit(g, key, dx, dy, dw, dh, u, v, sw, sh) {
-    if (!TX.tried) txInit()
-    var rl = TX.map[key]
-    var def = TEX[key]
-    if (!rl || !def) return false
-    dx = Math.round(dx); dy = Math.round(dy); dw = Math.round(dw); dh = Math.round(dh)
-    if (dw <= 0 || dh <= 0 || sw <= 0 || sh <= 0) return true
+  function rgbOf(col) {
+    var c = col | 0
+    return { r: (c >> 16) & 0xFF, g: (c >> 8) & 0xFF, b: c & 0xFF, a: (c >>> 24) & 0xFF }
+  }
+
+  // ── 블렌드 가드 — 모든 blit 은 rawBlit 하나를 거친다 ─────────
+  function blendBegin() {
+    var prev = null
+    if (!RenderSysCls) return prev
     try {
-      g.blit(rl, dx, dy, dw, dh, u, v, sw, sh, def.w, def.h)
-      TX.n++
+      var c = RenderSysCls.getShaderColor()
+      if (c && c.length >= 4) prev = [Number(c[0]), Number(c[1]), Number(c[2]), Number(c[3])]
+    } catch (eC) { prev = null }
+    try { RenderSysCls.enableBlend() } catch (eB) {}
+    try { RenderSysCls.defaultBlendFunc() } catch (eF) {}
+    try { RenderSysCls.setShaderColor(1, 1, 1, 1) } catch (eS) {}
+    return prev
+  }
+  function blendEnd(prev) {
+    if (!RenderSysCls) return
+    try {
+      if (prev && prev.length >= 4) RenderSysCls.setShaderColor(prev[0], prev[1], prev[2], prev[3])
+      else RenderSysCls.setShaderColor(1, 1, 1, 1)
+    } catch (e0) {}
+    try { RenderSysCls.enableBlend() } catch (e1) {}
+    try { RenderSysCls.defaultBlendFunc() } catch (e2) {}
+  }
+
+  // 11인자 blit + 틴트(셰이더 색 배율) — 전후 블렌드·셰이더 색을 강제하고 finally 로 되돌린다
+  function rawBlit(g, rl, dx, dy, dw, dh, u, v, uw, vh, twx, thx, tr, tg, tb, ta) {
+    if (!rl) return false
+    dx = Math.round(dx); dy = Math.round(dy); dw = Math.round(dw); dh = Math.round(dh)
+    if (dw <= 0 || dh <= 0 || !(uw > 0) || !(vh > 0)) return true
+    if (tr === undefined) tr = 1
+    if (tg === undefined) tg = 1
+    if (tb === undefined) tb = 1
+    if (ta === undefined) ta = 1
+    var prev = blendBegin()
+    try {
+      if (tr !== 1 || tg !== 1 || tb !== 1 || ta !== 1) {
+        try { if (RenderSysCls) RenderSysCls.setShaderColor(tr, tg, tb, ta) } catch (eTint) {}
+      }
+      g.blit(rl, dx, dy, dw, dh, u, v, uw, vh, twx, thx)
       return true
     } catch (e) {
       TX.fail++
-      delete TX.map[key]
-      console.error(logTag + '텍스처 blit 실패(' + key + ') → 기본 그리기로 전환: ' + e)
+      console.error(logTag + 'blit 실패 → 기본 그리기로 전환: ' + e)
       return false
+    } finally {
+      blendEnd(prev)
     }
   }
-  function txNine(g, key, reg, x, y, w, h) {
-    if (!reg) return false
-    var sx = reg[0], sy = reg[1], c = reg[2], e = reg[3]
+
+  // 색 틴트 파일 전체 blit — col 은 0xAARRGGBB, am 은 추가 알파 배율
+  function txTintFull(g, key, x, y, w, h, col, am) {
+    if (!TX.tried) txInit()
+    var rl = TX.map[key]
+    var def = TEXDEF[key]
+    if (!rl || !def) return false
+    var c = rgbOf(col)
+    var a = (c.a / 255) * (am === undefined ? 1 : am)
+    return rawBlit(g, rl, x, y, w, h, 0, 0, def.size[0], def.size[1], def.size[0], def.size[1], c.r / 255, c.g / 255, c.b / 255, a)
+  }
+
+  // 9조각 — 모서리 C 논리 px 고정 · 가운데는 텍스처 중심 2px 를 늘린다
+  function txNine(g, key, x, y, w, h, tr, tg, tb, ta) {
+    if (!TX.tried) txInit()
+    var rl = TX.map[key]
+    var def = TEXDEF[key]
+    if (!rl || !def || !def.corner) return false
+    var r2 = tr === undefined ? 1 : tr
+    var g2 = tg === undefined ? 1 : tg
+    var b2 = tb === undefined ? 1 : tb
+    var a2 = ta === undefined ? 1 : ta
     x = Math.round(x); y = Math.round(y); w = Math.round(w); h = Math.round(h)
     if (w <= 0 || h <= 0) return true
-    var full = 2 * c + e
-    if (w < 2 * c + 2 || h < 2 * c + 2) return txBlit(g, key, x, y, w, h, sx, sy, full, full)
-    var mw = w - 2 * c
-    var mh = h - 2 * c
-    if (!txBlit(g, key, x, y, c, c, sx, sy, c, c)) return false
-    if (!txBlit(g, key, x + w - c, y, c, c, sx + c + e, sy, c, c)) return false
-    if (!txBlit(g, key, x, y + h - c, c, c, sx, sy + c + e, c, c)) return false
-    if (!txBlit(g, key, x + w - c, y + h - c, c, c, sx + c + e, sy + c + e, c, c)) return false
-    if (!txBlit(g, key, x + c, y, mw, c, sx + c, sy, e, c)) return false
-    if (!txBlit(g, key, x + c, y + h - c, mw, c, sx + c, sy + c + e, e, c)) return false
-    if (!txBlit(g, key, x, y + c, c, mh, sx, sy + c, c, e)) return false
-    if (!txBlit(g, key, x + w - c, y + c, c, mh, sx + c + e, sy + c, c, e)) return false
-    if (!txBlit(g, key, x + c, y + c, mw, mh, sx + c, sy + c, e, e)) return false
+    var twx = def.size[0]
+    var thx = def.size[1]
+    var Cc = def.corner
+    var cs = Math.round(twx / 2)
+    var mx0 = Math.round(twx / 2) - 1
+    var my0 = Math.round(thx / 2) - 1
+    if (w <= Cc * 2 && h <= Cc * 2) {
+      return rawBlit(g, rl, x, y, w, h, 0, 0, twx, thx, twx, thx, r2, g2, b2, a2)
+    }
+    if (h <= Cc * 2) {
+      var midW1 = w - Cc * 2
+      if (!rawBlit(g, rl, x, y, Cc, h, 0, 0, cs, thx, twx, thx, r2, g2, b2, a2)) return false
+      if (!rawBlit(g, rl, x + w - Cc, y, Cc, h, twx - cs, 0, cs, thx, twx, thx, r2, g2, b2, a2)) return false
+      if (midW1 > 0) {
+        if (!rawBlit(g, rl, x + Cc, y, midW1, h, mx0, 0, 2, thx, twx, thx, r2, g2, b2, a2)) return false
+      }
+      return true
+    }
+    if (w <= Cc * 2) {
+      var midH1 = h - Cc * 2
+      if (!rawBlit(g, rl, x, y, w, Cc, 0, 0, twx, cs, twx, thx, r2, g2, b2, a2)) return false
+      if (!rawBlit(g, rl, x, y + h - Cc, w, Cc, 0, thx - cs, twx, cs, twx, thx, r2, g2, b2, a2)) return false
+      if (midH1 > 0) {
+        if (!rawBlit(g, rl, x, y + Cc, w, midH1, 0, my0, twx, 2, twx, thx, r2, g2, b2, a2)) return false
+      }
+      return true
+    }
+    var midW = w - Cc * 2
+    var midH = h - Cc * 2
+    if (!rawBlit(g, rl, x, y, Cc, Cc, 0, 0, cs, cs, twx, thx, r2, g2, b2, a2)) return false
+    if (!rawBlit(g, rl, x + w - Cc, y, Cc, Cc, twx - cs, 0, cs, cs, twx, thx, r2, g2, b2, a2)) return false
+    if (!rawBlit(g, rl, x, y + h - Cc, Cc, Cc, 0, thx - cs, cs, cs, twx, thx, r2, g2, b2, a2)) return false
+    if (!rawBlit(g, rl, x + w - Cc, y + h - Cc, Cc, Cc, twx - cs, thx - cs, cs, cs, twx, thx, r2, g2, b2, a2)) return false
+    if (!rawBlit(g, rl, x + Cc, y, midW, Cc, mx0, 0, 2, cs, twx, thx, r2, g2, b2, a2)) return false
+    if (!rawBlit(g, rl, x + Cc, y + h - Cc, midW, Cc, mx0, thx - cs, 2, cs, twx, thx, r2, g2, b2, a2)) return false
+    if (!rawBlit(g, rl, x, y + Cc, Cc, midH, 0, my0, cs, 2, twx, thx, r2, g2, b2, a2)) return false
+    if (!rawBlit(g, rl, x + w - Cc, y + Cc, Cc, midH, twx - cs, my0, cs, 2, twx, thx, r2, g2, b2, a2)) return false
+    return rawBlit(g, rl, x + Cc, y + Cc, midW, midH, mx0, my0, 2, 2, twx, thx, r2, g2, b2, a2)
+  }
+
+  // 파일 조각 blit — 목적 크기와 소스 사각형을 따로 준다 (섬 PNG·마커 PNG)
+  function txBlit(g, key, dx, dy, dw, dh, u, v, sw, sh) {
+    if (!TX.tried) txInit()
+    var rl = TX.map[key]
+    var def = TEXDEF[key]
+    if (!rl || !def) return false
+    dx = Math.round(dx); dy = Math.round(dy); dw = Math.round(dw); dh = Math.round(dh)
+    if (dw <= 0 || dh <= 0 || !(sw > 0) || !(sh > 0)) return true
+    if (!rawBlit(g, rl, dx, dy, dw, dh, u, v, sw, sh, def.size[0], def.size[1], 1, 1, 1, 1)) {
+      delete TX.map[key]
+      return false
+    }
+    TX.n++
     return true
   }
-  function txWidget(g, reg, x, y) {
-    if (!reg) return false
-    return txBlit(g, 'widgets', x, y, reg[2], reg[3], reg[0], reg[1], reg[2], reg[3])
-  }
-  function txIcon(g, name, x, y, size) {
-    var reg = IC[name]
-    if (!reg) return false
+  // 아이콘 아틀라스 — 좌상단 (x, y) 기준 size 정사각형 · 셰이더 색 틴트(0..1 배율)
+  function txIcon(g, name, x, y, size, tr, tg, tb, ta) {
+    var idx = ICON_IDX[name]
+    if (idx === undefined) return false
+    if (!TX.tried) txInit()
+    var rl = TX.map.icons
+    var def = TEXDEF.icons
+    if (!rl) return false
     var s = size || 16
-    return txBlit(g, 'icons', x, y, s, s, reg[0], reg[1], IC_CELL, IC_CELL)
+    return rawBlit(g, rl, Math.round(x), Math.round(y), s, s, idx * ICON_CELL, 0, ICON_CELL, ICON_CELL,
+      def.size[0], def.size[1], tr === undefined ? 1 : tr, tg === undefined ? 1 : tg, tb === undefined ? 1 : tb, ta === undefined ? 1 : ta)
+  }
+  function txIconC(g, name, cx, cy, size, tr, tg, tb, ta) {
+    var s = size || 16
+    return txIcon(g, name, Math.round(cx - s / 2), Math.round(cy - s / 2), s, tr, tg, tb, ta)
+  }
+  // 방사형 글로우 — 중심 (cx, cy) 기준 w×h (셰이더 색 틴트)
+  function txGlow(g, cx, cy, w, h, tr, tg, tb, ta) {
+    if (!TX.tried) txInit()
+    var rl = TX.map.glow
+    var def = TEXDEF.glow
+    if (!rl) return false
+    return rawBlit(g, rl, cx - w / 2, cy - h / 2, w, h, 0, 0, def.size[0], def.size[1], def.size[0], def.size[1], tr, tg, tb, ta)
   }
   // 마커 아이콘 (16×16 PNG) — 실패하면 fill 폴백
   function txMarker(g, key, cx, cy, size) {
@@ -795,28 +943,35 @@
   // 7. 그리기 — 창 · 독 · 머리띠
   // ══════════════════════════════════════════════════════════════
   function drawWindow(g) {
-    try { txNine(g, 'frame', N9.shadow, WX - 6, -5, WW + 12, WH + 14) } catch (e0) {}
-    if (!txNine(g, 'frame', N9.win, WX, 0, WW, WH)) {
-      vgrad(g, WX, 0, WW, WH, C.paperHi, C.paperDk)
+    txNine(g, 'shadow9', WX - 6, -5, WW + 12, WH + 14)
+    if (!txNine(g, 'win9', WX, 0, WW, WH)) {
+      fillRect(g, WX, 0, WW, WH, C.paperDk)
       boxBorder(g, WX, 0, WW, WH, C.edgeDark)
       boxBorder(g, WX + 4, 4, WW - 8, WH - 8, C.line)
     }
-    fillRect(g, WX + 12, 3, WW - 24, 1, (0x33FFF7E8 | 0))
+    fillRect(g, WX + 12, 3, WW - 24, 1, (0x14FFFFFF | 0))
   }
   function drawSideTab(g, font, x, y, tab, sel, hov) {
-    var ox = sel ? -4 : 0
-    var ow = sel ? TAB_W + 4 : TAB_W
-    var bx = x + ox
-    var reg = sel ? WG.tab_on : (hov ? WG.tab_hover : WG.tab_off)
-    if (!txNine(g, 'widgets', reg, bx, y, ow, TAB_H)) {
-      fillRect(g, bx, y, ow, TAB_H, sel ? C.sage : (hov ? C.paperHi : C.paper))
-      boxBorder(g, bx, y, ow, TAB_H, sel ? C.sageDk : C.line)
+    var cx = x + TAB_W / 2
+    var glyph = DOCK_ICON[String(tab.id)] || 'grid'
+    var isz = 14
+    var label = fit(font, tab.label, TAB_W - 4)
+    if (sel) {
+      txGlow(g, cx, y + TAB_H / 2, TAB_W - 2, TAB_H + 14, 52 / 255, 211 / 255, 153 / 255, 0.30)
+      if (!txNine(g, 'tabOn', x, y, TAB_W, TAB_H)) {
+        fillRect(g, x, y, TAB_W, TAB_H, (0xD9122A24 | 0))
+        boxBorder(g, x, y, TAB_W, TAB_H, EMERALD_HI)
+      }
+      if (!txIconC(g, glyph, cx, y + 9, isz, 110 / 255, 231 / 255, 183 / 255, 1)) fillRect(g, cx - 2, y + 7, 4, 4, EMERALD_HI)
+      drawCenterScaled(g, font, label, cx, y + TAB_H - 10, 1, WHITE, false)
+      return
     }
-    var isz = 16
-    var iconX = bx + Math.round((ow - isz) / 2)
-    if (!txIcon(g, tab.glyph, iconX, y + 1, isz)) fillRect(g, iconX + 3, y + 4, 10, 10, sel ? C.sageHi : C.sageDeep)
-    var label = fit(font, tab.label, ow - 4)
-    drawCenterScaled(g, font, label, bx + Math.round(ow / 2), y + TAB_H - 10, 1, sel ? C.offwhite : (hov ? C.ink : C.inkSoft), false)
+    if (!txNine(g, hov ? 'tabHov' : 'tabOff', x, y, TAB_W, TAB_H)) {
+      fillRect(g, x, y, TAB_W, TAB_H, hov ? (0x18FFFFFF | 0) : (0x0DFFFFFF | 0))
+      boxBorder(g, x, y, TAB_W, TAB_H, hov ? (0x47FFFFFF | 0) : (0x1AFFFFFF | 0))
+    }
+    if (!txIconC(g, glyph, cx, y + 9, isz, 1, 1, 1, hov ? 0.94 : 0.62)) fillRect(g, cx - 2, y + 7, 4, 4, MUTED)
+    drawCenterScaled(g, font, label, cx, y + TAB_H - 10, 1, hov ? WHITE : MUTED, false)
   }
   function drawDock(g, font, mx, my, push) {
     var i
@@ -920,7 +1075,7 @@
     }
   }
   function drawHeader(g, font, mx, my, push) {
-    if (!txIcon(g, 'map', WX + HDR.padL, 10, HDR.icon)) fillRect(g, WX + HDR.padL + 3, 13, 12, 12, C.sage)
+    if (!txIcon(g, 'map', WX + HDR.padL, 10, HDR.icon, 0.941, 0.784, 0.471, 1)) fillRect(g, WX + HDR.padL + 3, 13, 12, 12, GOLD)
     var fv = focusIslandOfView()
     var iid = (fv === 'world') ? 'starter' : fv
     var islObj = (typeof W.islandById === 'function') ? W.islandById(iid) : null
@@ -934,9 +1089,11 @@
       var cw = H.chipW[fi]
       var fact = (fv === fc.id)
       var fhov = hit(mx, my, fx, H.chipY, cw, H.chipH)
-      fillRect(g, fx, H.chipY, cw, H.chipH, fact ? C.sage : (fhov ? C.gold : C.paperDk))
-      boxBorder(g, fx, H.chipY, cw, H.chipH, fact ? C.sageDk : C.edgeDark)
-      drawCenter(g, font, fc.label, fx + cw / 2, H.chipY + 4, fact ? C.offwhite : (fhov ? C.inkBrown : C.ink), false)
+      if (!txNine(g, fact ? 'pillOn' : (fhov ? 'pillHov' : 'pillOff'), fx, H.chipY, cw, H.chipH)) {
+        fillRect(g, fx, H.chipY, cw, H.chipH, fact ? EMERALD : (fhov ? (0x29E6E7B7 | 0) : (0x0DFFFFFF | 0)))
+        boxBorder(g, fx, H.chipY, cw, H.chipH, fact ? (0x8CFFE4F4 | 0) : (fhov ? EMERALD_HI : (0x29FFFFFF | 0)))
+      }
+      drawCenter(g, font, fc.label, fx + cw / 2, H.chipY + 4, fact ? DARK_TXT : (fhov ? WHITE : SOFT_WHITE), false)
       push(fx, H.chipY, cw, H.chipH, 'focus:' + fc.id)
       fx += cw + H.chipGap
     }
@@ -945,14 +1102,18 @@
     var cy = H.closeY
     var cs = H.cs
     var chov = hit(mx, my, cx, cy, cs, cs)
-    if (!txWidget(g, chov ? WG.close1 : WG.close0, cx, cy)) {
-      fillRect(g, cx, cy, cs, cs, chov ? C.red : C.paperDk)
-      boxBorder(g, cx, cy, cs, cs, C.line)
-      drawCenter(g, font, '✕', cx + cs / 2, cy + 3, chov ? C.offwhite : C.ink, false)
+    if (!txNine(g, chov ? 'closeCHov' : 'closeC', cx, cy, cs, cs)) {
+      fillRect(g, cx, cy, cs, cs, chov ? (0x38FF7A70 | 0) : (0x2EFFFFFF | 0))
+      boxBorder(g, cx, cy, cs, cs, chov ? RED : (0x57FFFFFF | 0))
+    }
+    var ccol = chov ? RED_HI : WHITE
+    var cc = rgbOf(ccol)
+    if (!txIconC(g, 'x', cx + cs / 2, cy + cs / 2, 10, cc.r / 255, cc.g / 255, cc.b / 255, 1)) {
+      drawCenter(g, font, '✕', cx + cs / 2, cy + 3, ccol, false)
     }
     push(cx, cy, cs, cs, 'close')
-    fillRect(g, WX + 12, 36, WW - 24, 1, (0xAA6E6654 | 0))
-    fillRect(g, WX + 12, 37, WW - 24, 1, (0x33FFF7E8 | 0))
+    fillRect(g, WX + 12, 36, WW - 24, 1, (0x24FFFFFF | 0))
+    fillRect(g, WX + 12, 37, WW - 24, 1, (0x0EFFFFFF | 0))
   }
 
   // ══════════════════════════════════════════════════════════════
@@ -1013,7 +1174,7 @@
     var steps = 24
     for (i = 0; i < steps; i++) {
       var t = i / (steps - 1)
-      var col = mixColor((0xFF4496CA | 0), (0xFF1B5794 | 0), t)
+      var col = mixColor((0xFF1A2C42 | 0), (0xFF080D15 | 0), t)
       fillRect(g, VX, VY + Math.floor(VH * i / steps), VW, Math.ceil(VH / steps) + 1, col)
     }
     // 2) 잔잔한 물결 하이라이트
@@ -1021,17 +1182,17 @@
       var yy = VY + 5 + ((k * 47 + 13) % (VH - 8))
       var xx = VX + ((k * 83 + 29) % (VW - 36))
       var ww = 9 + ((k * 17) % 16)
-      fillRect(g, xx, yy, ww, 1, (0x22CFF0FF | 0))
-      fillRect(g, xx + ww + 4, yy + 2, Math.max(3, Math.floor(ww / 2)), 1, (0x16CFF0FF | 0))
+      fillRect(g, xx, yy, ww, 1, (0x1FCFF0FF | 0))
+      fillRect(g, xx + ww + 4, yy + 2, Math.max(3, Math.floor(ww / 2)), 1, (0x14CFF0FF | 0))
     }
     // 3) 미세 해도 격자 (점선)
     for (gx = 1; gx < 8; gx++) {
       var xline = VX + Math.round(VW * gx / 8)
-      for (var yv = VY + 2; yv < VY + VH - 2; yv += 9) fillRect(g, xline, yv, 1, 3, (0x12FFFFFF | 0))
+      for (var yv = VY + 2; yv < VY + VH - 2; yv += 9) fillRect(g, xline, yv, 1, 3, (0x14FFFFFF | 0))
     }
     for (gy = 1; gy < 4; gy++) {
       var yline = VY + Math.round(VH * gy / 4)
-      for (var xv = VX + 4; xv < VX + VW - 4; xv += 11) fillRect(g, xv, yline, 4, 1, (0x12FFFFFF | 0))
+      for (var xv = VX + 4; xv < VX + VW - 4; xv += 11) fillRect(g, xv, yline, 4, 1, (0x14FFFFFF | 0))
     }
     // 4) 섬 둘레 등심선 (해도 풍의 점선 타원 — 지도 텍스처가 그 위를 덮는다)
     var ms = worldMaps()
@@ -1641,10 +1802,12 @@
     return { x0: x0, chipRects: chipRects, chipsRight: chipsRight, zbx: zbx, zby: ZY + ZC.zoomY, zbw: ZC.zoomW, zbh: ZC.zoomH, gap: zbx - chipsRight }
   }
   function drawZoneCard(g, font, push) {
-    fillRect(g, ZX, ZY, ZW, ZH, C.overlay)
-    boxBorder(g, ZX, ZY, ZW, ZH, C.overlayEdge)
-    fillRect(g, ZX + 1, ZY + 1, ZW - 2, 1, (0x33FFF7E8 | 0))
-    drawStr(g, font, '구역', ZX + ZC.padL, ZY + ZC.row1Y + 1, C.goldHi, false)
+    if (!txNine(g, 'panel', ZX, ZY, ZW, ZH)) {
+      fillRect(g, ZX, ZY, ZW, ZH, C.overlay)
+      boxBorder(g, ZX, ZY, ZW, ZH, C.overlayEdge)
+    }
+    fillRect(g, ZX + 1, ZY + 1, ZW - 2, 1, (0x14FFFFFF | 0))
+    drawStr(g, font, '구역', ZX + ZC.padL, ZY + ZC.row1Y + 1, GOLD_HI, false)
     var inR = (st.dim === W.DIM)
     var curZone = (inR && st.cur === mapIslandId()) ? st.zone : 0
     // 구역 칩 — 1~12구역 전체를 한 줄에 담기 위해 숫자 라벨(색 + 번호)로 압축. 호버 시 전체 이름은 툴팁에 표시.
@@ -1657,28 +1820,30 @@
       var cur = (curZone === zid)
       var chipHov = (st.hoverZone === zid)
       if (cur) {
-        fillRect(g, cr.x, cr.y, cr.w, cr.h, (0xCC506B3E | 0))
-        boxBorder(g, cr.x, cr.y, cr.w, cr.h, C.sageHi)
+        fillRect(g, cr.x, cr.y, cr.w, cr.h, (0x3834D399 | 0))
+        boxBorder(g, cr.x, cr.y, cr.w, cr.h, EMERALD_HI)
       } else if (chipHov) {
-        fillRect(g, cr.x, cr.y, cr.w, cr.h, (0x992C3A2C | 0))
-        boxBorder(g, cr.x, cr.y, cr.w, cr.h, (0xFFB9C4D6 | 0))
+        fillRect(g, cr.x, cr.y, cr.w, cr.h, (0x14FFFFFF | 0))
+        boxBorder(g, cr.x, cr.y, cr.w, cr.h, (0x5CFFFFFF | 0))
       }
       fillRect(g, cr.tx, cr.y + 3, 7, 7, C.outline)
       fillRect(g, cr.tx + 1, cr.y + 4, 5, 5, z.color)
-      drawStr(g, font, String(zid), cr.tx + 9, cr.y + 3, (cur || chipHov) ? C.offwhite : (0xFFD8D2C4 | 0), false)
+      drawStr(g, font, String(zid), cr.tx + 9, cr.y + 3, (cur || chipHov) ? WHITE : (0xFFC9D2DE | 0), false)
       chipRects.push({ id: zid, x: cr.x, y: cr.y, w: cr.w, h: cr.h })
     }
     st.chipRects = chipRects
     // 배율 칩 — − 100% ＋ (가운데를 누르면 처음 배율로) · 띠 오른쪽 여백 8 안에 온전히
     var zbw = ZL.zbw, zbx = ZL.zbx, zby = ZL.zby, zbh = ZL.zbh
-    fillRect(g, zbx, zby, zbw, zbh, (0xCC0F1722 | 0))
-    boxBorder(g, zbx, zby, zbw, zbh, (0x88B9C4D6 | 0))
-    fillRect(g, zbx + 16, zby + 2, 1, zbh - 4, (0x33B9C4D6 | 0))
-    fillRect(g, zbx + zbw - 16, zby + 2, 1, zbh - 4, (0x33B9C4D6 | 0))
+    if (!txNine(g, 'chip', zbx, zby, zbw, zbh)) {
+      fillRect(g, zbx, zby, zbw, zbh, (0xCC0A0D13 | 0))
+      boxBorder(g, zbx, zby, zbw, zbh, (0x55FFFFFF | 0))
+    }
+    fillRect(g, zbx + 16, zby + 2, 1, zbh - 4, (0x2EFFFFFF | 0))
+    fillRect(g, zbx + zbw - 16, zby + 2, 1, zbh - 4, (0x2EFFFFFF | 0))
     var ty1 = zby + Math.round((zbh - 8) / 2)
-    drawCenter(g, font, '-', zbx + 8, ty1, C.offwhite, false)
-    drawCenter(g, font, Math.round(st.zoom * 100) + '%', zbx + zbw / 2, ty1, (0xFFFFE58A | 0), false)
-    drawCenter(g, font, '+', zbx + zbw - 8, ty1, C.offwhite, false)
+    drawCenter(g, font, '-', zbx + 8, ty1, WHITE, false)
+    drawCenter(g, font, Math.round(st.zoom * 100) + '%', zbx + zbw / 2, ty1, GOLD_HI, false)
+    drawCenter(g, font, '+', zbx + zbw - 8, ty1, WHITE, false)
     push(zbx, zby, 16, zbh, 'zoom_out')
     push(zbx + 16, zby, zbw - 32, zbh, 'zoom_reset')
     push(zbx + zbw - 16, zby, 16, zbh, 'zoom_in')
@@ -1686,7 +1851,7 @@
     var line2 = inR
       ? (zc.shell + ' · ' + zc.name + '  (권장 ' + zc.lvText + ')')
       : 'RRPG 차원에서 현재 구역이 표시됩니다 · 1~12구역 (Lv.1~60)'
-    drawStr(g, font, fit(font, line2, ZW - ZC.padL * 2), ZX + ZC.padL, ZY + ZC.line2Y, inR ? C.goldHi : (0xFFD8D2C4 | 0), false)
+    drawStr(g, font, fit(font, line2, ZW - ZC.padL * 2), ZX + ZC.padL, ZY + ZC.line2Y, inR ? GOLD_HI : (0xFFC9D2DE | 0), false)
   }
   function legendDescOf(label) {
     if (label === '마을') return '안전구역 모험가 마을 — 바로 이동'
@@ -1700,7 +1865,7 @@
     return ''
   }
   function drawLegend(g, font, mx, my) {
-    if (!txNine(g, 'frame', N9.card, LX, LY, LW, LH)) {
+    if (!txNine(g, 'card', LX, LY, LW, LH)) {
       fillRect(g, LX, LY, LW, LH, C.card)
       boxBorder(g, LX, LY, LW, LH, C.line)
     }
@@ -1722,7 +1887,7 @@
       var itemW = 14 + strW(font, it.label) + 10
       var ih = hit(mx, my, x - 3, y - 2, itemW + 4, 15)
       if (ih) {
-        fillRect(g, x - 3, y - 2, itemW + 4, 15, (0x33FFE58A | 0))
+        fillRect(g, x - 3, y - 2, itemW + 4, 15, (0x26F0C878 | 0))
         hovLabel = it.label
         hovCol = it.col
       }
@@ -1734,7 +1899,7 @@
         fillRect(g, x + 1, y + 1, 9, 9, C.ink)
         fillRect(g, x + 2, y + 2, 7, 7, it.col)
       }
-      drawStr(g, font, it.label, x + 14, y + 2, ih ? C.inkBrown : C.ink, false)
+      drawStr(g, font, it.label, x + 14, y + 2, ih ? GOLD_HI : WHITE, false)
       x += itemW
     }
     st.hoverLegend = hovLabel
@@ -1746,17 +1911,20 @@
   // ══════════════════════════════════════════════════════════════
   // 9. 팝업 · 툴팁 · 토스트
   // ══════════════════════════════════════════════════════════════
-  function drawButton(g, font, x, y, w, h, label, style, disabled, active) {
-    var bg = C.parchment
-    var fg = C.ink
-    var bd = C.edgeDark
-    if (style === 'primary') { bg = C.sage; fg = C.offwhite; bd = C.sageDk }
-    if (active) { bg = C.gold; fg = C.inkBrown; bd = C.goldDk }
-    if (disabled) { bg = C.disabled; fg = C.disabledTxt; bd = (0xFF9A917F | 0) }
-    fillRect(g, x, y, w, h, bg)
-    boxBorder(g, x, y, w, h, bd)
-    fillRect(g, x + 1, y + 1, w - 2, 1, mixColor(bg, C.white, 0.45))
-    fillRect(g, x + 1, y + h - 1, w - 2, 1, mixColor(bg, C.edgeDark, 0.45))
+  function drawButton(g, font, x, y, w, h, label, style, disabled, hovered, active) {
+    var key = 'btn'
+    var keyHov = 'btnHover'
+    var dark = false
+    if (style === 'primary') { key = 'btnPrimary'; keyHov = 'btnPrimaryHover'; dark = true }
+    else if (active) { key = 'btnPrimary'; keyHov = 'btnPrimaryHover'; dark = true }
+    var finalKey = disabled ? 'btnOff' : (hovered ? keyHov : key)
+    if (!txNine(g, finalKey, x, y, w, h)) {
+      var fill = disabled ? (0x06FFFFFF | 0) : (dark ? EMERALD : (hovered ? (0x29E6E7B7 | 0) : (0x0EFFFFFF | 0)))
+      var edge = disabled ? (0x1FFFFFFF | 0) : (dark ? (0x8CFFE4F4 | 0) : (hovered ? (0x99AAE7B7 | 0) : (0x2BFFFFFF | 0)))
+      fillRect(g, x, y, w, h, fill)
+      boxBorder(g, x, y, w, h, edge)
+    }
+    var fg = disabled ? FAINT : (dark ? DARK_TXT : WHITE)
     drawCenter(g, font, label, x + w / 2, y + Math.round((h - 7) / 2), fg, false)
   }
   function lvTitleOf(poi) {
@@ -1806,16 +1974,18 @@
     var PW = pr.w, PH = pr.h
     var px = pr.x
     var py = pr.y
-    // 그림자 + 양피지 카드
+    // 그림자 + 옵시디언 유리 팝업 카드 (map_glass popupBg)
     fillRect(g, px + 3, py + 3, PW, PH, C.shadow)
-    fillRect(g, px, py, PW, PH, C.parchment)
-    boxBorder(g, px, py, PW, PH, C.edgeDark)
-    fillRect(g, px + 1, py + 1, PW - 2, 1, C.parchmentHi)
-    boxBorder(g, px + 2, py + 2, PW - 4, PH - 4, (0x556E6654 | 0))
+    if (!txNine(g, 'popupBg', px, py, PW, PH)) {
+      fillRect(g, px, py, PW, PH, C.popup)
+      boxBorder(g, px, py, PW, PH, C.edgeDark)
+    }
+    fillRect(g, px + 1, py + 1, PW - 2, 1, (0x14FFFFFF | 0))
+    boxBorder(g, px + 2, py + 2, PW - 4, PH - 4, (0x1FFFFFFF | 0))
     // 제목 줄 — 이름 + 적정 레벨
     if (!txMarker(g, markerKeyOf(poi), px + 14, py + 13, 14)) fallbackMarker(g, poi, px + 14, py + 13)
-    drawStr(g, font, fit(font, poi.name, 150), px + 25, py + 8, C.inkBrown, false)
-    drawRight(g, font, lvTitleOf(poi), px + PW - 10, py + 8, C.inkGold, false)
+    drawStr(g, font, fit(font, poi.name, 150), px + 25, py + 8, WHITE, false)
+    drawRight(g, font, lvTitleOf(poi), px + PW - 10, py + 8, GOLD, false)
     // 상태 줄 (또는 정보 본문)
     if (st.selInfo) {
       var lines = wrapText(font, poi.desc || '', PW - 24, 2)
@@ -1841,7 +2011,7 @@
       var bx = bx0 + b * (bw + gap)
       var hover = hit(mx, my, bx, by, bw, bh)
       var bn = btns[b]
-      drawButton(g, font, bx, by, bw, bh, bn.label, bn.style, bn.disabled, bn.active || (hover && !bn.disabled))
+      drawButton(g, font, bx, by, bw, bh, bn.label, bn.style, bn.disabled, hover, bn.active)
       push(bx, by, bw, bh, bn.act)
     }
   }
@@ -1877,12 +2047,14 @@
     if (ty + h > VY + VH - 4) ty = Math.round(my - h - 10)
     if (tx < VX + 4) tx = VX + 4
     if (ty < VY + 4) ty = VY + 4
-    fillRect(g, tx + 2, ty + 2, w, h, (0x66000000 | 0))
-    fillRect(g, tx, ty, w, h, (0xF41E2836 | 0))
-    boxBorder(g, tx, ty, w, h, (0xFFD6DEEB | 0))
-    fillRect(g, tx + 1, ty + 1, w - 2, 1, (0x55FFFFFF | 0))
-    fillRect(g, tx + 6, ty + 7, icon, icon, (0xCC0F1722 | 0))
-    boxBorder(g, tx + 6, ty + 7, icon, icon, (0xFFB9C4D6 | 0))
+    fillRect(g, tx + 2, ty + 2, w, h, (0x59030508 | 0))
+    if (!txNine(g, 'tipBg', tx, ty, w, h)) {
+      fillRect(g, tx, ty, w, h, (0xF40A0B0F | 0))
+      boxBorder(g, tx, ty, w, h, (0x47FFFFFF | 0))
+    }
+    fillRect(g, tx + 1, ty + 1, w - 2, 1, (0x26FFFFFF | 0))
+    fillRect(g, tx + 6, ty + 7, icon, icon, (0xCC0A0D13 | 0))
+    boxBorder(g, tx + 6, ty + 7, icon, icon, (0x5CFFFFFF | 0))
     if (poi) {
       if (!txMarker(g, markerKeyOf(poi), tx + 6 + 9, ty + 7 + 9, 14)) fallbackMarker(g, poi, tx + 6 + 9, ty + 7 + 9)
     } else if (zinfo) {
@@ -1902,9 +2074,12 @@
     var w = Math.min(VW - 20, strW(font, st.msg) + 20)
     var x = Math.round(VX + (VW - w) / 2)
     var y = VY + VH - 24
-    fillRect(g, x, y, w, 16, (0xEE1A2530 | 0))
-    boxBorder(g, x, y, w, 16, st.msgOk ? C.sageHi : C.redHi)
-    drawStr(g, font, fit(font, st.msg, w - 12), x + 6, y + 4, st.msgOk ? (0xFFB8F0A8 | 0) : (0xFFFF9A8F | 0), false)
+    if (!txNine(g, 'tipBg', x, y, w, 16)) {
+      fillRect(g, x, y, w, 16, (0xEE0A0B0F | 0))
+      boxBorder(g, x, y, w, 16, st.msgOk ? EMERALD_HI : RED_HI)
+    }
+    boxBorder(g, x + 1, y + 1, w - 2, 14, st.msgOk ? (0xAA34D399 | 0) : (0xB3FF7A70 | 0))
+    drawStr(g, font, fit(font, st.msg, w - 12), x + 6, y + 4, st.msgOk ? EMERALD_HI : RED_HI, false)
   }
 
   // ══════════════════════════════════════════════════════════════
@@ -1919,6 +2094,8 @@
     st.hoverPoi = hoverPoiAt(mx, my)
     st.hoverZone = hoverZoneAt(mx, my)
 
+    // 뷰포트 베젤 — 들어간 옵시디언 유리 홈(map_glass well)이 지도 가장자리를 감싼다
+    txNine(g, 'well', VX - 5, VY - 5, VW + 10, VH + 10)
     // 지도 뷰포트 (스크롤 리전 안에서 자른다) — 스크롤 리전은 GUI 픽셀 좌표여야 한다(포즈 스케일 미적용)
     var scissor = false
     try {
@@ -1936,9 +2113,9 @@
     drawPlayerPin(g, font)
     drawLabels(g, font)
     if (scissor) { try { g.disableScissor() } catch (eSc2) {} }
-    // 뷰포트 테두리 (지도 위에 덮지 않도록 프레임만)
-    boxBorder(g, VX, VY, VW, VH, C.edgeDark)
-    boxBorder(g, VX + 1, VY + 1, VW - 2, VH - 2, (0x33FFF7E8 | 0))
+    // 뷰포트 테두리 (지도 위에 덮지 않도록 프레임만) — 1px 흰 하이라이트 + 안쪽 헤어라인
+    boxBorder(g, VX, VY, VW, VH, (0x3DFFFFFF | 0))
+    boxBorder(g, VX + 1, VY + 1, VW - 2, VH - 2, (0x14FFFFFF | 0))
     // 뷰포트 빈 곳 클릭 = 드래그 시작 / 팝업 닫기 (팝업·버튼보다 먼저 넣어야 버튼이 위에 온다)
     push(VX, VY, VW, VH, 'map_area')
     drawZoneCard(g, font, push)
