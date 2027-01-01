@@ -347,7 +347,9 @@
           // 2026-12-24 2차: 법사 지능의 최대 마나 보너스(실효 지능 × 3.5)를 더한다
           var effMana = 0
           try { if (typeof R.statEffects === 'function') effMana = Math.round(Number(R.statEffects(jobId, st, level).manaMax) || 0) } catch (eEffMana) {}
-          st.manaMax = JJ.manaMax(level) + effMana
+          var setManaMax = 0
+          try { if (JJ.srv && typeof JJ.srv.setBonusOf === 'function') setManaMax = Number(JJ.srv.setBonusOf(p).manaMax) || 0 } catch (eSetMana) {}
+          st.manaMax = JJ.manaMax(level) + effMana + setManaMax
           st.mana = Math.max(0, Math.floor(Number(p.persistentData.getDouble('raks_job_mana')) || 0))
           if (st.mana > st.manaMax + 20) st.mana = st.manaMax + 20
         }
@@ -384,11 +386,16 @@
         if (st.job && JJc && JJc.srv && typeof JJc.srv.critBaseOf === 'function') {
           try { baseC = Number(JJc.srv.critBaseOf(p)) || 0 } catch (eBC0) {}
         }
-        // 2026-12-30: 직업 방어구 4부위 풀세트의 마나 회복 보너스(job.setBonus.manaRegen — 법사 세트)를 표시값에 합산한다.
+        // 방어구 세트 효과(2세트/4세트) — 마나 회복 · 쿨타임 감소 · 치명타 데미지(치명타 확률은 critBaseOf 에 포함).
+        var setB = null
         if (st.job && JJc && JJc.srv && typeof JJc.srv.setBonusOf === 'function') {
-          try { accMr += Number(JJc.srv.setBonusOf(p).manaRegen) || 0 } catch (eSB0) {}
+          try { setB = JJc.srv.setBonusOf(p) } catch (eSB0) {}
         }
-        var cs = R.combatStats(st.job, st, level, { crit: accCrit, cdr: accCdr, manaRegen: accMr, baseCrit: baseC })
+        if (setB) {
+          accMr += Number(setB.manaRegen) || 0
+          accCdr += Number(setB.cdr) || 0
+        }
+        var cs = R.combatStats(st.job, st, level, { crit: accCrit, cdr: accCdr, manaRegen: accMr, baseCrit: baseC, critDmgBonus: setB ? (Number(setB.critDmg) || 0) : 0 })
         st.critChance = cs.critChance
         st.critDmg = cs.critDmg
         st.cdr = cs.cdr
@@ -1357,7 +1364,7 @@
           // 2026-12-25 초기화권 인벤 인식 버그: 초기화권 4종 보유 수를 모두 서명에 넣는다
           //   (예전에는 advTickets 만 있어서 스킬/스탯/직업 초기화권을 사거나 주워도 rpg:state 가 다시 안 갔다
           //    → 클라 스킬 창이 "보유 0장 · 스킬 초기화권이 없어요" 로 보였다)
-          var syncSig = sig + '|' + (st.mana || 0) + '|' + (st.jobCooldownMin || 0) + '|' + (st.advTickets || 0) + '|' + (st.statTickets || 0) + '|' + (st.jobTickets || 0) + '|' + (st.skillTickets || 0) + '|' + (st.critChance || 0) + '|' + (st.critDmg || 0) + '|' + (st.cdr || 0)
+          var syncSig = sig + '|' + (st.mana || 0) + '|' + (st.manaMax || 0) + '|' + (st.manaRegen || 0) + '|' + (st.jobCooldownMin || 0) + '|' + (st.advTickets || 0) + '|' + (st.statTickets || 0) + '|' + (st.jobTickets || 0) + '|' + (st.skillTickets || 0) + '|' + (st.critChance || 0) + '|' + (st.critDmg || 0) + '|' + (st.cdr || 0)
           if (APPLIED[uuidStr(p)] !== sig || APPLIED[uuidStr(p) + ':sync'] !== syncSig) {
             APPLIED[uuidStr(p) + ':sync'] = syncSig
             applyStats(p, false)

@@ -937,6 +937,24 @@
     return { label: '필요 레벨', value: 'Lv.' + n + ' 이상', color: curLv >= 1 ? COL.ok : COL.warn }
   }
 
+  // 직업 방어구의 2세트 / 4세트 효과 줄 — RpgJob.setBonusLinesOf 단일 표 (2027-01-01)
+  function armorSetRowsOf(id) {
+    var out = []
+    var J = (typeof global !== 'undefined' && global) ? global.RpgJob : null
+    if (!J || typeof J.gearOf !== 'function' || typeof J.setBonusLinesOf !== 'function') return out
+    var gi = null
+    try { gi = J.gearOf(id) } catch (e0) { gi = null }
+    if (!gi || !(gi.slot >= 1 && gi.slot <= 4) || !gi.job) return out
+    var tier = String(gi.tier || '')
+    if (!tier || tier === 'lv5' || tier === 'lv1') return out
+    var lines = null
+    try { lines = J.setBonusLinesOf(gi.job.id, tier) } catch (e1) { lines = null }
+    if (!lines) return out
+    if (lines.p2) out.push({ label: '2세트', value: String(lines.p2), color: COL.ok })
+    if (lines.p4) out.push({ label: '4세트', value: String(lines.p4), color: COL.value })
+    return out
+  }
+
   function rowsOf(info) {
     var curLv = currentRpgLevel()
     var curJob = currentRpgJobId()
@@ -981,6 +999,11 @@
             rows.push({ label: '전용 직업', value: '공용 (누구나)', color: COL.ok })
           }
           if (rs && rs.reqKnown) rows.push(levelRowOf(rs.req, curLv))
+        }
+        // 방어구 세트 효과 — 2세트 / 4세트 (Lv.10·15·20 직업 방어구만)
+        if (ai.kind === 'job') {
+          var sbRows = armorSetRowsOf(info.id)
+          for (var sr = 0; sr < sbRows.length; sr++) rows.push(sbRows[sr])
         }
       } else if (rs && rs.hasAttack) {
         // 도구·기타 — 공격력 · 공격 속도를 상단 표로 흡수한다
@@ -1113,6 +1136,10 @@
     if (t.indexOf('[공용 무기]') >= 0) return true
     if (t.indexOf('[공격력]') === 0) return true
     if (t.indexOf('[방어력]') === 0) return true
+    if (t.indexOf('[2세트]') === 0) return true
+    if (t.indexOf('[4세트]') === 0) return true
+    if (t.indexOf('2세트:') === 0 || t.indexOf('4세트:') === 0) return true
+    if (t.indexOf('RRPG ') === 0 && t.indexOf('전용 · 필요 레벨') >= 0) return true
     if (t.indexOf('[RRPG ') >= 0) return true          // 예전 [RRPG ...] 줄이 남아 있어도 감춘다
     // 예전 직업 장비 로어 '도적 전용 · Lv.1 · 보정은 RRPG 차원에서만' — 중복이라 뺀다
     if (t.indexOf('보정은 RRPG') >= 0) return true

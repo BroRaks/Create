@@ -212,7 +212,7 @@ global.RpgShop = (function () {
   ;(function buildArmors() {
     var J = (typeof global !== 'undefined' && global) ? global.RpgJob : null
     if (!J || !J.JOBS) return
-    var i, slot, job, id, def, price, jl, nm, setBonusTxt, flavor, setTotal, armorArr, slLabel
+    var i, slot, job, id, def, price, jl, nm, setBonusTxt, setBonus2, setBonus4, setLines, flavor, setTotal, armorArr, slLabel
     // 1) Lv.1 공용 세트 「초보 모험가」 — 전 직업·무직 공용 · job 'common' · 필요 레벨 Lv.1
     var C1 = J.LV1_COMMON
     if (C1 && C1.gear) {
@@ -224,7 +224,7 @@ global.RpgShop = (function () {
         ARMORS.push({
           shop: 'armor', id: String(C1.gear[slot - 1] || ''), name: String(C1.gearNames[slot - 1] || ''),
           job: 'common', jobLabel: '공용', slot: String(slot), slotLabel: slLabel,
-          def: def, setDef: totalC, rarity: 'common', setBonus: '',
+          def: def, setDef: totalC, rarity: 'common', setBonus: '', setBonus2: '', setBonus4: '',
           price: ARMOR_PRICE_LV1_BY_DEF[String(def)] || 6000, qtyMax: 1,
           badge: 'Lv.1', tier: 'lv1', reqLevel: 1,
           flavor: 'Lv.1 전 직업 공용 ' + slLabel + ' 「초보 모험가」 — RRPG에서 누구나 착용할 때 방어력 +' + def +
@@ -244,6 +244,14 @@ global.RpgShop = (function () {
         setTotal = 0
         for (var s0 = 0; s0 < 4; s0++) setTotal += Number(armorArr[s0]) || 0
         setBonusTxt = ''
+        setBonus2 = ''
+        setBonus4 = ''
+        setLines = null
+        try { setLines = J.setBonusLinesOf(job.id, tierKey) } catch (eSB) { setLines = null }
+        if (setLines) {
+          setBonus2 = String(setLines.p2 || '')
+          setBonus4 = String(setLines.p4 || '')
+        }
         try { setBonusTxt = String(J.setBonusTextOf(job.id, tierKey) || '') } catch (eSB) { setBonusTxt = '' }
         for (slot = 1; slot <= 4; slot++) {
           // Lv.5 기본 세트는 gear[1..4] · gearNames[1..4], 나머지 티어는 gear10/15/20[0..3] · gear10Names/... [0..3]
@@ -266,6 +274,7 @@ global.RpgShop = (function () {
             ARMORS.push({
               shop: 'armor', id: id, name: nm, job: String(job.id), jobLabel: jl,
               slot: String(slot), slotLabel: slLabel, def: def, setDef: setTotal, setBonus: setBonusTxt,
+              setBonus2: setBonus2, setBonus4: setBonus4,
               rarity: rarity5, price: price, qtyMax: 1, badge: tierLabel, tier: tierKey, reqLevel: Number(td.level) || 5,
               flavor: flavor
             })
@@ -276,10 +285,11 @@ global.RpgShop = (function () {
           else if (tierKey === 'lv15') price = ARMOR_PRICE_LV15_BY_DEF[String(def)] || 90000
           else price = ARMOR_PRICE_LV20_BY_DEF[String(def)] || 120000
           flavor = tierLabel + ' ' + jl + ' 전용 ' + slLabel + ' — RRPG에서 ' + jl + '가 착용할 때만 방어력 +' + def +
-            ' (4부위 세트 합계 ' + setTotal + (setBonusTxt ? (' · 4부위 세트 보너스: ' + setBonusTxt) : ' · 4부위 풀세트 시 세트 보너스') + ').'
+            ' (4부위 세트 합계 ' + setTotal + ').'
           ARMORS.push({
             shop: 'armor', id: id, name: nm, job: String(job.id), jobLabel: jl,
             slot: String(slot), slotLabel: slLabel, def: def, setDef: setTotal, setBonus: setBonusTxt,
+            setBonus2: setBonus2, setBonus4: setBonus4,
             rarity: rarityT, price: price, qtyMax: 1, badge: tierLabel, tier: tierKey, reqLevel: Number(td.level) || 1,
             flavor: flavor
           })

@@ -12,7 +12,7 @@
 //         마나·마나 회복 = RpgJob 의 실제 최대 마나·틱 회복식(onTick)과 같은 식
 //       - 능력치(스탯) 몫 = RpgLevel.statEffects(job, stats, level)
 //       - 패시브/세트 몫 = 직업 무기 보너스(RpgLevel.weaponCurveBonus 포함) · 직업 치명 기본 + 세트 치명(RpgJob.srv.critBaseOf)
-//                           전사 패시브 체력(+4 · 부적 +2) · 4부위 세트 보너스(RpgJob.srv.setBonusOf) · 기본 치명타 피해 150%
+//                           전사 패시브 체력(+4 · 부적 +2) · 방어구 세트 효과(RpgJob.srv.setBonusOf — 2세트/4세트) · 기본 치명타 피해 150%
 //                           직업 기본 마나(RpgJob.manaMax) · 법사 지팡이 최대 마나 +20 · 기본 마나 회복 2/초(부적 +50%)
 //                           도적 구르기 재충전(RpgJob.srv.dodgeRechargeBonus)
 //       - 장비 몫 = 합계 − 능력치 몫 − 패시브/세트 몫 (기본값 + 무기·방어구·장신구·기타)
@@ -161,11 +161,18 @@
       }
     }
 
-    var sb = { tier: '', hp: 0, crit: 0, manaRegen: 0 }
+    var sb = { tier: '', parts: [], hp: 0, crit: 0, manaRegen: 0, manaMax: 0, critDmg: 0, cdr: 0, armor: 0, moveSpeed: 0, attackSpeed: 0, damageReduction: 0, rangedDmg: 0, meleeDmg: 0, backDmg: 0, skillDmg: 0 }
     safe('setbonus', function () {
       if (J && J.srv && typeof J.srv.setBonusOf === 'function') {
         var s2 = J.srv.setBonusOf(p)
-        if (s2) { sb.hp = num(s2.hp); sb.crit = num(s2.crit); sb.manaRegen = num(s2.manaRegen); sb.tier = String(s2.tier || '') }
+        if (s2) {
+          sb.hp = num(s2.hp); sb.crit = num(s2.crit); sb.manaRegen = num(s2.manaRegen)
+          sb.manaMax = num(s2.manaMax); sb.critDmg = num(s2.critDmg); sb.cdr = num(s2.cdr); sb.armor = num(s2.armor)
+          sb.moveSpeed = num(s2.moveSpeed); sb.attackSpeed = num(s2.attackSpeed); sb.damageReduction = num(s2.damageReduction)
+          sb.rangedDmg = num(s2.rangedDmg); sb.meleeDmg = num(s2.meleeDmg); sb.backDmg = num(s2.backDmg); sb.skillDmg = num(s2.skillDmg)
+          sb.tier = String(s2.tier || '')
+          if (s2.parts && s2.parts.length) for (var spi = 0; spi < s2.parts.length; spi++) sb.parts.push(String(s2.parts[spi]))
+        }
       }
     }, null)
     var critBase = 0
@@ -218,19 +225,22 @@
     var critGear = critC - critAb - critPass
     if (critGear < 0) critGear = 0
 
-    // 치명타 피해: 능력치(행운) + 패시브(기본 150%) + 장비(나머지)
+    // 치명타 피해: 능력치(행운) + 패시브(기본 150% + 방어구 세트 치명타 데미지) + 장비(나머지)
     var critdAb = num(ef.critDmg)
-    var critdPass = 1.5
+    var critdPass = 1.5 + num(sb.critDmg)
     var critdGear = critD - critdPass - critdAb
     if (critdGear < 0) critdGear = 0
 
-    // 쿨타임 감소: 능력치(지능 등) + 장비(장신구)
+    // 쿨타임 감소: 능력치(지능 등) + 패시브(방어구 세트 스킬 쿨타임 감소) + 장비(장신구)
     var cdrAb = num(ef.cdr)
-    var cdrGear = cdr - cdrAb
+    var cdrPass = num(sb.cdr)
+    var cdrGear = cdr - cdrAb - cdrPass
     if (cdrGear < 0) cdrGear = 0
 
-    // 공격 속도: 민첩 스탯만 (실제 모디파이어 raks:rpg_agi_atk 와 같은 값)
+    // 공격 속도: 민첩 스탯 + 방어구 세트 공격속도(궁수 4세트)
     var aspdAb = aspd
+    var aspdPass = num(sb.attackSpeed)
+    var aspdTot = aspdAb + aspdPass
 
     // 생명력: 능력치(체력) + 패시브(전사 +4 · 부적 +2 · 세트 체력) + 장비(기본 20 + 장신구 등 나머지)
     var hpAb = num(ef.hp)
@@ -241,9 +251,9 @@
     var defAb = num(ef.def)
     var defGear = def - defAb
 
-    // 마나: 능력치(법사 지능) + 패시브(직업 기본 마나 + 법사 지팡이 +20) + 장비(나머지)
+    // 마나: 능력치(법사 지능) + 패시브(직업 기본 마나 + 법사 지팡이 +20 + 방어구 세트 최대 마나) + 장비(나머지)
     var manaAb = Math.round(num(ef.manaMax))
-    var manaPass = usesMana ? (baseMana + (jobId === 'mage' && weaponOk ? 20 : 0)) : 0
+    var manaPass = usesMana ? (baseMana + (jobId === 'mage' && weaponOk ? 20 : 0) + num(sb.manaMax)) : 0
     var manaMax = usesMana ? (manaPass + manaAb) : 0
     var manaCur = usesMana ? Math.max(0, Math.floor(num(st.mana))) : 0
     if (manaCur > manaMax) manaCur = manaMax
@@ -255,9 +265,10 @@
     var mregPass = usesMana ? (2 * (charmOk ? 1.5 : 1) + num(sb.manaRegen)) : 0
     var mreg = usesMana ? (mregPass + mregAb + mregGear) : 0
 
-    // 이동 속도: 장신구 이동 속도(비율) — MOVEMENT_SPEED 모디파이어(raks:acc_speed)와 같은 값
+    // 이동 속도: 방어구 세트 이동속도(도적 2세트) + 장신구 이동 속도(비율) — MOVEMENT_SPEED 모디파이어와 같은 값
+    var movePass = num(sb.moveSpeed)
     var moveGear = acc.speed
-    var move = moveGear
+    var move = movePass + moveGear
 
     // 구르기 재충전: 도적 패시브(+20%) — RpgJob.srv.dodgeRechargeBonus
     var dodgePass = dodge
@@ -269,10 +280,12 @@
     out.critC = r2(critC * 100)
     out.critD = r1(critD * 100)
     out.cdr = r2(cdr * 100)
-    out.aspd = r2(aspd * 100)
+    out.aspd = r2(aspdTot * 100)
     out.hp = r1(maxHp)
     out.def = r1(def)
-    out.dr = r2(dr * 100)
+    var drTot = dr + num(sb.damageReduction)
+    if (drTot > 0.75) drTot = 0.75
+    out.dr = r2(drTot * 100)
     out.kb = r2(kb * 100)
     out.mana = manaCur
     out.manaMax = manaMax
@@ -284,13 +297,13 @@
     out.atk_a = r1(atkAb); out.atk_g = r1(atkGear); out.atk_p = r1(atkPass); out.atk_t = r1(atk)
     out.crit_a = r2(critAb * 100); out.crit_g = r2(critGear * 100); out.crit_p = r2(critPass * 100); out.crit_t = r2(critC * 100)
     out.critd_a = r1(critdAb * 100); out.critd_g = r1(critdGear * 100); out.critd_p = r1(critdPass * 100); out.critd_t = r1(critD * 100)
-    out.cdr_a = r2(cdrAb * 100); out.cdr_g = r2(cdrGear * 100); out.cdr_p = 0; out.cdr_t = r2(cdr * 100)
-    out.aspd_a = r2(aspdAb * 100); out.aspd_g = 0; out.aspd_p = 0; out.aspd_t = r2(aspdAb * 100)
+    out.cdr_a = r2(cdrAb * 100); out.cdr_g = r2(cdrGear * 100); out.cdr_p = r2(cdrPass * 100); out.cdr_t = r2(cdr * 100)
+    out.aspd_a = r2(aspdAb * 100); out.aspd_g = 0; out.aspd_p = r2(aspdPass * 100); out.aspd_t = r2(aspdTot * 100)
     out.hp_a = r1(hpAb); out.hp_g = r1(hpGear); out.hp_p = r1(hpPass); out.hp_t = r1(maxHp)
     out.def_a = r1(defAb); out.def_g = r1(defGear); out.def_p = 0; out.def_t = r1(def)
     out.mana_a = r0(manaAb); out.mana_g = r0(manaGear); out.mana_p = r0(manaPass); out.mana_t = r0(manaMax)
     out.mreg_a = r2(mregAb); out.mreg_g = r2(mregGear); out.mreg_p = r2(mregPass); out.mreg_t = r2(mreg)
-    out.move_a = 0; out.move_g = r2(moveGear * 100); out.move_p = 0; out.move_t = r2(move * 100)
+    out.move_a = 0; out.move_g = r2(moveGear * 100); out.move_p = r2(movePass * 100); out.move_t = r2(move * 100)
     out.dodge_a = 0; out.dodge_g = 0; out.dodge_p = r0(dodgePass * 100); out.dodge_t = r0(dodgeTot * 100)
     return out
   }

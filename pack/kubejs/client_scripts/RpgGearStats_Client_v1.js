@@ -359,6 +359,24 @@
     return out
   }
 
+  // 직업 방어구 세트 효과 줄 — [2세트] · [4세트] (2027-01-01 2세트/4세트 · % 통일)
+  function setBonusTooltipLines(id) {
+    var out = []
+    var J = (typeof global !== 'undefined' && global) ? global.RpgJob : null
+    if (!J || typeof J.gearOf !== 'function' || typeof J.setBonusLinesOf !== 'function') return out
+    var gi = null
+    try { gi = J.gearOf(id) } catch (e0) { gi = null }
+    if (!gi || !(gi.slot >= 1 && gi.slot <= 4) || !gi.job) return out
+    var tier = String(gi.tier || '')
+    if (!tier || tier === 'lv5' || tier === 'lv1') return out
+    var lines = null
+    try { lines = J.setBonusLinesOf(gi.job.id, tier) } catch (e1) { lines = null }
+    if (!lines) return out
+    if (lines.p2) out.push('§d§l[2세트] §r§f' + String(lines.p2))
+    if (lines.p4) out.push('§d§l[4세트] §r§f' + String(lines.p4))
+    return out
+  }
+
   function tooltipLinesFor(st) {
     var out = []
     if (!st) return out
@@ -369,6 +387,8 @@
     var armor = armorLines(st, id)
     var i
     for (i = 0; i < armor.length; i++) out.push(armor[i])
+    var sbl = setBonusTooltipLines(id)
+    for (i = 0; i < sbl.length; i++) out.push(sbl[i])
     var weapon = weaponLines(st, id)
     for (i = 0; i < weapon.length; i++) out.push(weapon[i])
     return out

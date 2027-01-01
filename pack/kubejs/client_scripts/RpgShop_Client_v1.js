@@ -15,7 +15,7 @@
 //     Lv.1 공용 4종(초보 모험가)은 모든 직업 탭의 방어구 맨 위에 노출 (Lv.1 · Lv.5 · Lv.10 · Lv.15 · Lv.20 줄)
 //   · 왼쪽 상품 그리드 : 직업 탭 = 등급 띠 카드(부위 태그·이름·방어력/공격력·가격), 잡화 탭 = 포션/초기화권 섹션
 //   · 우측 상세 패널 : 등급 광택 전시대(등급 테두리·글로우) · 레벨/등급 칩 · 이름 · 태그
-//     · 방어력 / 세트 합계 / 4부위 세트 보너스 · [장착 중 비교](EquipCompare 재사용: equipCompareBlock)
+//     · 방어력 / 세트 합계 / 2세트 · 4세트 보너스(2027-01-01) · [장착 중 비교](EquipCompare 재사용: equipCompareBlock)
 //     · 설명 · 가격 · 구매 후 잔액(부족 시 빨강) · [구매하기 · N원] (부족 시 빨간 [잔액 부족] 잠금)
 //     · 잡화 : 효과·쿨타임·설명 · 수량 ×1/×5/×10 · 합계 · 구매 후 잔액 · [N개 구매 · N원]
 //   · 하단 : ESC 키캡 + 조작 안내 (서버 sync 결과가 오면 그 메시지로 바뀐다)
@@ -1496,6 +1496,19 @@
       textFitR(g, font, noteTxt, x1 - 12, y0 + 74, 10.8, rightMax, MUTED, false, 0.74)
     }
   }
+  // 방어구 세트 효과 한 줄 — 왼쪽 라벨(2세트/4세트) + 오른쪽 효과 문구(폭에 맞춰 줄임 · 겹침 0)
+  function drawArmorSetLine(g, font, label, value, y) {
+    var lc = (label === '2세트') ? EMERALD_HI : GOLD_HI
+    textL(g, font, label, DX0, y, 11.5, lc, false)
+    var lw = twOf(font, label, 11.5)
+    var vx = DX0 + lw + 9
+    var vMax = DX1 - vx
+    if (!value) {
+      textL(g, font, '—', vx, y, 11.5, FAINT, false)
+      return
+    }
+    textFitL(g, font, value, vx, y, 11.5, vMax, T(245, 247, 250, 0.95), false, 0.72)
+  }
   function drawDetailEquipment(g, font, e) {
     var rar = e.rarity
     drawShowcase(g, e, DX0, DP_Y + 12, DW, 124, 96)
@@ -1510,17 +1523,21 @@
     if (e.shop === 'armor') {
       textL(g, font, '방어력', DX0, y, 12.5, T(176, 184, 197, 0.95), false)
       textR(g, font, '+' + CORE.numText(e.def), DX1, y - 1, 26, EMERALD_HI, false)
-      y += 30
+      y += 28
       var jl = (e.job === 'common') ? '공용' : String(e.jobLabel || CORE.JOB_LABEL[e.job] || '')
       textL(g, font, jl + ' 세트 합계', DX0, y, 12, T(176, 184, 197, 0.92), false)
       textR(g, font, CORE.numText(e.setDef), DX1, y, 13.5, T(245, 247, 250, 0.95), false)
-      y += 22
-      var bonus = String(e.setBonus || '')
-      textL(g, font, '4부위 세트 보너스', DX0, y, 12, T(176, 184, 197, 0.92), false)
-      var lblW = twOf(font, '4부위 세트 보너스', 12)
-      var bMax = DW - lblW - 10
-      if (bonus) textFitR(g, font, bonus, DX1, y, 13, bMax, EMERALD_HI, false, 0.82)
-      else textR(g, font, '—', DX1, y, 13, FAINT, false)
+      y += 21
+      var b2 = String(e.setBonus2 || '')
+      var b4 = String(e.setBonus4 || '')
+      if (b2 || b4) {
+        drawArmorSetLine(g, font, '2세트', b2, y)
+        y += 17
+        drawArmorSetLine(g, font, '4세트', b4, y)
+      } else {
+        textL(g, font, '세트 보너스', DX0, y, 12, T(176, 184, 197, 0.92), false)
+        textR(g, font, '—', DX1, y, 13, FAINT, false)
+      }
     } else {
       var ai = CORE.atkInfo(e)
       var mainLabel = ai.ranged ? '원거리 공격력' : '공격력'
@@ -1534,7 +1551,7 @@
       textL(g, font, '등급', DX0, y, 12, T(176, 184, 197, 0.92), false)
       textFitR(g, font, String(d0.rarityLabel || '') + ' ' + String(CORE.RARITY_STARS[e.rarity] || ''), DX1, y, 13, 200, rarCol(rar), false, 0.82)
     }
-    drawCompareBlock(g, font, e, DX0, DX1, DP_Y + 296)
+    drawCompareBlock(g, font, e, DX0, DX1, DP_Y + 308)
     // 설명 — 부위까지 담은 구조화 flavor (2027-01-01 수정 ②)
     var lines = wrapLines(font, String(e.flavor || ''), DW, 11.2, 3)
     for (i = 0; i < lines.length; i++) {

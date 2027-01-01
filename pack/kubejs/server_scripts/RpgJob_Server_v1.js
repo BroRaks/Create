@@ -29,7 +29,7 @@
 //
 // ── 패시브 (RRPG에서만) ──────────────────────────────────────────
 //   전사: 최대 체력 +4 · 방패(메인/오프핸드) 착용 시 받는 피해 -15%
-//   도적: 치명타 10% 피해 +50% (부적 착용 시 +3%p) · 스텝/구르기 재충전 +20% (왼쪽 Alt 회피 · RpgCombatMotion_Server 가 소모)
+//   도적: 치명타 10% 피해 +50% (부적 착용 시 +3%) · 스텝/구르기 재충전 +20% (왼쪽 Alt 회피 · RpgCombatMotion_Server 가 소모)
 //   궁수: 투사체 피해 거리 비례 +1%/블록 (최대 +30%) · 궁수 활 보너스 +2
 //   마나(전 직업 공통): 최대 100+레벨×2 · RRPG에서만 표시·회복(초당 2 · 부적 +50%)
 //   법사: 지팡이 착용 시 최대 마나 +20
@@ -98,6 +98,7 @@
   var FTBTeamsAPI = loadClass('dev.ftb.mods.ftbteams.api.FTBTeamsAPI')
   var McTeamRank = loadClass('dev.ftb.mods.ftbteams.api.TeamRank')
   var OP_ADD = OperationCls ? OperationCls.ADD_VALUE : null
+  var OP_MULT_BASE = OperationCls ? OperationCls.ADD_MULTIPLIED_BASE : null
 
   function rl(path) {
     if (!ResourceLocationCls) return null
@@ -548,11 +549,16 @@
     }
     return n
   }
-  // ── 4부위 풀세트 보너스 (2026-12-30 — Lv.10 · 15 · 20 직업 세트 공통) ──────
-  //   RRPG 차원 · 해당 직업 · 그 부위 필요 레벨 충족 · 4부위 모두 같은 티어의 직업 방어구일 때만 그 티어의 job.setBonus 가 켜진다.
-  //   (섞어 입으면 세트 보너스 없음 — Lv.20 기존 규칙과 같다.) 반환 { tier, hp, crit, manaRegen }
+  // ── 방어구 세트 효과 (2027-01-01 2세트/4세트 · 2+2 혼용) ──────────────────
+  //   RRPG 차원 · 해당 직업 · 그 부위 필요 레벨 충족 부위만 센다(생활 월드 0 · 타 직업 0 · 레벨 미달 0).
+  //   티어별로 2부위 → p2 적용 · 4부위 → p2 + p4 추가 중첩(각 1회 · 4부위여도 2세트가 두 번 붙지 않는다).
+  //   예) Lv.10 2부위 + Lv.15 2부위 → Lv.10 p2 + Lv.15 p2 가 각각 활성돼 합산된다.
+  //   반환: 모든 효과 키(0 기본) + tier(마지막 활성 티어 · 하위 호환) + tiers(활성 티어 목록) + parts
   function setBonusOf(p) {
-    var out = { tier: '', hp: 0, crit: 0, manaRegen: 0 }
+    var out = J.zeroSetEffect()
+    out.tier = ''
+    out.tiers = []
+    out.parts = []
     if (!p) return out
     var jobId = jobIdOf(p)
     if (!jobId) return out
@@ -560,20 +566,69 @@
     var lvl = levelOf(p)
     var eq = null
     try { eq = equippedStacks(p) } catch (e0) { return out }
-    var tier = ''
+    var counts = {}
     for (var i = 0; i < 4; i++) {
       var info = gearInfoOf(eq.armor[i])
-      if (!info || info.slot !== i + 1) return out
-      if (!info.job || info.job.id !== jobId) return out
+      if (!info || info.slot !== i + 1) continue
+      if (!info.job || info.job.id !== jobId) continue
       var req = Number(info.reqLevel) || 0
-      if (req > 0 && lvl < req) return out
+      if (req > 0 && lvl < req) continue
       var t = String(info.tier || '')
-      if (!t) return out
-      if (i === 0) tier = t
-      else if (t !== tier) return out
+      if (!t || t === 'lv1' || t === 'lv5') continue
+      counts[t] = (counts[t] || 0) + 1
     }
-    if (!tier) return out
-    return J.setBonusOf(jobId, tier)
+    var tiers = ['lv10', 'lv15', 'lv20']
+    for (var k = 0; k < tiers.length; k++) {
+      var tier = tiers[k]
+      var n = counts[tier] || 0
+      if (n >= 2) {
+        J.addSetEffectInto(out, J.setBonusPartOf(jobId, tier, 'p2'))
+        out.parts.push(tier + ':p2')
+        out.tiers.push(tier)
+        out.tier = tier
+      }
+      if (n >= 4) {
+        J.addSetEffectInto(out, J.setBonusPartOf(jobId, tier, 'p4'))
+        out.parts.push(tier + ':p4')
+      }
+    }
+    return out
+  }
+  // 스킬 피해 표식 — RpgSkill_Server · RpgMageCast_Server 의 hurtTarget 이 e.hurt 를 부르는 동안만 1 이상.
+  //   beforeHurt 에서 근접/원거리/스킬 피해 보너스를 가르는 데 쓴다(서버 단일 스레드 · 호출 즉시 해제).
+  var SKILL_DMG_DEPTH = 0
+  function beginSkillDamage() { SKILL_DMG_DEPTH++ }
+  function endSkillDamage() { if (SKILL_DMG_DEPTH > 0) SKILL_DMG_DEPTH-- }
+  function isSkillDamage() { return SKILL_DMG_DEPTH > 0 }
+  // 백어택 판정 — 공격자가 대상의 등 뒤(±70°) 안에 있는가 (RpgAccessory 뒤치기와 같은 식).
+  var BACK_SET_COS = Math.cos(70 * Math.PI / 180)
+  function numOfEntProp(e, prop, fnName) {
+    if (!e) return NaN
+    try { if (typeof e[fnName] === 'function') { var v = Number(e[fnName]()); if (isFinite(v)) return v } } catch (e0) {}
+    try { var w = Number(e[prop]); if (isFinite(w)) return w } catch (e1) {}
+    return NaN
+  }
+  function yawOfForBack(e) {
+    var v = NaN
+    try { if (typeof e.getYaw === 'function') v = Number(e.getYaw()) } catch (e0) {}
+    if (!isFinite(v)) { try { if (typeof e.getYRot === 'function') v = Number(e.getYRot()) } catch (e1) {} }
+    if (!isFinite(v)) { try { var pv = e.yRot; if (pv !== undefined && pv !== null && typeof pv !== 'function') v = Number(pv) } catch (e2) {} }
+    return isFinite(v) ? v : NaN
+  }
+  function isBehindTarget(attacker, target) {
+    try {
+      var ax = numOfEntProp(attacker, 'x', 'getX'), az = numOfEntProp(attacker, 'z', 'getZ')
+      var tx = numOfEntProp(target, 'x', 'getX'), tz = numOfEntProp(target, 'z', 'getZ')
+      if (!isFinite(ax) || !isFinite(az) || !isFinite(tx) || !isFinite(tz)) return false
+      var dx = ax - tx, dz = az - tz
+      var len = Math.sqrt(dx * dx + dz * dz)
+      if (!(len > 0.001)) return false
+      var yaw = yawOfForBack(target)
+      if (!isFinite(yaw)) return false
+      var rad = yaw * Math.PI / 180
+      var bx = Math.sin(rad), bz = -Math.cos(rad)
+      return (dx * bx + dz * bz) / len >= BACK_SET_COS
+    } catch (e) { return false }
   }
   function applyJob(p, force) {
     if (!p || !isPlayerLike(p)) return
@@ -589,8 +644,6 @@
     var weaponOk = false
     var armorBonus = 0
     var charmOk = false
-    var tierCount = {}
-    var fullTier = ''
     if (inRrpg && job) {
       var wInfo = gearInfoOf(eq.weapon)
       weaponOk = !!(wInfo && wInfo.slot === 0 && wInfo.job.id === jobId)
@@ -605,11 +658,6 @@
               pieceVal = 0   // 레벨 미달 — 그 부위 방어 효과 없음
             } else {
               pieceVal = jobArmorValue(aInfo, i)
-              var aTier = String(aInfo.tier || '')
-              if (aTier) {
-                tierCount[aTier] = (tierCount[aTier] || 0) + 1
-                if (tierCount[aTier] >= 4) fullTier = aTier   // 4부위 모두 같은 티어 → 세트 보너스
-              }
             }
           }
           armorBonus += pieceVal - LEATHER_BASE[i]
@@ -628,18 +676,25 @@
     var hpBonus = 0
     var atkBonus = 0
     var spdBonus = 0
-    // 세트 보너스(4부위 · 해당 직업 · 필요 레벨 충족 · RRPG) — 최대 체력은 여기서, 치명타는 J.srv.critBaseOf,
-    //   마나 회복은 onTick 이 J.setBonusOf(jobId, fullTier).manaRegen 으로 읽는다.
+    var setEff = null
+    // 세트 효과(2세트/4세트 · 2+2 혼용 합산) — 최대 체력은 여기서 MAX_HEALTH, 방어력·이동속도·공격속도는 모디파이어,
+    //   치명타는 J.srv.critBaseOf, 나머지(받는 피해·근접/원거리/스킬/백어택·치명타 데미지·최대 마나·마나 회복·쿨타임 감소)는
+    //   각 전투 경로가 J.srv.setBonusOf(p) 로 읽는다.
     if (inRrpg && job) {
       if (jobId === 'warrior') hpBonus += 4 + (charmOk ? 2 : 0)
-      if (fullTier) hpBonus += Number(J.setBonusOf(jobId, fullTier).hp) || 0
+      setEff = setBonusOf(p)
+      hpBonus += Number(setEff.hp) || 0
       // 도적 '스텝/구르기 재충전 +20%' 는 모디파이어가 아니라 J.srv.dodgeRechargeBonus → RpgCombatMotion_Server 회피 쿨타임에 반영한다
       // 무기 레벨 보정 — KubejsRPG gear_curve weapon(40+6L)을 정규화해 직업 무기 보너스에 더한다
       if (weaponOk && jobId !== 'archer') atkBonus = job.weaponBonus + R.weaponCurveBonus(levelOf(p), job.weaponBonus)
     }
+    var setArmor = setEff ? Number(setEff.armor) || 0 : 0
+    var setSpeed = setEff ? Number(setEff.moveSpeed) || 0 : 0
+    var setAspd = setEff ? Number(setEff.attackSpeed) || 0 : 0
+    var setSig = setEff ? (setEff.parts ? setEff.parts.join('+') : '') : ''
 
     var sig = (inRrpg ? 'rrpg' : 'life') + '|' + jobId + '|' + hpBonus + '|' + atkBonus +
-      '|' + armorBonus + '|' + (charmOk ? 1 : 0) + '|' + spdBonus + '|' + fullTier
+      '|' + armorBonus + '|' + (charmOk ? 1 : 0) + '|' + spdBonus + '|' + setArmor + '|' + setSpeed + '|' + setAspd + '|' + setSig
     var key = uuidStr(p)
     if (!force && key && APPLIED[key] === sig) return
 
@@ -654,6 +709,12 @@
     setModifier(p, 'ATTACK_DAMAGE', 'raks:job_weapon', atkBonus, OP_ADD)
     setModifier(p, 'ARMOR', 'raks:job_armor', armorBonus, OP_ADD)
     setModifier(p, 'ATTACK_SPEED', 'raks:job_spd', spdBonus, OP_ADD)
+    // 세트 모디파이어 — 세트가 꺼지면(생활 이동·장비 해제·직업 변경·레벨 미달) 값 0 으로 즉시 제거된다
+    setModifier(p, 'ARMOR', 'raks:set_armor', setArmor, OP_ADD)
+    if (OP_MULT_BASE) {
+      setModifier(p, 'MOVEMENT_SPEED', 'raks:set_speed', setSpeed, OP_MULT_BASE)
+      setModifier(p, 'ATTACK_SPEED', 'raks:set_aspd', setAspd, OP_MULT_BASE)
+    }
 
     if (hpRatio > 0) {
       try {
@@ -671,6 +732,9 @@
     removeModifier(p, 'ATTACK_DAMAGE', 'raks:job_weapon')
     removeModifier(p, 'ARMOR', 'raks:job_armor')
     removeModifier(p, 'ATTACK_SPEED', 'raks:job_spd')
+    removeModifier(p, 'ARMOR', 'raks:set_armor')
+    removeModifier(p, 'MOVEMENT_SPEED', 'raks:set_speed')
+    removeModifier(p, 'ATTACK_SPEED', 'raks:set_aspd')
   }
 
   // ── 장비 스택 생성 · 기본 무기 지급 ─────────────────────────────
@@ -1213,13 +1277,12 @@
       J.srv.isAdvUnlocked = function (p) { return J.isAdvUnlocked(p, levelOf(p)) }
       J.srv.advancementOf = chosenAdvIdOf
       J.srv.setAdvancement = setAdvancement
-      // 직업 기본 치명타 확률 — 도적 10% + 직업 부적 3% (기존) + 4부위 풀세트 치명타 보너스(직업 세트 Lv.10·15·20).
-      //   2026-12-30: 궁수도 세트 치명타(job.setBonus.crit)를 받는다 — 기본 치명타는 0.
+      // 직업 기본 치명타 확률 — 도적 10% + 직업 부적 3% (기존) + 방어구 세트 치명타 확률(2세트/4세트 합산).
+      //   2026-12-30: 궁수도 세트 치명타를 받는다 — 기본 치명타는 0.
       //   치명타 판정은 RpgAccessory_Server(LivingDamageEvent$Pre LOW) 한 곳에서 스탯·장신구 치명타와 합산해 굴린다.
       J.srv.critBaseOf = function (p) {
         if (!p) return 0
         var cj = jobIdOf(p)
-        if (cj !== 'rogue' && cj !== 'archer') return 0
         var baseCrit = 0
         if (cj === 'rogue') {
           var ok = false
@@ -1235,6 +1298,9 @@
       }
       J.srv.lv20SetCountOf = lv20SetCountOf
       J.srv.setBonusOf = setBonusOf
+      J.srv.beginSkillDamage = beginSkillDamage
+      J.srv.endSkillDamage = endSkillDamage
+      J.srv.isSkillDamage = isSkillDamage
       J.srv.migrateJob = migrateJobIfNeeded
       J.srv.jobIdOf = jobIdOf
       // Lv.5 직업 선택 해금 · 초보자 나무검 다리 (RpgLevel_Server.grantExp · 차원 이동 훅에서 호출)
@@ -1311,10 +1377,10 @@
         var wInfo = gearInfoOf(eq.weapon)
         var weaponOk = !!(wInfo && wInfo.slot === 0 && wInfo.job.id === jobId)
         var effM = statEffectsOf(p)
-        var maxMana = J.manaMax(levelOf(p)) + (jobId === 'mage' && weaponOk ? 20 : 0) +
-          (effM ? Math.round(Number(effM.manaMax) || 0) : 0)
-        // 2026-12-30: 법사 풀세트의 마나 회복 보너스(job.setBonus.manaRegen — Lv.10 +1 · Lv.15 +1.5 · Lv.20 +2/초)를 더한다.
         var sbM = setBonusOf(p)
+        var maxMana = J.manaMax(levelOf(p)) + (jobId === 'mage' && weaponOk ? 20 : 0) +
+          (effM ? Math.round(Number(effM.manaMax) || 0) : 0) + (Number(sbM.manaMax) || 0)
+        // 법사 2세트의 마나 회복(마나 회복 +1/1.5/2/초)을 더한다.
         var regen = 2 * (charmOk ? 1.5 : 1) + (effM ? Number(effM.manaRegen) || 0 : 0) + (Number(sbM.manaRegen) || 0)
         // 2026-12-22 전 직업 마나 통일: 예전에 마나 키가 없던 물리 직업은 첫 점검 때 최대치로 채운다
         if (!hasManaKey(p)) setMana(p, maxMana)
@@ -1355,10 +1421,19 @@
       try { direct = source.getDirectEntity() } catch (e5) {}
     }
 
-    // 맞는 쪽: 전사 + 방패 착용 시 -15%
-    if (isPlayerLike(target) && jobIdOf(target) === 'warrior' && hasShield(target)) {
-      dmg = dmg * 0.85
-      setDamage(event, dmg)
+    // 맞는 쪽: 전사 + 방패 착용 시 -15% · 방어구 세트 '받는 피해 -%' (전사 4세트 등 · RRPG)
+    if (isPlayerLike(target)) {
+      if (jobIdOf(target) === 'warrior' && hasShield(target)) {
+        dmg = dmg * 0.85
+        setDamage(event, dmg)
+      }
+      var tSet = setBonusOf(target)
+      var tRed = Number(tSet.damageReduction) || 0
+      if (tRed > 0) {
+        if (tRed > 0.9) tRed = 0.9
+        dmg = dmg * (1 - tRed)
+        setDamage(event, dmg)
+      }
     }
     if (!attacker || !isPlayerLike(attacker) || attacker === target) return
     if (entityDimId(attacker) !== DIM) return
@@ -1391,7 +1466,7 @@
     var charmOk = !!(cInfo && cInfo.slot === 5 && cInfo.job.id === jobId)
 
     if (jobId === 'rogue') {
-      // 치명타(도적 기본 10% + 부적 3% + 스탯·장신구)는 RpgAccessory_Server 의 LivingDamageEvent$Pre 한 곳에서 합산해 굴린다 (2026-12-24 2차)
+      // 치명타(도적 기본 10% + 부적 3% + 스탯·장신구 + 세트)는 RpgAccessory_Server 의 LivingDamageEvent$Pre 한 곳에서 합산해 굴린다 (2026-12-24 2차)
     } else if (jobId === 'archer' && isProjectile) {
       var dx = Number(target.x) - Number(attacker.x)
       var dy = Number(target.y) - Number(attacker.y)
@@ -1399,7 +1474,22 @@
       var dist = Math.sqrt(dx * dx + dy * dy + dz * dz)
       var mult = 1 + Math.min(0.30, dist * 0.01) + (charmOk ? 0.05 : 0)
       var bonus = firedArcherBow ? (J.jobById('archer').weaponBonus + R.weaponCurveBonus(levelOf(attacker), J.jobById('archer').weaponBonus)) : 0
-      setDamage(event, dmg * mult + bonus)
+      dmg = dmg * mult + bonus
+      setDamage(event, dmg)
+    }
+    // 방어구 세트 공격 보너스 — 스킬 피해 / 원거리 피해 / 근접 피해 / 백어택 피해 (RRPG · 해당 직업 세트 활성 시)
+    //   스킬은 RpgSkill/RpgMageCast hurtTarget 이 표시한 스킬 피해 표식으로 구분한다(평타 근접 보너스와 이중 적용 없음).
+    var aSet = setBonusOf(attacker)
+    var sm = 1
+    var isSkillNow = isSkillDamage()
+    if (isSkillNow) sm *= 1 + (Number(aSet.skillDmg) || 0)
+    else if (isProjectile) sm *= 1 + (Number(aSet.rangedDmg) || 0)
+    else sm *= 1 + (Number(aSet.meleeDmg) || 0)
+    var backBonus = Number(aSet.backDmg) || 0
+    if (backBonus > 0 && isBehindTarget(attacker, target)) sm *= 1 + backBonus
+    if (Math.abs(sm - 1) > 0.0000001) {
+      dmg = dmg * sm
+      setDamage(event, dmg)
     }
   }
 
@@ -1454,6 +1544,7 @@
         try { p = event.getEntity() } catch (e0) {}
         if (!p) { try { p = event.player } catch (e1) {} }
         if (!p) return
+        applyJob(p, true)
         var inDim = entityDimId(p) === DIM
         if (!inDim) {
           try {

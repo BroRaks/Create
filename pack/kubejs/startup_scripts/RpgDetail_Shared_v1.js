@@ -206,7 +206,7 @@ global.RpgDetail = (function () {
     if (RL && typeof RL.statEffects === 'function') {
       try { ef = RL.statEffects(jid, stats, lv) } catch (eEf) {}
     }
-    var sb = { tier: tier, hp: 0, crit: 0, manaRegen: 0 }
+    var sb = { tier: tier, hp: 0, crit: 0, manaRegen: 0, manaMax: 0, critDmg: 0, cdr: 0, armor: 0 }
     if (job && tier && J && typeof J.setBonusOf === 'function') {
       try { sb = J.setBonusOf(jid, tier) || sb } catch (eSb) {}
     }
@@ -220,12 +220,12 @@ global.RpgDetail = (function () {
     }
     var baseCrit = (jid === 'rogue') ? 0.10 : 0
     out.atk = num(weaponAtk) + num(weaponBonus) + num(ef.atk)
-    out.def = num(armorDef) + num(ef.def)
+    out.def = num(armorDef) + num(ef.def) + num(sb.armor)
     out.hp = 20 + num(ef.hp) + (jid === 'warrior' ? 4 : 0) + num(sb.hp)
     out.crit = Math.min(0.75, Math.max(0, baseCrit + num(sb.crit) + num(ef.crit)))
-    out.critD = Math.min(3.0, 1.5 + num(ef.critDmg))
-    out.cdr = num(ef.cdr)
-    out.mana = job ? (Math.floor(num(J && J.manaMax ? J.manaMax(lv) : 100 + lv * 2)) + (jid === 'mage' ? 20 : 0) + Math.round(num(ef.manaMax))) : 0
+    out.critD = Math.min(3.0, 1.5 + num(ef.critDmg) + num(sb.critDmg))
+    out.cdr = Math.min(0.5, Math.max(0, num(ef.cdr) + num(sb.cdr)))
+    out.mana = job ? (Math.floor(num(J && J.manaMax ? J.manaMax(lv) : 100 + lv * 2)) + (jid === 'mage' ? 20 : 0) + Math.round(num(ef.manaMax)) + num(sb.manaMax)) : 0
     out.mreg = job ? (2 + num(ef.manaRegen) + num(sb.manaRegen)) : 0
     out.dodge = (jid === 'rogue') ? 0.20 : 0
     out.critMult = critMultOf(out.crit * 100, out.critD * 100)

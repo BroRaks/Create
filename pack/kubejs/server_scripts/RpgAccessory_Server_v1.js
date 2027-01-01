@@ -344,7 +344,7 @@
       if (n > 64) { for (k in marks) { if (marks.hasOwnProperty(k) && now - marks[k].at > 500) delete marks[k] } }
     } catch (eMark) {}
   }
-  // 2026-12-25 형락님 — 도적 「뒤치기」 패시브: 적의 등 뒤(뒤쪽 ±70° 부채꼴)에서 공격하면 치명타 확률 +25%p.
+  // 도적 「뒤치기」 패시브: 적의 등 뒤(뒤쪽 ±70° 부채꼴)에서 공격하면 치명타 확률 +25%.
   //   · 깡 데미지 증가는 없다(치명타 판정에만 가산 → 기존 보라 크리 숫자·스파크 연출 그대로 연동).
   //   · 암습(+80%) · 연막(+30%) 배율과는 별개로 critChance 합산 단계에서 더해진다.
   var BACK_CRIT_BONUS = 0.25
@@ -356,11 +356,19 @@
     if (!isFinite(v)) { try { var pv = e.yRot; if (pv !== undefined && pv !== null && typeof pv !== 'function') v = Number(pv) } catch (e2) {} }
     return isFinite(v) ? v : NaN
   }
+  function coordOf(e, prop, fnName) {
+    if (!e) return NaN
+    try { if (typeof e[fnName] === 'function') { var v = Number(e[fnName]()); if (isFinite(v)) return v } } catch (e0) {}
+    try { var w = Number(e[prop]); if (isFinite(w)) return w } catch (e1) {}
+    return NaN
+  }
   /** 공격자가 대상의 등 뒤(±70°) 안에 있는가. 대상 정면 = (−sin yaw, cos yaw) → 등쪽 = (sin yaw, −cos yaw). */
   function isBehindTarget(attacker, target) {
     try {
-      var dx = Number(attacker.getX()) - Number(target.getX())
-      var dz = Number(attacker.getZ()) - Number(target.getZ())
+      var ax = coordOf(attacker, 'x', 'getX'), az = coordOf(attacker, 'z', 'getZ')
+      var tx = coordOf(target, 'x', 'getX'), tz = coordOf(target, 'z', 'getZ')
+      if (!isFinite(ax) || !isFinite(az) || !isFinite(tx) || !isFinite(tz)) return false
+      var dx = ax - tx, dz = az - tz
       var len = Math.sqrt(dx * dx + dz * dz)
       if (!(len > 0.001)) return false
       var yaw = yawOfForBack(target)
@@ -459,7 +467,7 @@
     try { if (J && J.srv && typeof J.srv.critBaseOf === 'function') baseCrit = Number(J.srv.critBaseOf(attacker)) || 0 } catch (eBC) {}
     var eff = statEffectsOf(attacker)
     var critChance = baseCrit + crit + (eff ? Number(eff.crit) || 0 : 0)
-    // 2026-12-25 형락님 — 도적이 적 등 뒤(±70°)에서 때리면 치명타 확률 +25%p (데미지 배율 자체는 그대로 ×1.5+)
+    // 도적이 적 등 뒤(±70°)에서 때리면 치명타 확률 +25% (데미지 배율 자체는 그대로 ×1.5+)
     //   2026-12-30: 궁수도 세트 치명타(baseCrit > 0)를 받게 돼서, 등 뒤 보너스는 직업을 직접 확인해 도적만 적용한다.
     var critJob = ''
     try { critJob = pdStr(attacker, K_JOB) } catch (eCJ) { critJob = '' }
@@ -468,8 +476,15 @@
     if (critChance > 0.75) critChance = 0.75
     if (!(critChance > 0)) return
     if (Math.random() < critChance) {
-      // 치명타 피해 = 기본 1.5배 + 스탯 치명타 피해(예: 도적 행운 +1.2%/점)
-      var mult = CRIT_MULT + (eff ? Number(eff.critDmg) || 0 : 0)
+      // 치명타 피해 = 기본 1.5배 + 스탯 치명타 피해(예: 도적 행운 +1.2%/점) + 방어구 세트 치명타 데미지(도적·궁수 4세트)
+      var setCritDmg = 0
+      try {
+        if (J && J.srv && typeof J.srv.setBonusOf === 'function') {
+          var sbD = J.srv.setBonusOf(attacker)
+          if (sbD) setCritDmg = Number(sbD.critDmg) || 0
+        }
+      } catch (eSCD) {}
+      var mult = CRIT_MULT + (eff ? Number(eff.critDmg) || 0 : 0) + setCritDmg
       if (mult > 3.0) mult = 3.0
       setDamagePre(event, dmg * mult)
       // 문구 없음 — 치명타 표시는 RpgDamageNum(보라 픽셀 숫자) + RpgSkillFx.combat(crit) 스파크·링·사운드가 그린다
@@ -539,6 +554,12 @@
     if (!J.jobById(jobId) || !J.usesMana(jobId)) return
     var maxMana = J.manaMax(levelOf(p)) + (jobId === 'mage' && isManaWeapon(p, 'mage') ? 20 : 0) +
       (eff ? Math.round(Number(eff.manaMax) || 0) : 0)
+    try {
+      if (J.srv && typeof J.srv.setBonusOf === 'function') {
+        var sbMm = J.srv.setBonusOf(p)
+        if (sbMm) maxMana += Number(sbMm.manaMax) || 0
+      }
+    } catch (eSMM) {}
     var cur = pdDouble(p, K_MANA, 0)
     if (cur < maxMana) {
       var next = Math.min(maxMana, cur + gain)
@@ -585,8 +606,13 @@
         var st = uid ? STATE[uid] : null
         if (st && st.inRrpg) {
           var effQ = statEffectsOf(q)
-          var cdrQ = (Number(st.totals.cdr) || 0) + (effQ ? Number(effQ.cdr) || 0 : 0)
-          if (cdrQ > 0) adjustCooldowns(q, st, effQ ? Number(effQ.cdr) || 0 : 0)
+          var setQ = null
+          try {
+            if (J && J.srv && typeof J.srv.setBonusOf === 'function') setQ = J.srv.setBonusOf(q)
+          } catch (eSQ) {}
+          var setCdrQ = setQ ? Number(setQ.cdr) || 0 : 0
+          var cdrQ = (Number(st.totals.cdr) || 0) + (effQ ? Number(effQ.cdr) || 0 : 0) + setCdrQ
+          if (cdrQ > 0) adjustCooldowns(q, st, (effQ ? Number(effQ.cdr) || 0 : 0) + setCdrQ)
         }
       }
     }

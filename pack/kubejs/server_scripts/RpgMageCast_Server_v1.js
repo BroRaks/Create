@@ -779,6 +779,12 @@
     var d = Number(dmg) || 0
     if (!(d > 0)) return false
     var hit = false
+    // 법사 마법탄·원소 캐스팅 피해 — 스킬 피해 표식(RpgJob.beforeHurt 의 스킬 피해 보너스 대상)
+    var _j = (typeof global !== 'undefined' && global) ? global.RpgJob : null
+    var _marked = false
+    if (_j && _j.srv && typeof _j.srv.beginSkillDamage === 'function') {
+      try { _j.srv.beginSkillDamage(); _marked = true } catch (eMark) {}
+    }
     try { e.invulnerableTime = 0 } catch (e0) {}
     try {
       var src = p.damageSources().playerAttack(p)
@@ -786,6 +792,7 @@
     } catch (e1) {}
     if (!hit) { try { if (e.hurt(d)) hit = true } catch (e2) {} }
     if (!hit) { try { e.attack(d); hit = true } catch (e3) {} }
+    if (_marked) { try { _j.srv.endSkillDamage() } catch (eEnd) {} }
     if (hit && knock > 0) knockAway(p, e, knock)
     return hit
   }

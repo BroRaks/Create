@@ -8,11 +8,11 @@
 //       Lv.10 kubejs:lv10_{job}_{part} — 필요 레벨 Lv.10 · job.armor10
 //       Lv.15 kubejs:lv15_{job}_{part} — 필요 레벨 Lv.15 · job.armor15
 //       Lv.20 kubejs:lv20_{job}_{part} — 필요 레벨 Lv.20 · job.armor20 (2026-12-25 추가분)
-//       각 직업 세트는 부위별 방어력 단조 증가(역전 0) · 4부위 풀세트 보너스(job.setBonus — 체력/치명타/마나 회복).
+//       각 직업 세트는 부위별 방어력 단조 증가(역전 0) · 2세트/4세트 보너스(job.setBonus — 티어별 p2/p4 · 2027-01-01 % 통일 리뉴얼).
 //       Lv.10 · Lv.15 아이콘은 임시 16×16 플레이스홀더(같은 이름의 textures/item/<id>.png 를 덮어쓰면 교체된다).
 //       3D 착용 모델은 Lv.5 기본 세트와 Lv.20 세트만 있다(raks_mobs JobArmorGeoRender). Lv.1·Lv.10·Lv.15는 바닐라 가죽 갑옷 외형.
 //   · 2026-12-25 Lv.20 직업 방어구 16종 추가: kubejs:lv20_{warrior,rogue,archer,mage}_{helmet,chestplate,leggings,boots}
-//       필요 레벨 Lv.20 · 해당 직업 전용 · 기본(Lv.5) 세트보다 높은 방어력(armor20) · 4부위 세트 착용 시 세트 보너스(체력 등)
+//       필요 레벨 Lv.20 · 해당 직업 전용 · 기본(Lv.5) 세트보다 높은 방어력(armor20) · 2세트/4세트 보너스
 //       3D 착용 모델은 raks_mobs GeoArmorRenderer (geo/armor/lv20_<job>_armor.geo.json + textures/armor/lv20_<job>_armor.png).
 //   · 기본 직업 4종: 전사 · 도적 · 궁수 · 법사. (2026-12-24 형락님 확정 — 도사(shaman) 제거)
 //   · 전직 8종 (기본 직업 하나당 2가지 — 왕도 판타지):
@@ -88,11 +88,10 @@ global.RpgJob = (function () {
   //   필요 레벨 Lv.20 미만이면 RRPG에서 그 부위 방어 효과 0(외형만 · RpgJob_Server.applyJob · RpgGearStats.pieceDefense).
   var LV20_TIER = 'lv20'
   var LV20_REQ_LEVEL = 20
-  // 4부위 Lv.20 세트(직업 일치 · Lv.20 이상 · RRPG) 최대 체력 보너스 — RpgJob_Server.applyJob 이 MAX_HEALTH 에 더한다.
-  //   (2026-12-30부터 직업별 세트 보너스는 job.setBonus 가 단일 원본이다 — 이 표는 하위 호환용으로 같은 값을 유지한다.)
+  // Lv.20 세트 최대 체력(2세트 최대 체력 값) — 하위 호환용 요약표. 단일 원본은 job.setBonus 다.
   var LV20_SET_HP = { warrior: 10, rogue: 4, archer: 6, mage: 4 }
-  // 도적 Lv.20 풀세트 추가 치명타 확률 (+2%p) — J.srv.critBaseOf 가 합산한다.
-  var LV20_ROGUE_SET_CRIT = 0.02
+  // 도적 Lv.20 2세트 치명타 확률 — 하위 호환용 값. 단일 원본은 job.setBonus.lv20.p2.crit (0.07).
+  var LV20_ROGUE_SET_CRIT = 0.07
 
   // ── 방어구 5단계 티어 (2026-12-30) ───────────────────────────────
   //   lv5(기본) · lv10 · lv15 · lv20 — gearOf 가 tier·reqLevel·armor 를 돌려준다.
@@ -132,32 +131,95 @@ global.RpgJob = (function () {
     for (var i = 0; i < LV1_COMMON.gear.length; i++) if (LV1_COMMON.gear[i] === s) return true
     return false
   }
-  // 직업 세트의 4부위 풀세트 보너스 (2026-12-30 — job.setBonus 가 원본). 없으면 0값.
-  //   반환 { tier, hp, crit, manaRegen } — hp 최대 체력 · crit 치명타 확률(비율) · manaRegen 마나 회복/초
-  //   Lv.5 기본 세트는 세트 보너스가 없다(0). Lv.20 은 기존 값 그대로(전사 체력 10 · 도적 체력 4+치명타 2%p · 궁수 체력 6 · 법사 체력 4)에
-  //   직업 정체성에 맞춘 치명타(궁수)·마나 회복(법사)을 더했다.
-  function setBonusOf(jobId, tier) {
-    var out = { tier: String(tier || ''), hp: 0, crit: 0, manaRegen: 0 }
+  // ── 방어구 세트 효과 (2027-01-01 2세트/4세트 리뉴얼 · % 통일 · 정식 명칭) ──────
+  //   job.setBonus = { lv10: { p2: {...}, p4: {...} }, lv15: {...}, lv20: {...} }
+  //     · p2 = 2세트 효과 · p4 = 4세트 효과(2세트 효과에 추가 중첩 — p4 에는 추가분만 적는다)
+  //     · 값 단위: 비율은 소수(0.03 = 3%) · 최대 체력/방어력/최대 마나는 절대값 · 마나 회복은 /초
+  //   · 2+2 섞어 입기(예: Lv.10 2부위 + Lv.15 2부위)는 티어별 2세트가 각각 켜진다 — RpgJob_Server.setBonusOf 가 합산.
+  //   · Lv.5 기본 세트에는 세트 효과가 없다.
+  var SET_KEYS = ['hp', 'crit', 'moveSpeed', 'manaRegen', 'manaMax', 'rangedDmg', 'damageReduction', 'armor', 'meleeDmg', 'attackSpeed', 'critDmg', 'backDmg', 'skillDmg', 'cdr']
+  function zeroSetEffect() {
+    var out = {}
+    for (var i = 0; i < SET_KEYS.length; i++) out[SET_KEYS[i]] = 0
+    return out
+  }
+  function addSetEffectInto(out, src) {
+    if (!out || !src) return out
+    for (var i = 0; i < SET_KEYS.length; i++) {
+      var k = SET_KEYS[i]
+      var v = Number(src[k])
+      if (isFinite(v) && v !== 0) out[k] = (Number(out[k]) || 0) + v
+    }
+    return out
+  }
+  function sumSetEffects(a, b) {
+    var out = zeroSetEffect()
+    addSetEffectInto(out, a)
+    addSetEffectInto(out, b)
+    return out
+  }
+  // 티어의 세트 효과 — part 'p2'|'p4' 를 주면 그 세트만, 생략하면 2세트+4세트 합계(4부위 풀세트 · 하위 호환)
+  function setBonusPartOf(jobId, tier, part) {
+    var out = zeroSetEffect()
     var job = jobById(jobId)
     var t = String(tier || '')
+    var p = String(part || '')
     if (!job || !job.setBonus) return out
     var sb = job.setBonus[t]
     if (!sb) return out
-    out.hp = Number(sb.hp) || 0
-    out.crit = Number(sb.crit) || 0
-    out.manaRegen = Number(sb.manaRegen) || 0
+    if (p === 'p2' || p === 'p4') return addSetEffectInto(out, sb[p])
+    addSetEffectInto(out, sb.p2)
+    addSetEffectInto(out, sb.p4)
     return out
   }
-  // 세트 보너스 한줄 문구 — 예) '최대 체력 +3' · '치명타 확률 +1%p' · '마나 회복 +1/초' (없으면 '')
-  function setBonusTextOf(jobId, tier) {
-    var sb = setBonusOf(jobId, tier)
-    var parts = []
-    if (sb.hp > 0) parts.push('최대 체력 +' + String(sb.hp))
-    if (sb.crit > 0) parts.push('치명타 확률 +' + String(Math.round(sb.crit * 1000) / 10) + '%p')
-    if (sb.manaRegen > 0) parts.push('마나 회복 +' + String(sb.manaRegen) + '/초')
-    var out = ''
-    for (var i = 0; i < parts.length; i++) out += (out ? ' · ' : '') + parts[i]
+  // 하위 호환 — 4부위 풀세트(2세트+4세트) 효과. 모든 효과 키를 0 기본값으로 가진 객체.
+  function setBonusOf(jobId, tier) {
+    var out = setBonusPartOf(jobId, tier, '')
+    out.tier = String(tier || '')
     return out
+  }
+  function setPctText(v) {
+    return String(Math.round(Number(v) * 1000) / 10)
+  }
+  function setFlatText(v) {
+    return String(Math.round(Number(v) * 100) / 100)
+  }
+  // 효과 한 벌 → 문구. 예) '최대 체력 +3' · '받는 피해 -4% · 방어력 +1' · '마나 회복 +1/초 · 최대 마나 +20'
+  //   퍼센트 표기는 % 기호만 사용 · 정식 명칭(이동속도 · 공격속도 · 치명타 데미지 · 백어택 피해 · 스킬 쿨타임 감소)
+  function setEffectTextOf(eff) {
+    var e = eff || {}
+    var parts = []
+    var i, k, v
+    for (i = 0; i < SET_KEYS.length; i++) {
+      k = SET_KEYS[i]
+      v = Number(e[k]) || 0
+      if (!(v > 0)) continue
+      if (k === 'hp') parts.push('최대 체력 +' + setFlatText(v))
+      else if (k === 'crit') parts.push('치명타 확률 +' + setPctText(v) + '%')
+      else if (k === 'moveSpeed') parts.push('이동속도 +' + setPctText(v) + '%')
+      else if (k === 'manaRegen') parts.push('마나 회복 +' + setFlatText(v) + '/초')
+      else if (k === 'manaMax') parts.push('최대 마나 +' + setFlatText(v))
+      else if (k === 'rangedDmg') parts.push('원거리 피해 +' + setPctText(v) + '%')
+      else if (k === 'damageReduction') parts.push('받는 피해 -' + setPctText(v) + '%')
+      else if (k === 'armor') parts.push('방어력 +' + setFlatText(v))
+      else if (k === 'meleeDmg') parts.push('근접 피해 +' + setPctText(v) + '%')
+      else if (k === 'attackSpeed') parts.push('공격속도 +' + setPctText(v) + '%')
+      else if (k === 'critDmg') parts.push('치명타 데미지 +' + setPctText(v) + '%')
+      else if (k === 'backDmg') parts.push('백어택 피해 +' + setPctText(v) + '%')
+      else if (k === 'skillDmg') parts.push('스킬 피해 +' + setPctText(v) + '%')
+      else if (k === 'cdr') parts.push('스킬 쿨타임 감소 -' + setPctText(v) + '%')
+    }
+    var out = ''
+    for (i = 0; i < parts.length; i++) out += (out ? ' · ' : '') + parts[i]
+    return out
+  }
+  // 세트 보너스 문구 — part 를 주면 2세트/4세트 그 줄만, 생략하면 합계(하위 호환)
+  function setBonusTextOf(jobId, tier, part) {
+    return setEffectTextOf(setBonusPartOf(jobId, tier, part || ''))
+  }
+  // 상점·툴팁용 두 줄 — { p2: '...', p4: '...' } (없으면 '')
+  function setBonusLinesOf(jobId, tier) {
+    return { p2: setBonusTextOf(jobId, tier, 'p2'), p4: setBonusTextOf(jobId, tier, 'p4') }
   }
 
   // 장비 부위 순서: 무기 · 투구 · 갑옷 · 바지 · 신발 · 장신구(charm)
@@ -175,8 +237,12 @@ global.RpgJob = (function () {
       armor10: [2, 4, 2, 2],
       armor15: [3, 4, 3, 2],
       armor20: [3, 5, 3, 2],
-      // 4부위 풀세트 보너스 — 전사는 체력(탱커). Lv.20 10 은 기존값 그대로.
-      setBonus: { lv10: { hp: 3 }, lv15: { hp: 6 }, lv20: { hp: 10 } },
+      // 2세트/4세트 (2027-01-01 % 통일) — 전사(탱커): 최대 체력 · 받는 피해 · 근접 피해 · 방어력
+      setBonus: {
+        lv10: { p2: { hp: 3 }, p4: { damageReduction: 0.04, armor: 1 } },
+        lv15: { p2: { hp: 6 }, p4: { damageReduction: 0.07, meleeDmg: 0.06 } },
+        lv20: { p2: { hp: 10 }, p4: { damageReduction: 0.10, meleeDmg: 0.10 } }
+      },
       advancements: ['guardian', 'berserker'],
       gear: ['kubejs:warrior_sword', 'kubejs:warrior_helmet', 'kubejs:warrior_chestplate',
         'kubejs:warrior_leggings', 'kubejs:warrior_boots', 'kubejs:warrior_charm'],
@@ -200,8 +266,12 @@ global.RpgJob = (function () {
       armor10: [2, 2, 2, 1],
       armor15: [2, 3, 2, 1],
       armor20: [2, 3, 2, 2],
-      // 4부위 풀세트 보너스 — 도적은 치명타. Lv.20 +2%p 는 기존값 그대로(LV20_ROGUE_SET_CRIT).
-      setBonus: { lv10: { crit: 0.01 }, lv15: { crit: 0.015 }, lv20: { hp: 4, crit: 0.02 } },
+      // 2세트/4세트 (2027-01-01 % 통일) — 도적(기동·치명): 치명타 확률 · 이동속도 / 치명타 데미지 · 백어택 피해
+      setBonus: {
+        lv10: { p2: { crit: 0.03, moveSpeed: 0.04 }, p4: { critDmg: 0.10 } },
+        lv15: { p2: { crit: 0.05, moveSpeed: 0.06 }, p4: { critDmg: 0.18, backDmg: 0.08 } },
+        lv20: { p2: { hp: 4, crit: 0.07, moveSpeed: 0.08 }, p4: { critDmg: 0.25, backDmg: 0.12 } }
+      },
       advancements: ['assassin', 'dualist'],
       gear: ['kubejs:rogue_dagger', 'kubejs:rogue_helmet', 'kubejs:rogue_chestplate',
         'kubejs:rogue_leggings', 'kubejs:rogue_boots', 'kubejs:rogue_charm'],
@@ -227,8 +297,12 @@ global.RpgJob = (function () {
       armor10: [2, 3, 2, 1],
       armor15: [2, 4, 2, 1],
       armor20: [2, 4, 2, 2],
-      // 4부위 풀세트 보너스 — 궁수는 치명타 중심(Lv.10·15) → Lv.20 은 체력 +6(기존) + 치명타 +3%p.
-      setBonus: { lv10: { crit: 0.01 }, lv15: { crit: 0.02 }, lv20: { hp: 6, crit: 0.03 } },
+      // 2세트/4세트 (2027-01-01 % 통일) — 궁수(원거리·화력): 치명타 확률 · 원거리 피해 / 공격속도 · 치명타 데미지
+      setBonus: {
+        lv10: { p2: { crit: 0.03, rangedDmg: 0.05 }, p4: { attackSpeed: 0.06 } },
+        lv15: { p2: { crit: 0.05, rangedDmg: 0.09 }, p4: { attackSpeed: 0.10, critDmg: 0.12 } },
+        lv20: { p2: { hp: 6, crit: 0.07, rangedDmg: 0.14 }, p4: { attackSpeed: 0.14, critDmg: 0.20 } }
+      },
       advancements: ['ranger', 'sniper'],
       gear: ['kubejs:archer_bow', 'kubejs:archer_helmet', 'kubejs:archer_chestplate',
         'kubejs:archer_leggings', 'kubejs:archer_boots', 'kubejs:archer_charm'],
@@ -253,8 +327,12 @@ global.RpgJob = (function () {
       armor10: [1, 2, 2, 1],
       armor15: [2, 2, 2, 1],
       armor20: [2, 2, 2, 2],
-      // 4부위 풀세트 보너스 — 법사는 마나 회복(Lv.10·15) → Lv.20 은 체력 +4(기존) + 마나 회복 +2/초.
-      setBonus: { lv10: { manaRegen: 1 }, lv15: { manaRegen: 1.5 }, lv20: { hp: 4, manaRegen: 2 } },
+      // 2세트/4세트 (2027-01-01 % 통일) — 법사(마나·스킬): 마나 회복 · 최대 마나 / 스킬 피해 · 스킬 쿨타임 감소
+      setBonus: {
+        lv10: { p2: { manaRegen: 1, manaMax: 20 }, p4: { skillDmg: 0.06 } },
+        lv15: { p2: { manaRegen: 1.5, manaMax: 35 }, p4: { skillDmg: 0.11, cdr: 0.04 } },
+        lv20: { p2: { hp: 4, manaRegen: 2, manaMax: 50 }, p4: { skillDmg: 0.16, cdr: 0.08 } }
+      },
       advancements: ['elementalist', 'priest'],
       gear: ['kubejs:mage_staff', 'kubejs:mage_helmet', 'kubejs:mage_chestplate',
         'kubejs:mage_leggings', 'kubejs:mage_boots', 'kubejs:mage_charm'],
@@ -577,8 +655,15 @@ global.RpgJob = (function () {
     LV1_COMMON: LV1_COMMON,
     tierLevelOf: tierLevelOf,
     isCommonGear: isCommonGear,
+    SET_KEYS: SET_KEYS,
+    zeroSetEffect: zeroSetEffect,
+    addSetEffectInto: addSetEffectInto,
+    sumSetEffects: sumSetEffects,
+    setBonusPartOf: setBonusPartOf,
     setBonusOf: setBonusOf,
     setBonusTextOf: setBonusTextOf,
+    setBonusLinesOf: setBonusLinesOf,
+    setEffectTextOf: setEffectTextOf,
     jobById: jobById,
     gearOf: gearOf,
     jobArmorValueOf: jobArmorValueOf,
@@ -708,10 +793,11 @@ global.RpgJob = (function () {
               try { bT.displayName(String(nArr[sT] || idT)) } catch (eNT) {}
               try { bT.maxStackSize(1) } catch (eST) {}
               try { bT.rarity(cfg.rarity) } catch (eRT) {}
-              var setTxt = J.setBonusTextOf(jobT.id, td.tier)
+              var setLines = J.setBonusLinesOf(jobT.id, td.tier)
               var tipT = 'RRPG ' + String(jobT.label || '') + ' 전용 · 필요 레벨 Lv.' + String(tLevel) + '\n' +
                 'RRPG 차원에서 ' + String(jobT.label || '') + '가 입을 때만 방어력이 적용됩니다.\n' +
-                (setTxt ? ('4부위 세트 보너스: ' + setTxt) : '4부위 모두 착용하면 세트 보너스가 적용됩니다.')
+                '2세트: ' + (setLines.p2 || '없음') + '\n' +
+                '4세트: ' + (setLines.p4 || '없음')
               try { bT.tooltip(Text.of(tipT)) } catch (eT20a) {
                 try { bT.tooltip(tipT) } catch (eT20b) {}
               }
