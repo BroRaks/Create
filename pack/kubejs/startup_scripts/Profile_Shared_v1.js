@@ -159,6 +159,11 @@ global.ProfileShared = (function () {
     }
   ]
 
+  // 다른 서버 스크립트가 /프로필 칭호를 즉시 지급할 때 쓰는 자리 (2027-01-02)
+  //   Profile_Server_v18.js 가 ensureDef · hasDef · grant 함수를 여기에 채운다.
+  //   (server 스크립트는 새 global 키를 만들 수 없어 startup 의 이 객체를 쓴다)
+  var TITLE_API = {}
+
   return {
     VERSION: 1,
     CHAT_COLORS: CHAT_COLORS,
@@ -166,6 +171,7 @@ global.ProfileShared = (function () {
     TITLE_COLOR_HEX: TITLE_COLOR_HEX,
     LEGACY_TITLE_COLORS: LEGACY_TITLE_COLORS,
     MODES: MODES,
-    COND_TYPES: COND_TYPES
+    COND_TYPES: COND_TYPES,
+    TitleApi: TITLE_API
   }
 })()

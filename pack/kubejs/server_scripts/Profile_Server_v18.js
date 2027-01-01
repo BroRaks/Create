@@ -1684,4 +1684,35 @@
     if (!player) return
     safe('respawn', () => applyProfile(player))
   })
+
+  // ───────────────────────── 다른 서버 스크립트용 칭호 지급 다리 (2027-01-02) ─────────────────────────
+  //   도감(Codex) 마일스톤 보상처럼 다른 시스템이 /프로필 칭호를 즉시 지급할 때 쓴다.
+  //   persistentData(profile_titles · profile_unlocked)를 직접 고치면 캐시(cache.unlocked)가 낡아
+  //   /프로필 에 잠긴 칭호로 보이므로, 반드시 이 다리를 통해 unlockTitle 로 해금한다.
+  //   · ensureDef(server, name, color, color2, desc) — 없을 때만 잠금(지급) 칭호를 정의에 추가
+  //   · grant(player, name, silent) — 아직 없으면 1회 해금 (이미 있으면 false · 중복 지급 0)
+  try {
+    if (SHARED && SHARED.TitleApi) {
+      SHARED.TitleApi.ensureDef = function (server, name, color, color2, desc) {
+        if (!server) return false
+        var nm = String(name || '')
+        if (!nm) return false
+        var titles = getTitles(server).slice()
+        for (var i = 0; i < titles.length; i++) if (titles[i].name === nm) return false
+        var c2 = (color2 && isTitleColor(String(color2))) ? String(color2) : ''
+        titles.push({ name: nm, color: String(color || 'gold'), mode: 'locked', cond: 'none', icon: '', desc: String(desc || ''), hidden: false, color2: c2 })
+        saveTitles(server, titles)
+        return true
+      }
+      SHARED.TitleApi.hasDef = function (server, name) {
+        return !!findTitle(server, String(name || ''))
+      }
+      SHARED.TitleApi.grant = function (player, name, silent) {
+        if (!player || !player.server) return false
+        var nm = String(name || '')
+        if (!nm || !findTitle(player.server, nm)) return false
+        return unlockTitle(player, nm, silent !== false, true)
+      }
+    }
+  } catch (eTitleApi) { console.error('[Profile] TitleApi 준비 실패: ' + eTitleApi) }
 })()

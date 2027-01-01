@@ -50,6 +50,18 @@ global.CodexCore = (function () {
     }
   }
 
+  // ── 도감 달성률 마일스톤 보상 (2027-01-02 · 2번 기능) ─────────────
+  //   생활 도감 / RRPG 도감 각각의 '전체 달성률' 기준 — 25% · 50% · 75% · 100%.
+  //   달성 시 Codex_Server_v1.js 가 원(돈) + 칭호를 자동 지급한다 (중복 지급 0회 · persistentData 'raks_codex_ms_v1').
+  //   title 이 있는 단계만 실제 /프로필 칭호를 지급한다 (50% [도감 탐구자] · 100% [완전 도감 마스터]).
+  var MILESTONES = [
+    { pct: 25, money: 50000, title: '' },
+    { pct: 50, money: 150000, title: '도감 탐구자' },
+    { pct: 75, money: 350000, title: '' },
+    { pct: 100, money: 1000000, title: '완전 도감 마스터' }
+  ]
+  var MS_KEY = 'raks_codex_ms_v1'
+
   // ── 도감 분류 14종 (생활 8 · RRPG 6) ────────────────────────────
   //   color = 왼쪽 목록의 작은 표식 · ms = 보상 25% / 50% / 100% 칭호
   var CATS = [
@@ -730,6 +742,8 @@ global.CodexCore = (function () {
     DIM_RRPG: DIM_RRPG,
     DIM_RRPG_BOSS: DIM_RRPG_BOSS,
     SIDES: SIDES,
+    MILESTONES: MILESTONES,
+    MS_KEY: MS_KEY,
     CATS: CATS,
     MONSTERS: MONSTERS,
     BESTIARY: BESTIARY,

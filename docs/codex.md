@@ -171,3 +171,66 @@ KJ_PACK=codex_monster_work/repo/pack/kubejs python3 audit_qa/run_all.py         
   클라 UI(미발견 실루엣·`???`·해금·처치 수·요약·필터·검색·클릭·페이지·ESC·작은 화면·기존 도감 회귀) · 서버(카운트 누적·첫 처치 시각·비-RRPG/비플레이어 무시·보스 6종·저장 키 분리·재접속 영속화·`codex:sync` `kills`).
 * 재시작 필요: `Codex_Shared_v1.js` 는 **startup 스크립트 → 게임(서버·클라) 재시작**해야 분류가 뜬다. `Codex_Client_v1.js`는 `F3+T`, `Codex_Server_v1.js`는 `/reload`.
 * 미검증: 실제 NeoForge 서버에서 보스 처치 시 `event.source` 로 플레이어가 잡히는지(원작 모드 피해원), `codex:sync` `kills` 필드 실수신, 인게임 화면 확인.
+
+---
+
+## 2027-01-02 — 모노 다크 글래스 리뉴얼 (Codex v3) + 2번 도감 달성률 마일스톤 보상
+
+형락님 승인: 남은 양피지 화면 **`Codex_Client_v1.js` 모노 다크 글래스 통일** + 추가 기능 **`2번` 도감 달성률 마일스톤 보상(25% / 50% / 75% / 100%)**. main only · 릴리즈 태그·`PATCH_NOTES.txt` 무변경.
+
+| 파일 | 변경 |
+|---|---|
+| `client_scripts/Codex_Client_v1.js` | 전면 리뉴얼 — 논리 1600×900 모노 다크 글래스 · 마일스톤 띠/핀 · 기존 기능 100% 보존 |
+| `startup_scripts/Codex_Shared_v1.js` | `MILESTONES` 4단계 · `MS_KEY = 'raks_codex_ms_v1'` 추가·export |
+| `server_scripts/Codex_Server_v1.js` | `checkMilestones` — 달성률 25/50/75/100% 원·칭호 자동 지급 (도감별 1회 · `raks_codex_ms_v1` 기록) |
+| `startup_scripts/Profile_Shared_v1.js` | `TitleApi: {}` 컨테이너 추가 (server 스크립트가 새 global 키를 만들 수 없어 startup 객체 사용) |
+| `server_scripts/Profile_Server_v18.js` | `ProfileShared.TitleApi` 에 `ensureDef` · `hasDef` · `grant` 채움 (기존 동작 무변경) |
+| `assets/kubejs/textures/gui/codex_glass/` | PNG 30장 + `CREDITS.txt` (Phosphor MIT 아이콘 34칸 아틀라스 · 9-slice 25 · nodeOn/Off · barTrack/Fill) |
+| `docs/codex.md` | 이 섹션 |
+
+**적용**: `Codex_Shared_v1.js` · `Profile_Shared_v1.js` 는 startup 스크립트라 **게임(서버·클라) 완전 재시작** 후 반영. 클라만 `F3+T` 로는 새 마일스톤 정의·칭호 다리가 붙지 않는다.
+
+### UI — 모노 다크 글래스 (RS-A · PF-C · AT-B v2 · ranking_glass · voicegroup_glass 디자인 언어)
+
+* 논리 캔버스 **1600×900** · 화면에 맞춰 k 배율 · 가운데 · 창 `(70,62) 1460×804` 옵시디언 유리(`win9`) · 왼쪽 다크 독 56×56(차원별 탭 · 메뉴 아래 고정 · 활성 `도감` 만 민트 강조) · 브랜드 필 `RAKS CREATE | 도감` · 원형 닫기 ✕(1552,34).
+* **헤더**: 책 아이콘 + `도감`(28em) + 도감 배지(생활 = 민트 `pillOk` / RRPG = 골드 `pillWarn`) + 월드 태그 · 오른쪽 `전체 N% · 획득 / 전체종` 칩.
+* **마일스톤 띠** `(168,160) 1338×92`: 왼쪽 `전체 달성률` 큰 % · 획득/전체 · `마일스톤 달성 시 자동 지급` · 오른쪽 진행 레일 위에 **25% · 50% · 75% · 100% 마일스톤 핀**(달성 = 민트 체크 핀 `nodeOn` + 글로우 + 민트 글자 / 미달성 = 유리 핀 `nodeOff` + 점) · 금액(`50,000원` · `150,000원` · `350,000원` · `1,000,000원`) · 칭호(`[도감 탐구자]` · `[완전 도감 마스터]`).
+* **3열 본문 (264..838)**
+  * 좌열 `(168,264) 300×366` 분류 8/7줄(링 · 이름 · % · 선택 `cardLead` 민트 / 호버 `cardHov` 골드) + RRPG 차원 안내.
+  * `내 도감` `(168,646) 300×192`: `보상 n/4` 칩 · `다음 보상 {pct}% 마일스톤` · 보상 문구 · 진행 바 · `달성률 N%` · `획득/전체` · 전용 도감 안내.
+  * 중열 `미리보기` `(482,264) 404×360`: `glassSoft` 표시 상자 + 글로우 + 아이콘/글리프(미수집 실루엣 + `???`) · 이름 · `분류 · No.001` · 설명 · 매입가/획득처 · 처음 얻은 날. 몬스터 도감은 처치 수 · 첫 처치.
+  * `최근 등록` `(482,636) 404×202`: 8×2 = 16칸(38px).
+  * 우열 `(900,264) 606×574`: `{분류} 도감`(20em) + 민트 강조선 + `획득 / 전체종` · 검색칸 `field`(EditBox · 돋보기 · 포커스 민트 링) · `못 얻은 것만`/`미발견만` 칩 + `표시 N종` + 페이지 `◀ n/N ▶` · **8×4 그리드**(58px 칸 · 간격 8 · 선택 `slotSel` 민트 / 호버 `slotHov` 골드) · `분류 보상` 25/50/100 노드(`nodeOn`/`nodeOff`, 기존 `CATS[].ms` 이름 유지).
+  * 몬스터 도감: **8×3 그리드 + 상세 상자 `(900,646) 606×192`** — 왼쪽 체력/공격/방어 · 오른쪽 드롭/약점 · 상단 `statNote/dropNote`.
+* 모든 blit 은 **`rawBlit` 하나**(`RenderSystem.enableBlend` · `defaultBlendFunc` · `setShaderColor(1,1,1,1)` → 틴트 → `g.blit` 11인자 → `finally` 복원). 텍스처가 없거나 실패하면 그 조각만 코드 폴백(`fillRect`) · 텍스처 없음 모드에서도 오류 0.
+* 텍스처 `codex_glass` 30장: 8-bit RGBA · **rgb<4 0픽셀** · 순수 검정 0 · 논리 px×2 밀도 · 9-slice 모서리 = 변/4 · `icons.png` 4352×128(Phosphor 34칸 MIT).
+
+### 2번 기능 — 도감 달성률 마일스톤 보상
+
+* 기준: **생활 도감 · RRPG 도감 각각의 전체 달성률**(그 도감 분류 전부 합산 — 화면 헤더의 `전체 N%` 와 같다). `own * 100 >= pct * total` 로 판정(클라 `msAchieved` 와 서버가 같은 식).
+* 단계·보상 (`Codex_Shared_v1.js#MILESTONES`, 서버에도 같은 기본표):
+
+| 달성률 | 원 보상 | /프로필 칭호 |
+|---|---|---|
+| 25% | 50,000원 | — |
+| 50% | 150,000원 | `[도감 탐구자]` (색 `emerald` + `mint` 2색) |
+| 75% | 350,000원 | — |
+| 100% | 1,000,000원 | `[완전 도감 마스터]` (색 `gold` + `champagne` 2색) |
+
+* 도감 하나를 100% 까지 채우면 합계 **1,550,000원** + 칭호 2종. 생활·RRPG 각각 별도 트랙(둘 다 100%면 원 합계 3,100,000원 · 칭호는 같은 이름이라 중복 보유 없음).
+* 지급 시점 (`Codex_Server_v1.js#checkMilestones`): ① 틱에서 새 항목 해금·처치 수 증가 ② 몬스터/보스 처치(`EntityEvents.death`) ③ 로그인 ④ 도감 열기(`codex:req`) — 이미 달성한 유저도 도감을 열거나 접속하면 1회 보정 지급.
+* 중복 0회: 지급 완료한 단계를 플레이어 `persistentData` 새 키 **`raks_codex_ms_v1`** = `{ "life:25": <시각 ms>, "rrpg:100": … }` 에 기록하고, 이후 같은 `도감:pct` 는 다시 지급하지 않는다. 원은 `RaksWallet.deposit` 입금, 칭호는 `/프로필` 칭호 정의에 잠금(지급)으로 추가 후 `profile_unlocked` 1회 해금(이미 보유면 `이미 보유` 안내만).
+* 안내: `[도감] ★ 생활 도감 50% 마일스톤 달성! 150,000원 + 칭호 [도감 탐구자] 지급` (금색 채팅) + 클라 화면의 달성 핀·글로우가 바로 민트로 바뀐다.
+* 지갑 입금이 실패(0원)하면 기록하지 않고 다음 체크에 재시도. 기존 키 `raks_codex_v1` · `raks_monsterdex_v1` · `codex:sync` 페이로드는 100% 그대로.
+* 칭호 다리: `Profile_Shared.TitleApi`(startup의 빈 객체)에 `Profile_Server_v18` 이 `ensureDef`/`hasDef`/`grant` 를 채워 캐시까지 정확히 반영한다. 다른 스크립트는 `global.ProfileShared.TitleApi` 로만 쓴다.
+
+### QA
+
+```
+KJ_PACK=/workspace/codex_glass_work/repo/pack/kubejs python3 codex_glass_qa/qa.py      # 267/267 ALL PASS
+KJ_PACK=/workspace/codex_glass_work/repo/pack/kubejs python3 codex_glass_qa/preview.py # downloads/codex_glass_preview.png
+KJ_PACK=/workspace/codex_glass_work/repo/pack/kubejs python3 audit_qa/run_all.py       # 9/9 ALL PASS
+```
+
+* 정적(클라·서버·공유·docs·충돌 파일 무변경·PATCH_NOTES 무변경) · 텍스처 30장(RGBA · 크기 · rgb<4 0 · 검정 0 · CREDITS) · 클라 기능 73 · 텍스처 없음 폴백 4 · 서버 마일스톤 52(25/50/75/100 지급 · 중복 0 · 로그인 보정 · 지갑 실패 재시도 · 칭호 1회) · 렌더 op 8해상도×15상태(겹침 0 · 화면 밖 0 · 대비 ≥4.5 · TEXDEF 전 키 사용).
+* 미검증: 실제 NeoForge 클라이언트/서버에서의 인게임 확인(EditBox 한글 입력, 실제 아이템 아이콘 렌더, `RaksWallet` 실입금, `/프로필` 새 칭호 표시).

@@ -20,6 +20,11 @@
 //       3) RRPG 몬스터 처치(EntityEvents.death) → 몬스터 / 보스 기록
 //       4) RRPG 차원 위치(1초마다) → 사냥터(구역) / 보스 던전(kubejs:rrpg_boss) 기록
 //   · 클라이언트와는 'codex:sync' (서버 → 클라: rec JSON) · 'codex:req' (클라 → 서버: 요청) 로 통신한다.
+//   · 2027-01-02 2번 기능 — 도감 달성률 마일스톤 보상 (생활 도감 · RRPG 도감 각각 25% / 50% / 75% / 100%)
+//       달성 시 원(RaksWallet 입금) + 칭호(50% [도감 탐구자] · 100% [완전 도감 마스터])를 자동 1회 지급.
+//       지급 완료 기록: persistentData 'raks_codex_ms_v1' = { "life:25": <시각 ms>, "rrpg:100": … } (중복 지급 0)
+//       체크 시점: 새 항목 해금(틱) · 몬스터/보스 처치 · 로그인 · 도감 열기(codex:req, 기존 달성자 1회 보정)
+//       칭호는 ProfileShared.TitleApi(Profile_Server_v18 이 채움) 로 정의 추가 + profile_unlocked 해금.
 //   · 새 단축키·새 명령어 없음. 수집 데이터는 새 키에만 쓰고 기존 낚시·상점 기록은 건드리지 않는다.
 //
 //   Rhino 규칙: var 만 · 화살표 함수/템플릿 금지.
@@ -32,7 +37,21 @@
   var TAG = '[도감] '
   var KEY = CC.REC_KEY || 'raks_codex_v1'
   var KILLS_KEY = 'raks_monsterdex_v1'
+  var MS_KEY = CC.MS_KEY || 'raks_codex_ms_v1'
   var FISH_KEY = 'fishing_records_v1'
+  var SIDE_IDS = ['life', 'rrpg']
+  // 도감 달성률 마일스톤 보상 (2027-01-02 · 2번 기능) — Codex_Shared_v1.js MILESTONES 와 같은 값(없으면 내장 기본표)
+  var MS_FALLBACK = [
+    { pct: 25, money: 50000, title: '' },
+    { pct: 50, money: 150000, title: '도감 탐구자' },
+    { pct: 75, money: 350000, title: '' },
+    { pct: 100, money: 1000000, title: '완전 도감 마스터' }
+  ]
+  // 실제 /프로필 칭호 정의 — 50% [도감 탐구자] 민트 2색 · 100% [완전 도감 마스터] 골드 2색 반짝임
+  var MS_TITLE_DEFS = [
+    { name: '도감 탐구자', color: 'emerald', color2: 'mint', desc: '도감 달성률 50% 마일스톤 보상' },
+    { name: '완전 도감 마스터', color: 'gold', color2: 'champagne', desc: '도감 달성률 100% 마일스톤 보상' }
+  ]
   var CH_SYNC = 'codex:sync'
   var CH_REQ = 'codex:req'
   var DIM_RRPG = CC.DIM_RRPG || 'kubejs:rrpg'
@@ -173,11 +192,28 @@
       st.killsDirty = false
     } catch (e2) { warnOnce('save_kills', e2) }
   }
+  function readMs(p) {
+    var raw = readJson(p, MS_KEY)
+    var out = {}
+    for (var k in raw) {
+      if (!raw.hasOwnProperty(k)) continue
+      var v = Number(raw[k]) || 0
+      if (v > 0) out[String(k)] = v
+    }
+    return out
+  }
+  function saveMs(p, st) {
+    if (!st || !st.msDirty) return
+    try {
+      p.persistentData.putString(MS_KEY, JSON.stringify(st.ms))
+      st.msDirty = false
+    } catch (e3) { warnOnce('save_ms', e3) }
+  }
   function stateOf(p) {
     var u = uuidOf(p)
     var st = PLAYERS[u]
     if (!st) {
-      st = { rec: readJson(p, KEY), kills: readKills(p), dirty: false, killsDirty: false, needSync: true, lastSync: 0 }
+      st = { rec: readJson(p, KEY), kills: readKills(p), ms: readMs(p), dirty: false, killsDirty: false, msDirty: false, needSync: true, lastSync: 0 }
       PLAYERS[u] = st
     }
     return st
@@ -193,6 +229,179 @@
     st.dirty = true
     st.needSync = true
     return true
+  }
+
+  // ── 도감 달성률 마일스톤 보상 (25% · 50% · 75% · 100% · 도감별 1회) ─────────
+  function msList() {
+    try { if (CC.MILESTONES && CC.MILESTONES.length > 0) return CC.MILESTONES } catch (eM) {}
+    return MS_FALLBACK
+  }
+  function fmtNumS(n) {
+    var s = String(Math.floor(Number(n) || 0))
+    var out = ''
+    var cnt = 0
+    for (var i = s.length - 1; i >= 0; i--) {
+      out = s.charAt(i) + out
+      cnt++
+      if (cnt % 3 === 0 && i > 0) out = ',' + out
+    }
+    return out
+  }
+  function serverOf(p) {
+    if (!p) return null
+    try { if (p.server) return p.server } catch (e1) {}
+    try { if (typeof p.getServer === 'function') return p.getServer() } catch (e2) {}
+    return null
+  }
+  function walletObj() {
+    try { return (typeof global !== 'undefined' && global) ? global['RaksWallet'] : null } catch (e) { return null }
+  }
+  // 원(돈) 입금 — 실제로 넣은 금액(0~amount)을 돌려준다.
+  function depositMoney(p, amount) {
+    var want = Math.floor(Number(amount) || 0)
+    if (!(want > 0)) return 0
+    try {
+      var W = walletObj()
+      var srv = serverOf(p)
+      var u = uuidOf(p)
+      if (!W || !srv || !u) return 0
+      var res = W.deposit(srv, u, want)
+      if (!res || !res.ok) return 0
+      return Math.max(0, Math.min(want, Math.floor(Number(res.added) || 0)))
+    } catch (e) { return 0 }
+  }
+  function readStrList(nbt, key) {
+    var out = []
+    if (!nbt) return out
+    try {
+      var raw = nbt.getList(key, 8)
+      if (raw && typeof raw.size === 'function') {
+        for (var i = 0; i < raw.size(); i++) out.push(String(raw.getString(i)))
+      }
+    } catch (e1) {}
+    return out
+  }
+  function writeStrList(nbt, key, arr) {
+    try { nbt.put(key, arr); return true } catch (e1) {}
+    return false
+  }
+  function titleDefOf(name) {
+    for (var i = 0; i < MS_TITLE_DEFS.length; i++) if (MS_TITLE_DEFS[i].name === name) return MS_TITLE_DEFS[i]
+    return null
+  }
+  // 프로필 칭호 다리 — Profile_Server_v18.js 가 ProfileShared.TitleApi 에 채워 둔 함수들
+  function titleApiOf() {
+    try {
+      var PS = (typeof global !== 'undefined' && global) ? global.ProfileShared : null
+      if (PS && PS.TitleApi) return PS.TitleApi
+    } catch (e0) {}
+    return null
+  }
+  // 프로필 칭호 정의에 없으면 잠금(지급) 칭호로 추가한다 — TitleApi 가 있으면 캐시까지 정확히 처리
+  function ensureMsTitleDefs(server) {
+    if (!server) return false
+    var API = titleApiOf()
+    for (var i = 0; i < MS_TITLE_DEFS.length; i++) {
+      var d = MS_TITLE_DEFS[i]
+      if (API && typeof API.ensureDef === 'function') {
+        try { API.ensureDef(server, d.name, d.color, d.color2, d.desc) } catch (e1) { warnOnce('ms_def', e1) }
+        continue
+      }
+      // 폴백: TitleApi 가 없을 때만 persistentData 직접 (다음 접속 때 반영)
+      try {
+        var pd = server.persistentData
+        var raw = readStrList(pd, 'profile_titles')
+        var found = false
+        for (var k = 0; k < raw.length; k++) if (String(raw[k]).split('|')[0] === d.name) found = true
+        if (found) continue
+        if (!raw.length) raw = ['없음|white|free|none|||0', '모험가|gold|free|none|||0', '건축가|aqua|locked|none|||0', '광부|gray|cond|mine_count@50|||0', '사냥꾼|red|cond|kill_count@10|||0']
+        raw.push(d.name + '|' + d.color + '|locked|none||' + d.desc + '|0|' + d.color2)
+        writeStrList(pd, 'profile_titles', raw)
+      } catch (e2) { warnOnce('ms_def_direct', e2) }
+    }
+    return true
+  }
+  // 칭호 1회 지급 — 이미 보유면 false (중복 지급 0)
+  function grantMsTitle(p, titleName) {
+    if (!p || !titleName) return false
+    var API = titleApiOf()
+    if (API && typeof API.grant === 'function') {
+      try { return !!API.grant(p, titleName, true) } catch (e1) { warnOnce('ms_grant', e1) }
+    }
+    try {
+      var nbt = p.persistentData
+      var arr = readStrList(nbt, 'profile_unlocked')
+      for (var i = 0; i < arr.length; i++) if (arr[i] === titleName) return false
+      arr.push(titleName)
+      return writeStrList(nbt, 'profile_unlocked', arr)
+    } catch (e2) { warnOnce('ms_grant_direct', e2); return false }
+  }
+  function recOwnsEntry(st, e) {
+    if (!e || !e.key) return false
+    var v = st.rec[e.key]
+    if (v !== undefined && v !== null) return true
+    if (e.cat === 'bestiary') return (Number(st.kills[e.key]) || 0) > 0
+    return false
+  }
+  function sideStatsOf(st, side) {
+    var cats = CC.catsOf(side)
+    var own = 0
+    var total = 0
+    for (var i = 0; i < cats.length; i++) {
+      var list = CC.entriesOf(cats[i].id)
+      total += list.length
+      for (var k = 0; k < list.length; k++) if (recOwnsEntry(st, list[k])) own++
+    }
+    return { own: own, total: total }
+  }
+  // 도감 해금 · 도감 열기 · 로그인 때마다 호출 — 달성했고 아직 기록 없는 단계만 1회 지급
+  function checkMilestones(p, st) {
+    if (!p || !st) return 0
+    var list = msList()
+    var granted = 0
+    var chatLines = []
+    for (var s = 0; s < SIDE_IDS.length; s++) {
+      var side = SIDE_IDS[s]
+      var stat = sideStatsOf(st, side)
+      if (!(stat.total > 0)) continue
+      for (var i = 0; i < list.length; i++) {
+        var ms = list[i]
+        var pct = Number(ms.pct) || 0
+        if (!(pct > 0)) continue
+        if (!(stat.own * 100 >= pct * stat.total)) continue
+        var mk = side + ':' + pct
+        if (st.ms[mk] !== undefined && st.ms[mk] !== null) continue
+        // 1) 원 보상 — 실제로 다 못 넣으면 기록하지 않고 다음 기회에 다시 시도
+        var money = Math.floor(Number(ms.money) || 0)
+        if (money > 0) {
+          var paid = depositMoney(p, money)
+          if (paid < money) {
+            warnOnce('ms_wallet', '지갑 입금 실패(' + paid + '/' + money + ') — ' + mk + ' 나중에 재시도')
+            continue
+          }
+        }
+        // 2) 칭호 (50% · 100% 단계만) — 이미 보유면 false
+        var gotTitle = false
+        if (ms.title) {
+          ensureMsTitleDefs(serverOf(p))
+          gotTitle = grantMsTitle(p, String(ms.title))
+        }
+        // 3) 지급 완료 기록 — 새 키 raks_codex_ms_v1 { "life:25": <시각 ms> }
+        st.ms[mk] = nowMs()
+        st.msDirty = true
+        granted++
+        var label = (CC.SIDES && CC.SIDES[side]) ? String(CC.SIDES[side].label) : side
+        var rt = fmtNumS(money) + '원'
+        if (ms.title) rt += gotTitle ? (' + 칭호 [' + String(ms.title) + ']') : ' (칭호 [' + String(ms.title) + '] 이미 보유)'
+        chatLines.push(label + ' ' + pct + '% 마일스톤 달성! ' + rt + ' 지급')
+      }
+    }
+    if (st.msDirty) saveMs(p, st)
+    for (var c = 0; c < chatLines.length; c++) {
+      var line = '[도감] ★ ' + chatLines[c]
+      try { p.tell(Text.gold(line)) } catch (eT1) { try { p.tell(line) } catch (eT2) {} }
+    }
+    return granted
   }
 
   function invOf(p) {
@@ -277,8 +486,11 @@
         if (hk && mark(st, hk)) changed = true
       }
     }
+    var hadKills = st.killsDirty
     if (changed) saveRec(p, st)
     if (st.killsDirty) saveKills(p, st)
+    // 도감을 새로 해금했거나 처치 수가 늘었을 때 — 마일스톤 달성 보상(원·칭호) 1회 지급
+    if (changed || hadKills) { try { checkMilestones(p, st) } catch (eMs) { warnOnce('ms_tick', eMs) } }
     if (st.needSync && nowMs() - st.lastSync > 400) sendSync(p, st)
   }
 
@@ -321,8 +533,10 @@
         if (mset[mk] && mark(st, mk)) changed = true
       }
     }
+    var hadKills2 = st.killsDirty
     if (st.killsDirty) saveKills(killer, st)
     if (changed) saveRec(killer, st)
+    if (changed || hadKills2) { try { checkMilestones(killer, st) } catch (eMs2) { warnOnce('ms_death', eMs2) } }
   }
 
   // ── 이벤트 등록 ────────────────────────────────────────────────
@@ -335,6 +549,7 @@
         scanInventory(p, st)
         mergeFish(p, st)
         saveRec(p, st)
+        try { checkMilestones(p, st) } catch (eMsL) { warnOnce('ms_login', eMsL) }
         sendSync(p, st)
       })
     })
@@ -347,7 +562,7 @@
         if (!p) return
         var u = uuidOf(p)
         var st = PLAYERS[u]
-        if (st) { saveRec(p, st); saveKills(p, st) }
+        if (st) { saveRec(p, st); saveKills(p, st); saveMs(p, st) }
         delete PLAYERS[u]
       })
     })
@@ -393,11 +608,13 @@
         mergeFish(p, st)
         saveRec(p, st)
         saveKills(p, st)
+        // 도감 열기 시엔 1회 보정 체크 — 이미 달성했지만 아직 못 받은 마일스톤 보상 지급
+        try { checkMilestones(p, st) } catch (eMsR) { warnOnce('ms_req', eMsR) }
         st.needSync = true
         sendSync(p, st)
       })
     })
   } catch (eReq) { console.error(TAG + ' NetworkEvents.dataReceived 등록 실패: ' + eReq) }
 
-  console.info(TAG + '서버 v1 준비 완료 — 도감 수집 기록 · 생활/RRPG 차원 분리 · 몬스터 도감 처치 수 (raks_codex_v1 · raks_monsterdex_v1)')
+  console.info(TAG + '서버 v2 준비 완료 — 도감 수집 기록 · 생활/RRPG 차원 분리 · 몬스터 도감 처치 수 · 달성률 마일스톤 보상 25/50/75/100% (raks_codex_v1 · raks_monsterdex_v1 · raks_codex_ms_v1)')
 })()
