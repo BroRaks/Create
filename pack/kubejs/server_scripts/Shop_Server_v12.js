@@ -1,6 +1,18 @@
 // kubejs/server_scripts/Shop_Server_v12.js
 // 이전 Shop_Server_v11.js 는 지우고 넣어 주세요. (Shop_Shared_v2.js / Shop_Client_v21.js 와 함께 사용)
 //
+// ── v30 (2027-01-01) — 생활 상점 갑옷·방어구 품목 전부 제거 (카탈로그 v29 → v30) ──
+//   형락님: "생활에 갑옷 방어구 물건들 다지워"
+//   1) 바닐라 갑옷 24종(가죽·사슬·철·금·다이아몬드·네더라이트 — 각 투구/흉갑/바지/부츠) +
+//      방패 · 거북 등딱지 · 겉날개 = 27종을 CATALOG_TABLE 에서 빼고, 기존 월드 상점 저장 목록에서도 지운다 (카탈로그 569 → 542종).
+//   2) 분류 'armor'(갑옷) 폐지 — Shop_Shared_v2 · 이 파일 내장 사본 · Shop_Client_v21 의 카테고리 탭 10종 → 9종
+//      (전체·무기·도구·포션·블록·음식·광물·강화·기타). 'armor' 로 저장된 옛 값·자동 분류는 이제 'etc'(기타).
+//   3) 기존 월드: shop_catalog_ver < 30 이면 저장 목록에서 갑옷류(REMOVED_ARMOR · isArmorLikeId · 분류 'armor')를 지운다.
+//      뺀 상품 id 번호는 다시 쓰지 않는다(shop_next_id 유지) · 이미 30 이상이면 다시 돌지 않는다(멱등).
+//   4) 상점에서 빠진 상품은 즐겨찾기(★)에서도 정리하고, 장바구니는 클라이언트가 열 때 버린다(기존 v13 규칙).
+//   5) 그대로 — 다른 생활 상점 품목 542종의 가격·재고·시세, 아이템 자체·제작·강화·수리(Forge), 장비 비교,
+//      RRPG 상점(RpgShop_* · 갑옷상인 68종), 릴리즈 태그·PATCH_NOTES.txt.
+//
 // ── 시세 이력 (2026-12-31) — 상세 패널 시세 미니 그래프(스파크라인)용 최근 시세 스냅샷 ──
 //   형락님: 개선 10종 중 15번(거래소·상점 시세 미니 그래프) 선택 → "전부 메인에 일단넣고 보고"
 //   1) 품목마다 최근 시세(%) 스냅샷을 고정 큐 최대 HIST_MAX(24)개로 기록 — shop_items 각 품목 compound 의 'hist'
@@ -295,7 +307,6 @@
     var CATEGORIES = [
     { id: 'all', label: '전체' },
     { id: 'weapon', label: '무기' },
-    { id: 'armor', label: '갑옷' },
     { id: 'tool', label: '도구' },
     { id: 'potion', label: '포션' },
     { id: 'block', label: '블록' },
@@ -309,7 +320,8 @@
     if (id.indexOf('enhance_stone') >= 0 || id.indexOf('magic_crystal') >= 0 || id.indexOf('luck_gem') >= 0 || id.indexOf('down_protect') >= 0 || id.indexOf('protect_stone') >= 0) return 'enhance'
     if (id.indexOf('potion') >= 0 || id.indexOf('tipped_arrow') >= 0 || id.indexOf('experience_bottle') >= 0 || id.indexOf('honey_bottle') >= 0) return 'potion'
     if (id.indexOf('sword') >= 0 || id.indexOf('bow') >= 0 || id.indexOf('crossbow') >= 0 || id.indexOf('trident') >= 0 || id.indexOf('mace') >= 0 || id.indexOf('shield') >= 0 || id.indexOf('arrow') >= 0) return 'weapon'
-    if (id.indexOf('helmet') >= 0 || id.indexOf('cap') >= 0 || id.indexOf('chestplate') >= 0 || id.indexOf('tunic') >= 0 || id.indexOf('leggings') >= 0 || id.indexOf('pants') >= 0 || id.indexOf('boots') >= 0 || id.indexOf('elytra') >= 0) return 'armor'
+    // v30: 'armor'(갑옷) 카테고리 폐지 — 갑옷류를 새로 등록해도 이제 'etc'(기타)로 분류된다
+    if (id.indexOf('helmet') >= 0 || id.indexOf('cap') >= 0 || id.indexOf('chestplate') >= 0 || id.indexOf('tunic') >= 0 || id.indexOf('leggings') >= 0 || id.indexOf('pants') >= 0 || id.indexOf('boots') >= 0 || id.indexOf('elytra') >= 0) return 'etc'
     if (id.indexOf('pickaxe') >= 0 || id.indexOf('axe') >= 0 || id.indexOf('shovel') >= 0 || id.indexOf('hoe') >= 0 || id.indexOf('shears') >= 0 || id.indexOf('fishing_rod') >= 0 || id.indexOf('flint_and_steel') >= 0 || id.indexOf('brush') >= 0 || id.indexOf('compass') >= 0 || id.indexOf('clock') >= 0 || id.indexOf('spyglass') >= 0 || id.indexOf('wrench') >= 0) return 'tool'
     if (id.indexOf('apple') >= 0 || id.indexOf('bread') >= 0 || id.indexOf('steak') >= 0 || id.indexOf('beef') >= 0 || id.indexOf('porkchop') >= 0 || id.indexOf('chicken') >= 0 || id.indexOf('mutton') >= 0 || id.indexOf('rabbit') >= 0 || id.indexOf('carrot') >= 0 || id.indexOf('potato') >= 0 || id.indexOf('melon') >= 0 || id.indexOf('berry') >= 0 || id.indexOf('berries') >= 0 || id.indexOf('stew') >= 0 || id.indexOf('soup') >= 0 || id.indexOf('cookie') >= 0 || id.indexOf('cake') >= 0 || id.indexOf('pie') >= 0 || id.indexOf('chorus_fruit') >= 0 || id.indexOf('milk') >= 0 || id.indexOf('cod') >= 0 || id.indexOf('salmon') >= 0 || id.indexOf('kelp') >= 0 || id.indexOf('beetroot') >= 0) return 'food'
     if (id.indexOf('diamond') >= 0 || id.indexOf('emerald') >= 0 || id.indexOf('ingot') >= 0 || id.indexOf('nugget') >= 0 || id.indexOf('raw_') >= 0 || id.indexOf('_ore') >= 0 || id.indexOf('coal') >= 0 || id.indexOf('redstone') >= 0 || id.indexOf('lapis') >= 0 || id.indexOf('quartz') >= 0 || id.indexOf('amethyst') >= 0 || id.indexOf('netherite') >= 0 || id.indexOf('debris') >= 0 || id.indexOf('spur') >= 0 || id.indexOf('bevel') >= 0 || id.indexOf('sprocket') >= 0 || id.indexOf('cog') >= 0 || id.indexOf('crown') >= 0 || id.indexOf('sun') >= 0) return 'mineral'
@@ -497,6 +509,9 @@
   //     · 직업 1회 선택 제한과 함께 생기는 유일한 직업 변경 수단 — 기존 상점 이관 때 없는 품목만 추가된다.
   //   23 (2026-12-21) — 스탯 초기화권(kubejs:stat_reset_ticket) 판매 추가 (기타 탭 · 50,000원 · 판매 전용 아님).
   //     · 무료 스탯 초기화 제거 뒤 스탯 재분배 수단 — 직업 초기화권(120,000원)보다 낮은 가격.
+  //   30 (2027-01-01) — 생활 상점 갑옷·방어구 27종 판매 제외 (형락님 "생활에 갑옷 방어구 물건들 다지워").
+  //     · 바닐라 갑옷 24종(가죽·사슬·철·금·다이아몬드·네더라이트) + 방패 · 거북 등딱지 · 겉날개 = 27종 삭제(카탈로그 569 → 542종).
+  //     · 카테고리 'armor'(갑옷) 탭 폐지(10 → 9종) · 기존 월드 저장 목록·즐겨찾기에서도 제거 · 아이템·제작·강화·RRPG 상점은 그대로.
   //   29 (2026-12-29) — 광물 ×10 + 농사·음식·전리품·목재·파생 블록 ×10 (카탈로그 v28 → v29).
   //     · 광물 28 · 음식 229 · 전리품 17 · 목재 16 · 파생 블록 36 ×10 · 차익 방지용 구매가만 인상 7종.
   //     · 건축 블록·장비·포션·강화·초기화권 유지 · V28_PRICE_SNAPSHOT 그대로인 품목만 이관(관리자 수정본 보존) · 150% 기준 차익 0건.
@@ -513,7 +528,7 @@
   //     · v22/v23 으로 카탈로그·기존 월드 상점에 들어간 직업/스탯 초기화권을 지운다.
   //     · 아이템 자체·우클릭 기능·/give 는 그대로 — 판매만 멈춘다. 뺀 id 번호는 다시 쓰지 않는다.
   // ══════════════════════════════════════════════════════════════
-  var CATALOG_VERSION = 29
+  var CATALOG_VERSION = 30
   var CATALOG_KEY = 'shop_catalog_ver'
 
   // v27 — 초기화권 4종 [임시 가격] (구매 전용 · sellPrice 0)
@@ -533,6 +548,7 @@
   }
 
   // NPC 상점 모드 — 마지막으로 연 NPC 상점 ('weapon'|'armor'|'general'|'') · 플레이어 UUID 키
+  //   v30: 갑옷 탭 폐지 — 'armor' 키로 열어도 전체 탭으로 열린다(현재 모험가 마을 상인은 RRPG 상점 RpgShop_* 을 연다)
   var NPC_SHOP = {}
   var NPC_SHOP_KEYS = { weapon: true, armor: true, general: true }
 
@@ -636,6 +652,50 @@
     'minecraft:cooked_rabbit': '구운 토끼고기',
     'minecraft:cooked_cod': '구운 대구',
     'minecraft:cooked_salmon': '구운 연어'
+  }
+
+  // v30 — 생활 상점에서 빼는 갑옷·방어구 27종 (형락님 "생활에 갑옷 방어구 물건들 다지워")
+  //   아이템 자체·제작·강화·수리(Forge)·RRPG 갑옷상인(RpgShop_*)은 그대로 — 생활 상점 판매 목록에서만 뺀다.
+  //   값은 로그·내보내기용 표시 이름.
+  var REMOVED_ARMOR = {
+    'minecraft:leather_helmet': '가죽 모자',
+    'minecraft:leather_chestplate': '가죽 튜닉',
+    'minecraft:leather_leggings': '가죽 바지',
+    'minecraft:leather_boots': '가죽 부츠',
+    'minecraft:chainmail_helmet': '사슬 투구',
+    'minecraft:chainmail_chestplate': '사슬 흉갑',
+    'minecraft:chainmail_leggings': '사슬 바지',
+    'minecraft:chainmail_boots': '사슬 부츠',
+    'minecraft:iron_helmet': '철 투구',
+    'minecraft:iron_chestplate': '철 흉갑',
+    'minecraft:iron_leggings': '철 바지',
+    'minecraft:iron_boots': '철 부츠',
+    'minecraft:golden_helmet': '금 투구',
+    'minecraft:golden_chestplate': '금 흉갑',
+    'minecraft:golden_leggings': '금 바지',
+    'minecraft:golden_boots': '금 부츠',
+    'minecraft:diamond_helmet': '다이아몬드 투구',
+    'minecraft:diamond_chestplate': '다이아몬드 흉갑',
+    'minecraft:diamond_leggings': '다이아몬드 바지',
+    'minecraft:diamond_boots': '다이아몬드 부츠',
+    'minecraft:netherite_helmet': '네더라이트 투구',
+    'minecraft:netherite_chestplate': '네더라이트 흉갑',
+    'minecraft:netherite_leggings': '네더라이트 바지',
+    'minecraft:netherite_boots': '네더라이트 부츠',
+    'minecraft:shield': '방패',
+    'minecraft:turtle_helmet': '거북 등딱지',
+    'minecraft:elytra': '겉날개'
+  }
+
+  // v30 — 이름만으로도 갑옷류인지 알아본다. 관리자가 분류를 다르게 등록했거나 'armor' 로 저장된
+  //   옛 품목까지 v30 이관에서 빠지도록(생활 상점에는 갑옷·방어구를 다시 들이지 않는다).
+  function isArmorLikeId(itemId) {
+    var id = String(itemId || '').toLowerCase()
+    if (REMOVED_ARMOR[id]) return true
+    if (id.indexOf('helmet') >= 0 || id.indexOf('chestplate') >= 0 || id.indexOf('leggings') >= 0) return true
+    if (id.indexOf('boots') >= 0 || id.indexOf('elytra') >= 0 || id.indexOf('shield') >= 0) return true
+    if (id.indexOf('horse_armor') >= 0 || id.indexOf('wolf_armor') >= 0) return true
+    return false
   }
 
   // v17 — 상점에서 완전히 빼는 Create 품목 35종 (형락님 "Create 는 다빼자")
@@ -933,7 +993,9 @@
     ['minecraft:oxidized_cut_copper', 1, 2200, 5500, 'block', 'common'],
     // ── Create 가공품 · 기계 — v17: 35종 전부 상점에서 뺐습니다 (형락님 "Create 는 다빼자").
     //    요리 모드(create_winery · createfood · create_ratatouille)는 아래 v17 구역에 그대로 있습니다.
-    // ── 장비 (갑옷 · 도구) (34종) ──
+    // ── 장비 (도구 · 무기) (7종) ──
+    //   v30 (2027-01-01) — 형락님 "생활에 갑옷 방어구 물건들 다지워": 갑옷 27종(가죽·사슬·철·금·다이아몬드·네더라이트 각 4부위 24종 +
+    //     방패 · 거북 등딱지 · 겉날개)은 상점 판매 목록에서 뺐다(REMOVED_ARMOR · 기존 월드도 v30 이관에서 제거). 아래 도구 5종 · 무기 2종은 그대로다.
     //   v13 (2026-12-15) — 형락님 "아니 상점가를 올리자"
     //     모루 수리비(Forge_Shared_v5 REPAIR.FULL — 내구도 0% 기준)가 새 장비 값보다 비싸져서
     //     '고쳐 쓰는 것보다 새로 사는 게 싼' 품목이 생겼습니다. 수리비는 그대로 두고 상점 구매가를 올립니다.
@@ -943,33 +1005,6 @@
     //       - 네더라이트(갑옷 100,000) 250,000~450,000 — 기존 값이 이미 기준 이상이라 깎지 않고 유지
     //       - 방패(수리 1,500) 3,800 · 거북 등딱지(5,000) 12,500 · 겉날개(180,000) 800,000 유지
     //     · 매입가(sell)는 손대지 않았습니다 — 재료로 만들어 되파는 이득이 새로 생기지 않게.
-    ['minecraft:leather_helmet', 1, 700, 7500, 'armor', 'common'],
-    ['minecraft:leather_chestplate', 1, 1100, 12000, 'armor', 'common'],
-    ['minecraft:leather_leggings', 1, 950, 10000, 'armor', 'common'],
-    ['minecraft:leather_boots', 1, 550, 7500, 'armor', 'common'],
-    ['minecraft:chainmail_helmet', 1, 1800, 9000, 'armor', 'uncommon'],
-    ['minecraft:chainmail_chestplate', 1, 3800, 15000, 'armor', 'uncommon'],
-    ['minecraft:chainmail_leggings', 1, 3400, 12500, 'armor', 'uncommon'],
-    ['minecraft:chainmail_boots', 1, 1900, 9000, 'armor', 'uncommon'],
-    ['minecraft:iron_helmet', 1, 2300, 12000, 'armor', 'uncommon'],
-    ['minecraft:iron_chestplate', 1, 3800, 22000, 'armor', 'uncommon'],
-    ['minecraft:iron_leggings', 1, 3400, 18000, 'armor', 'uncommon'],
-    ['minecraft:iron_boots', 1, 1900, 12000, 'armor', 'uncommon'],
-    ['minecraft:golden_helmet', 1, 1100, 13000, 'armor', 'uncommon'],
-    ['minecraft:golden_chestplate', 1, 1800, 24000, 'armor', 'uncommon'],
-    ['minecraft:golden_leggings', 1, 1600, 20000, 'armor', 'uncommon'],
-    ['minecraft:golden_boots', 1, 1100, 13000, 'armor', 'uncommon'],
-    ['minecraft:diamond_helmet', 1, 7000, 45000, 'armor', 'rare'],
-    ['minecraft:diamond_chestplate', 1, 11000, 72000, 'armor', 'rare'],
-    ['minecraft:diamond_leggings', 1, 10000, 62000, 'armor', 'rare'],
-    ['minecraft:diamond_boots', 1, 6000, 45000, 'armor', 'rare'],
-    ['minecraft:netherite_helmet', 1, 35000, 250000, 'armor', 'epic'],
-    ['minecraft:netherite_chestplate', 1, 55000, 450000, 'armor', 'epic'],
-    ['minecraft:netherite_leggings', 1, 50000, 400000, 'armor', 'epic'],
-    ['minecraft:netherite_boots', 1, 30000, 320000, 'armor', 'epic'],
-    ['minecraft:shield', 1, 700, 3800, 'armor', 'common'],
-    ['minecraft:turtle_helmet', 1, 4000, 12500, 'armor', 'uncommon'],
-    ['minecraft:elytra', 1, 1500000, 3000000, 'armor', 'epic'],
     ['minecraft:iron_pickaxe', 1, 1200, 7500, 'tool', 'common'],
     ['minecraft:iron_axe', 1, 1200, 7500, 'tool', 'common'],
     ['minecraft:iron_shovel', 1, 450, 7500, 'tool', 'common'],
@@ -2471,6 +2506,38 @@
       }
     }
 
+    // ══════════════════════════════════════════════════════════════
+    // v30 (2027-01-01) — 생활 상점 갑옷·방어구 품목 전부 제거 (카탈로그 v29 → v30)
+    //   형락님: "생활에 갑옷 방어구 물건들 다지워"
+    //   · CATALOG_TABLE 에서 이미 뺐고(신규 월드에는 처음부터 안 들어옴), 기존 월드 저장 목록에서도 지운다.
+    //     대상 = REMOVED_ARMOR 27종(가죽·사슬·철·금·다이아몬드·네더라이트 각 4부위 + 방패·거북 등딱지·겉날개),
+    //     isArmorLikeId(관리자가 다른 분류로 넣은 갑옷류), 분류가 'armor' 인 줄(옛 저장값이 정규화 전에 'etc' 로 바뀌어도 이름으로 걸린다).
+    //   · 뺀 상품 id 번호는 다시 쓰지 않는다 (장바구니·즐겨찾기가 다른 상품을 가리키지 않게)
+    //   · shop_catalog_ver 가 이미 30 이상이면 이 블록은 다시 돌지 않는다(멱등)
+    // ══════════════════════════════════════════════════════════════
+    var removedArmor = []
+    if (ver < 30) {
+      var keptRows30 = []
+      var removedMaxId30 = 0
+      for (var a30 = 0; a30 < shop.length; a30++) {
+        var arId = String(shop[a30].itemId)
+        var arCat = String(shop[a30].category)
+        if (!REMOVED_ARMOR[arId] && arCat !== 'armor' && !isArmorLikeId(arId)) {
+          keptRows30.push(shop[a30])
+          continue
+        }
+        var arNum = idNum(String(shop[a30].id))
+        if (arNum > removedMaxId30) removedMaxId30 = arNum
+        removedArmor.push(arId.replace('minecraft:', '') + ' ' + shop[a30].buyPrice + '/' + shop[a30].sellPrice)
+      }
+      if (removedArmor.length > 0) shop = keptRows30
+      // 뺀 상품의 id 번호는 다시 쓰지 않는다 (장바구니·즐겨찾기가 다른 상품을 가리키는 일 방지)
+      if (removedMaxId30 > 0) {
+        var nextNow30 = root.contains('shop_next_id') ? Number(root.getInt('shop_next_id')) : 0
+        if (!(nextNow30 >= removedMaxId30)) root.putInt('shop_next_id', removedMaxId30)
+      }
+    }
+
     saveShop(server, shop)
     root.putInt(CATALOG_KEY, CATALOG_VERSION)
     console.info('[Shop] 카탈로그 v' + CATALOG_VERSION + ' 이관 완료 — 상품 ' + shop.length + '종 / 개당 전환 ' +
@@ -2485,7 +2552,8 @@
       'v25 매입가·구매가 5배 상향 ' + raise25.length + '종 / v25 구매 전용 전환 ' + po25.length + '종 / ' +
       'v26 강화 재료 구매가 인하 ' + cut26.length + '종 / v27 잡화 포션 ' + readdedPotion + '종 · 초기화권 ' + readdedReset.length + '종 / ' +
       'v28 매입가·구매가 2배 상향 ' + raise28.length + '종 / ' +
-      'v29 전 카테고리 재밸런스 ' + raise29.length + '종' +
+      'v29 전 카테고리 재밸런스 ' + raise29.length + '종 / ' +
+      'v30 갑옷·방어구 제외 ' + removedArmor.length + '종' +
       (missing.length > 0 ? (' / 이 팩에 없어 건너뜀: ' + missing.join(', ')) : ''))
     if (unitFixed.length > 0) console.info('[Shop] 개당 전환 → ' + unitFixed.join(' | '))
     if (refreshed.length > 0) console.info('[Shop] 기본 가격 갱신 → ' + refreshed.join(' | '))
@@ -2549,6 +2617,7 @@
       console.info('[Shop] v29 가격은 관리자 수정본이라 그대로 둠 ' + kept29.length + '종 → ' + k29Head + k29Tail)
     }
     if (rateFix29 > 0) console.info('[Shop] v29 동적 시세 priceRate 50~200 재클램프 ' + rateFix29 + '종')
+    if (removedArmor.length > 0) console.info('[Shop] v30 갑옷·방어구 상점 제외 ' + removedArmor.length + '종 → ' + removedArmor.join(' | '))
     // 이관이 끝난 뒤 가격 위생(사서 되팔기·같은 품목 두 줄) 검사 결과를 로그로 남긴다
     var audit = auditShopPrices(shop)
     if (audit.length > 0) console.warn('[Shop] 가격 점검에서 확인이 필요한 품목: ' + audit.join(' | '))
@@ -2617,6 +2686,7 @@
     // 빵 = 밀 3 (v17: 밀 구매가 0 = 살 수 없음 → 이득 없음. 빵 매입가는 30 으로 복구)
     ['minecraft:bread', [['minecraft:wheat', 3]]],
     // v25: 150% 숙련에서 차익이 나던 장비 제작 5종 — 원료 구매가를 올려 차단
+    //   (v30: 이 갑옷 5종은 생활 상점에서 빠졌으므로 아래 검사에서 자동으로 건너뛴다 — byItem[결과물] 없음)
     ['minecraft:leather_helmet', [['minecraft:leather', 5]]],
     ['minecraft:leather_chestplate', [['minecraft:leather', 8]]],
     ['minecraft:leather_leggings', [['minecraft:leather', 7]]],
@@ -4126,7 +4196,8 @@
 
   function normalizeCategory(cat, itemId) {
     var c = String(cat === undefined || cat === null ? '' : cat)
-    if (c === 'helmet' || c === 'chest' || c === 'legs' || c === 'boots') return 'armor'
+    // v30: 'armor'(갑옷) 카테고리 폐지 — 옛 저장값('armor'·helmet·chest·legs·boots)은 자동 분류로 다시 매긴다 (갑옷류는 'etc')
+    if (c === 'armor' || c === 'helmet' || c === 'chest' || c === 'legs' || c === 'boots') c = ''
     if (c === 'consumable') return SHARED.classifyItemId(itemId)
     if (!c) return SHARED.classifyItemId(itemId)
     return c
@@ -4479,6 +4550,16 @@
     // v11: 저장된 장바구니 — 상점을 새로 열 때 클라이언트가 이 값으로 복원한다
     var cartText = getCartText(player)
     if (cartText !== getCartRaw(player)) saveCartText(player, cartText)
+    // v30: 상점에서 빠진 상품(갑옷 등)은 즐겨찾기(★)에서도 정리한다 — ★N 이 사라진 상품을 세지 않게
+    var favList = getFavs(player)
+    var favKeep = []
+    for (var fi = 0; fi < favList.length; fi++) {
+      if (findEntry(shop, favList[fi])) favKeep.push(favList[fi])
+    }
+    if (favKeep.length !== favList.length) {
+      saveFavs(player, favKeep)
+      favList = favKeep
+    }
     // 카탈로그 텍스트 캐시 — 열 때마다 577종 재인코딩 방지 (saveShop 에서 무효화)
     if (!SHOP_CACHE.text) SHOP_CACHE.text = encodeShopText(shop)
     var shopText = SHOP_CACHE.text
@@ -4490,7 +4571,8 @@
       ? String(NPC_SHOP[uuidOfPlayer(player)] || '')
       : String(npcShop)
     if (!NPC_SHOP_KEYS[npcKey]) npcKey = ''
-    var initCategory = (npcKey === 'weapon') ? 'weapon' : ((npcKey === 'armor') ? 'armor' : 'all')
+    // v30: 갑옷 탭 폐지 — 'armor' 로 열어도 전체 탭으로 (무기 탭은 그대로)
+    var initCategory = (npcKey === 'weapon') ? 'weapon' : 'all'
     var payload = {
       balance: bal,
       isOp: op,
@@ -4501,7 +4583,7 @@
       heldItemId: heldId,
       heldItemComponents: escapeField(heldComps),
       heldItemName: escapeField(heldName),
-      favsText: getFavs(player).join('\n'),
+      favsText: favList.join('\n'),
       cartText: cartText,
       // 6번: OP 는 전체 기록, 일반 유저는 본인 기록만
       logsText: op ? encodeLogsText(server, '') : encodeLogsText(server, me),
@@ -4528,7 +4610,7 @@
   }
 
   // ── v27: NPC 상점 열기 — TownNpc_Server_v1.js 가 ShopShared.srv.openNpcShop 으로 부른다 ──
-  //   shopKey: 'weapon' (무기 탭) · 'armor' (갑옷 탭) · 'general' (포션 + 초기화권 4종 필터)
+  //   shopKey: 'weapon' (무기 탭) · 'general' (포션 + 초기화권 4종 필터) · 'armor' (v30 부터 갑옷 탭 폐지 — 전체 탭으로 열림)
   function openNpcShop(player, shopKey) {
     if (!player) return false
     var key = String(shopKey || '')

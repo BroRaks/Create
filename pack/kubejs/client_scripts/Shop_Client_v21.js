@@ -1,4 +1,8 @@
 // kubejs/client_scripts/Shop_Client_v21.js
+// v23.3 (2027-01-01) — 카탈로그 v30: 생활 상점 갑옷·방어구 27종 제외 · '갑옷' 카테고리 탭 폐지(10종 → 9종)
+//   · 카테고리 탭과 상점관리 분류 단추는 CATEGORIES.length 로 폭을 나누므로 9종(전체·무기·도구·포션·블록·음식·광물·강화·기타)에 자동으로 맞춰진다.
+//   · 상점에서 빠진 상품의 장바구니 줄은 창을 열 때 cartFromText·pruneCart 가 버리고, 즐겨찾기는 서버(v30)가 정리해 내려준다.
+//   · 상품 카드 툴팁의 [장착 중 비교] 등 기존 기능은 그대로.
 // v23.2 (2026-01-01) — 16번: 장바구니 탭 결제 요약 판 (총 결제 금액 · 현재 보유 잔액 · 결제 후 잔액)
 //   · 장바구니 목록 아래에 3줄 요약 판을 두고 수량 변경·추가/삭제·비우기·잔액 변경 시 매 프레임 실시간 계산.
 //   · 결제 후 잔액이 모자라면 초록 대신 '부족: N원' 빨강 강조 (전체 결제 버튼은 계속 비활성).
@@ -98,7 +102,6 @@
     var CATEGORIES = [
     { id: 'all', label: '전체' },
     { id: 'weapon', label: '무기' },
-    { id: 'armor', label: '갑옷' },
     { id: 'tool', label: '도구' },
     { id: 'potion', label: '포션' },
     { id: 'block', label: '블록' },
@@ -112,7 +115,8 @@
     if (id.indexOf('enhance_stone') >= 0 || id.indexOf('magic_crystal') >= 0 || id.indexOf('luck_gem') >= 0 || id.indexOf('down_protect') >= 0 || id.indexOf('protect_stone') >= 0) return 'enhance'
     if (id.indexOf('potion') >= 0 || id.indexOf('tipped_arrow') >= 0 || id.indexOf('experience_bottle') >= 0 || id.indexOf('honey_bottle') >= 0) return 'potion'
     if (id.indexOf('sword') >= 0 || id.indexOf('bow') >= 0 || id.indexOf('crossbow') >= 0 || id.indexOf('trident') >= 0 || id.indexOf('mace') >= 0 || id.indexOf('shield') >= 0 || id.indexOf('arrow') >= 0) return 'weapon'
-    if (id.indexOf('helmet') >= 0 || id.indexOf('cap') >= 0 || id.indexOf('chestplate') >= 0 || id.indexOf('tunic') >= 0 || id.indexOf('leggings') >= 0 || id.indexOf('pants') >= 0 || id.indexOf('boots') >= 0 || id.indexOf('elytra') >= 0) return 'armor'
+    // v30: 'armor'(갑옷) 카테고리 폐지 — 갑옷류를 새로 등록해도 이제 'etc'(기타)로 분류된다
+    if (id.indexOf('helmet') >= 0 || id.indexOf('cap') >= 0 || id.indexOf('chestplate') >= 0 || id.indexOf('tunic') >= 0 || id.indexOf('leggings') >= 0 || id.indexOf('pants') >= 0 || id.indexOf('boots') >= 0 || id.indexOf('elytra') >= 0) return 'etc'
     if (id.indexOf('pickaxe') >= 0 || id.indexOf('axe') >= 0 || id.indexOf('shovel') >= 0 || id.indexOf('hoe') >= 0 || id.indexOf('shears') >= 0 || id.indexOf('fishing_rod') >= 0 || id.indexOf('flint_and_steel') >= 0 || id.indexOf('brush') >= 0 || id.indexOf('compass') >= 0 || id.indexOf('clock') >= 0 || id.indexOf('spyglass') >= 0 || id.indexOf('wrench') >= 0) return 'tool'
     if (id.indexOf('apple') >= 0 || id.indexOf('bread') >= 0 || id.indexOf('steak') >= 0 || id.indexOf('beef') >= 0 || id.indexOf('porkchop') >= 0 || id.indexOf('chicken') >= 0 || id.indexOf('mutton') >= 0 || id.indexOf('rabbit') >= 0 || id.indexOf('carrot') >= 0 || id.indexOf('potato') >= 0 || id.indexOf('melon') >= 0 || id.indexOf('berry') >= 0 || id.indexOf('berries') >= 0 || id.indexOf('stew') >= 0 || id.indexOf('soup') >= 0 || id.indexOf('cookie') >= 0 || id.indexOf('cake') >= 0 || id.indexOf('pie') >= 0 || id.indexOf('chorus_fruit') >= 0 || id.indexOf('milk') >= 0 || id.indexOf('cod') >= 0 || id.indexOf('salmon') >= 0 || id.indexOf('kelp') >= 0 || id.indexOf('beetroot') >= 0) return 'food'
     if (id.indexOf('diamond') >= 0 || id.indexOf('emerald') >= 0 || id.indexOf('ingot') >= 0 || id.indexOf('nugget') >= 0 || id.indexOf('raw_') >= 0 || id.indexOf('_ore') >= 0 || id.indexOf('coal') >= 0 || id.indexOf('redstone') >= 0 || id.indexOf('lapis') >= 0 || id.indexOf('quartz') >= 0 || id.indexOf('amethyst') >= 0 || id.indexOf('netherite') >= 0 || id.indexOf('debris') >= 0 || id.indexOf('spur') >= 0 || id.indexOf('bevel') >= 0 || id.indexOf('sprocket') >= 0 || id.indexOf('cog') >= 0 || id.indexOf('crown') >= 0 || id.indexOf('sun') >= 0) return 'mineral'
@@ -2174,7 +2178,7 @@
         }
         return 'all'
       })(),
-      // v27 — NPC 상점 모드: '' (일반) · 'weapon' · 'armor' · 'general' (포션 + 초기화권 4종)
+      // v27 — NPC 상점 모드: '' (일반) · 'weapon' · 'general' (포션 + 초기화권 4종) · v30 부터 'armor'(갑옷) 탭 폐지
       npcShop: nbtStr(d, 'npcShop'),
       adminCategory: 'all',
       sortMode: 'default',
@@ -2753,8 +2757,11 @@
       }
 
       // 상품 수 — 페이지 표시 오른쪽 (자리가 있을 때만)
+      // v30: 즐겨찾기 수는 지금 상점에 남아 있는 상품만 센다 (사라진 상품 id 가 저장되어 있어도 ★N 이 부풀지 않게)
       var fCount = 0
-      for (var fk in state.favs) if (state.favs[fk]) fCount++
+      for (var fc0 = 0; fc0 < state.shopItems.length; fc0++) {
+        if (state.favs[state.shopItems[fc0].id]) fCount++
+      }
       var cntTxt = filtered.length + '개' + (fCount > 0 ? ' ★' + fCount : '')
       if (nx + pgW + 5 + font.width(cntTxt) < sortX - 4) {
         drawStr(g, font, cntTxt, nx + pgW + 5, bY + Math.floor((bh - 8) / 2), TH.inkFaint, false)
