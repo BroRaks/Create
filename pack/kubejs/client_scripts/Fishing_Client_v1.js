@@ -1111,6 +1111,8 @@
   //   · 완전 검정(rgb<4) 금지: 바탕·그림자까지 모든 색의 RGB ≥ 5 → 밝은 바다/설원 위에서도 검정 뭉개짐 없이 또렷하게 읽힌다.
   //   · 텍스처 없이 fillRect + 글자만 사용 · drawMinigame 의 HudEdit pose 안에서 그려 숨김·이동·배율을 게이지와 똑같이 따른다.
   //   · 미니게임(mg) 중에만 호출된다 — 결과 배너·대회 현황·평상시 HUD 에는 그리지 않는다.
+  //   · 2027-01-01 (18번 후속) 컴팩트 — 글씨 스케일 약 21~22% 축소(0.62~1.1 → 0.50~0.86), 스트립 높이·좌우/상하 패딩·구분자 간격을
+  //     함께 줄여 2줄 블록 높이 약 -27%(480×270 26 → 19px) · 폭 약 -22%(최장 ~320 → ~246px). 디자인 요소(유리·보더·광택·구분자·도트·2줄 균형)·문구·값은 그대로.
   // ══════════════════════════════════════════════════════════
   var BD_BODY = (0xAD0E1219 | 0)       // 옵시디언 유리 바탕 rgb(14,18,25) α 0.68 — 반투명
   var BD_SHADOW = (0x4D0E121C | 0)     // 아래 1px 소프트 그림자 rgb(14,18,28) α 0.30
@@ -1288,22 +1290,23 @@
     if (!m) return false
     var chips = gearBadgeChips(m)
     if (!chips || chips.length < 1) return false
-    var bs = clampNum(sh * 0.00265, 0.62, 1.1)
-    var padY = Math.max(3, Math.round(3 * bs))
+    // 2027-01-01 (18번 후속) 컴팩트 — 글씨 스케일·패딩·간격·마커를 한 단계씩 줄인다(작은 해상도 바닥값 유지, 전 항목 정수 px)
+    var bs = clampNum(sh * 0.00208, 0.50, 0.86)
+    var padY = Math.max(2, Math.round(2.6 * bs))
     var glyphH = Math.ceil(8 * bs)
     var stripH = glyphH + padY * 2
     var dotD = Math.max(2, Math.round(3 * bs))
-    var dotGap = Math.max(2, Math.round(2 * bs))
-    var stripPad = Math.max(4, Math.round(5 * bs))
-    var divGap = Math.max(2, Math.round(3 * bs))
+    var dotGap = Math.max(1, Math.round(1.8 * bs))
+    var stripPad = Math.max(3, Math.round(4 * bs))
+    var divGap = Math.max(1, Math.round(2 * bs))
     var divW = divGap * 2 + 1
-    var gapY = Math.max(2, Math.round(2 * bs))
-    var rad = Math.max(2, Math.min(5, Math.round(stripH * 0.30)))
+    var gapY = Math.max(1, Math.round(1.5 * bs))
+    var rad = Math.max(2, Math.min(4, Math.round(stripH * 0.34)))
     var divH = Math.max(4, glyphH - 2)
     var divY = Math.floor((stripH - divH) / 2)
     var barW = clampNum(Math.round(sw * 0.478), 200, 480)
-    var maxW = Math.round(barW * 1.6)
-    if (maxW < 230) maxW = 230
+    var maxW = Math.round(barW * 1.16)
+    if (maxW < 160) maxW = 160
     if (maxW > sw - 8) maxW = sw - 8
     if (maxW < 120) return false
     var contentLimit = maxW - stripPad * 2
@@ -1374,7 +1377,7 @@
     var barCy = Math.round(sh * 0.471)
     var needleH = barH * (168 / 64)
     var topY = Math.round(barCy - needleH / 2)
-    var gapTop = Math.max(4, Math.round(5 * bs))
+    var gapTop = Math.max(4, Math.round(5 * bs))   // 바늘 위 끝과 안전 간격 — 컴팩트에서도 4px 바닥 유지(그림자까지 겹침 0)
     var maxH = topY - gapTop - 2
     while (rows.length > 1 && (rows.length * stripH + (rows.length - 1) * gapY) > maxH) rows.pop()
     var totalH = rows.length * stripH + (rows.length - 1) * gapY
