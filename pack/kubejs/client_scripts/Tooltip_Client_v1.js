@@ -80,11 +80,13 @@
   var CMP_ROW_H = 12      // 비교 스탯 한 줄 높이
 
   var GRADE_IDS = ['unidentified', 'normal', 'uncommon', 'rare', 'epic', 'unique', 'legendary', 'mythic']
+  // 2027-01-01 개선 14번 — 갑옷 4부위 종류명을 모험 상점 RS-A 표기(투구·갑옷·바지·신발)와 통일.
+  //   (기존: 흉갑·각반·부츠 → EquipCompare_Client_v1.js SLOT_LABEL 과도 일치)
   var KIND_NAME = {
     sword: '검', axe: '도끼', pickaxe: '곡괭이', shovel: '삽', hoe: '괭이',
     trident: '삼지창', mace: '철퇴', bow: '활', crossbow: '석궁',
-    shield: '방패', elytra: '겉날개', helmet: '투구', chestplate: '흉갑',
-    leggings: '각반', boots: '부츠', shears: '가위', fishing_rod: '낚싯대', other: '장비'
+    shield: '방패', elytra: '겉날개', helmet: '투구', chestplate: '갑옷',
+    leggings: '바지', boots: '신발', shears: '가위', fishing_rod: '낚싯대', other: '장비'
   }
   var CHIP_KIND = { weapon: 'atk', armor: 'def', tool: 'mine' }
 
