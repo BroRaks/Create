@@ -16,8 +16,12 @@ NeoForge 1.21.1 / KubeJS 2101.7.2 기준. 서버에 모인 기록으로 5개 분
 |---|---|
 | `kubejs/startup_scripts/Ranking_Shared_v1.js` | 카테고리 정의 · 값 표기 · 등수 계산 · 저장 문자열 형식 · 패킷 이름 |
 | `kubejs/server_scripts/Ranking_Server_v1.js` | 접속자 집계, 60초 주기 갱신, `server.persistentData` 캐시, `/랭킹` 명령어 |
-| `kubejs/client_scripts/Ranking_Client_v1.js` | 랭킹판 화면 (단상·목록·내 순위·탭·새로고침·휠) |
-| `kubejs/assets/kubejs/textures/gui/ranking_parchment/*.png` · `life_parchment/(widgets·icons)` | 창·단상 3종·왕관 3종·리본·아이콘 + 왼쪽 9탭 부품(둥근 메달 테 `medal_*.png` 는 2026-12-19 부터 쓰지 않음) |
+| `kubejs/client_scripts/Ranking_Client_v1.js` | 랭킹판 화면 — 11번 모노 다크 글래스 (논리 1600×900 · 단상 카드 3 · 목록 6줄 · 오른쪽 내 순위 패널 · 탭 5 · 새로고침 · 휠) |
+| `kubejs/assets/kubejs/textures/gui/ranking_glass/*.png` + `CREDITS.txt` | 신규 31장 — 9-slice 유리 26종 · 아이콘 아틀라스(Phosphor MIT) · 글로우 · 배경 오버레이 (8-bit RGBA · rgb<4 0픽셀) |
+
+> 2027-01-01 11번 UI 통일 리뉴얼 — 예전 `ranking_parchment/`(14장)·`ranking_v1/`(36장)·`life_parchment/` 부품은
+> 더 이상 랭킹 클라이언트가 읽지 않는다(파일은 아직 남아 있다 — 정리는 정리 작업이 맡는다).
+> `ranking_v1/icon_coin.png` 은 `MoneyHud_Client_v1` 이 HUD 동전 아이콘으로 계속 쓴다.
 
 `Ranking_Shared_v1.js` 는 startup 파일이라 바꾸면 **게임 재시작**이 필요합니다.
 서버에만 있으면 되는 것은 `_Server`, 접속자 전원에게 있어야 하는 것은 `_Shared`·`_Client`·텍스처입니다.
@@ -54,24 +58,41 @@ lifeTotal|lifeBestId|lifeBestLv|mobKills|playTicks|updated|skinTex|skinSig
 * 120일 넘게 기록이 없는 사람은 `/랭킹` 집계에서 빠지고, 캐시는 최근 400명까지만 남깁니다.
 * `ranking_cache_v1` 을 지워도 다음 갱신부터 다시 쌓입니다.
 
-## 화면
+## 화면 — 11번 모노 다크 글래스 (2027-01-01)
 
-* 위에서부터 **제목판 — 탭 5개 — 분야 머리 — 1~3위 단상 — 4~10위 목록 — 내 순위**.
-* 단상: 1위 가운데(금, 높이 48) · 2위 왼쪽(은, 44) · 3위 오른쪽(동, 40) — 둥근 메달 테 없이 **마크 사각 얼굴만 36×36**(1px 사각 테두리 + 옅은 그림자).
-  **1·2·3위 모두** 단상 앞면에 값과 (강화는) 아이템/등급이 새겨집니다(세부 문구가 없는 분야는 값이 가운데).
-  생활 탭은 채광·농사처럼 분야를 나누지 않고 **`종합 214 Lv`** 처럼 종합 레벨만 표시합니다.
-* **1위에게는 금관(`crown_king`)** — 분야가 바뀌면 그 분야 1위가 왕관을 가져갑니다. 2·3위는 은관·동관.
-* 1위 단상에는 `분야 1위` 리본이 걸립니다.
-* 4~10위 목록은 **줄 높이 20 · 4줄**씩 보입니다(마크 사각 얼굴 16×16 · 1px 사각 테). 10위 밖이면 목록 끝에 `· · ·` 구분선과 **내 근처 한 줄**이 붙습니다. 목록이 4줄을 넘으면 **마우스 휠 스크롤**이 생기고 오른쪽에 얇은 스크롤 막대가 나옵니다.
-* 하단 고정줄: 내 사각 얼굴(16×16) · **내 순위** · (강화 부가 정보) · 내 값. 분야 머리 오른쪽에 `참가 N명 · 몇 분 전`이 표시됩니다.
-* 단상 1~3위·4~10위 목록·내 순위 아바타에는 **실제 마인크래프트 캐릭터 얼굴**이 들어갑니다 (`PlayerFaceRenderer.draw`, 모자 레이어 포함).
-  - 접속 중이면 `getConnection().getPlayerInfo(uuid).getSkin()` 의 스킨을 바로 씁니다.
-  - 오프라인이어도 서버가 `ranking:open` 패킷의 `skins`(한 줄 `uuid|name|value|signature`)로 내려준
-    `textures` 프로퍼티로 `GameProfile` 을 만들어 `SkinManager.getOrLoad()` 로 비동기 로드합니다(바닐라 스킨 디스크 캐시 이용).
-  - 접속 중에 받은 텍스처는 클라이언트 `config/ranking_skins_v1.txt` 에도 남겨, 서버 캐시에 없어도 다시 불러옵니다.
-  - 스킨을 못 불러왔거나 로딩 중이면 얼굴 자리에 사각 판과 **첫 글자**로 폴백합니다(기본 스티브 스킨은 쓰지 않음).
-* 새로고침 단추(오른쪽 위)는 서버에 재집계를 요청하고 900ms 동안 회전 점이 돕니다. `R` 키도 같습니다.
-* 화면이 작으면(창 392×264 가 안 들어가면) 통째로 축소합니다(하한 0.5배). 480×270·854×480 은 1배.
+RS-A(모험 상점) · PF-C(프로필) · AT-B v2(출석) 와 같은 디자인 언어. **논리 1600×900 캔버스**를
+화면 크기에 맞춰 k 배율 · 가운데 정렬한다(작은 화면도 통째로 축소).
+
+* 반투명 옵시디언 유리 `rgb(14,18,25)` · 1px 흰색 하이라이트 보더 · 상단 광택 / 하단 반사 ·
+  민트(EMERALD)=선택/활성, 골드(GOLD)=1위/포인트, 실버/브론즈=2·3위.
+* 껍데기: 위쪽 왼쪽 브랜드 필 `● RAKS CREATE | 서버 랭킹` · 오른쪽 위 원형 닫기(✕) ·
+  왼쪽 독 56×56 (`MenuCore.tabsForDim` 차원별 7~8탭, 랭킹은 `메뉴` 활성 · 다른 탭은 `MapCore.cli.tapTab`) ·
+  하단 `ESC 닫기 · R 새로고침 · 1-5 분야 전환 · 휠 목록 스크롤 · 분야별 내 순위 클릭`(서버 `msg` 가 있으면 그 문구를 민트로).
+* 창 (70,62) 1460×804. 헤더: 왕관 아이콘 + **서버 랭킹** + `SERVER RANKING · 실시간 서버 순위` + **[새로고침 R]** 단추(누르면 900ms 회전 점, 서버와 같은 5초 쿨다운).
+* **분야 탭 5개** — 자산·강화·생활·전투·시간(활성 민트 알약 · 숫자 1~5 키 힌트, 숫자 키로도 전환). 분야 머리: 아이콘 + 분야 이름 + 설명 · 오른쪽 `참가 N명 · 몇 분 전`.
+* **1~3위 단상 카드** — 2위 왼쪽(실버) · 1위 가운데(골드, 가장 큼) · 3위 오른쪽(브론즈). 1위 카드 위 `분야 1위` 왕관 배지 · 2·3위 `2위`·`3위` 배지.
+  마크 **사각 얼굴만** (1위 64 · 2위 54 · 3위 48, 1px 사각 테 + 그림자) · 이름 · 값(1위 28em 금 · 2위 22em 실버 · 3위 20em 브론즈) · (강화는) 등급+아이템.
+  * 내가 1~3위면 그 카드의 얼굴 테와 이름이 민트로 강조된다.
+  * 세부 문구가 없는 분야(자산·생활·전투·시간)는 값이 빈칸 가운데에 오도록 조금 내려 그린다.
+  * 생활 탭은 채광·농사처럼 분야를 나누지 않고 **`종합 214 Lv`** 처럼 종합 레벨만 표시한다.
+* **4위 이하 목록 6줄** (줄 높이 45 · 간격 4) — 순위 · 사각 얼굴 28 · 이름 · (강화 등급+아이템) · 값.
+  10위 밖이면 목록 끝에 `· · ·` 구분선과 **`(나) 닉네임` 내 근처 한 줄**이 붙고 민트 테로 강조된다.
+  목록이 6줄을 넘으면 **마우스 휠 스크롤**(목록 위에서만 동작)과 오른쪽 안쪽 얇은 민트 스크롤 막대가 생긴다.
+  목록 머리 오른쪽에 `마우스 휠로 스크롤` 안내.
+* **오른쪽 패널** (1102,252 404×586):
+  * 내 순위 — 큰 순위(`1위`… / 없으면 `순위 없음`) · 사각 얼굴 60 · 내 이름 · 지표 4줄:
+    `내 기록`(순위가 없어도 값이 있으면 표시) · `참가 인원` · `마지막 갱신` · (강화는) `강화 아이템`(등급 색).
+  * 분야별 내 순위 5줄 — 각 분야 아이콘 · 이름 · 내 값 · 내 순위. **클릭하면 그 분야 탭으로 전환**. 현재 분야 줄은 민트 강조.
+* 아바타에는 **실제 마인크래프트 캐릭터 얼굴**이 들어간다 (`PlayerFaceRenderer.draw`, 모자 레이어 포함 · 7인자).
+  - 접속 중이면 `getConnection().getPlayerInfo(uuid).getSkin()` 의 스킨을 바로 쓴다.
+  - 오프라인이어도 서버가 `ranking:open` 패킷의 `skins`(신원번호|textures 값)로 내려준 값으로 `GameProfile` 을 만들어
+    `SkinManager.getOrLoad()` 로 비동기 로드한다(바닐라 스킨 디스크 캐시 이용 · 예전 `uuid|name|value|signature` 줄도 읽는다).
+  - 접속 중에 받은 텍스처는 클라이언트 `config/ranking_skins_v1.txt` 에도 남긴다.
+  - 스킨을 못 불러왔거나 로딩 중이면 얼굴 자리에 어두운 판과 **첫 글자**로 폴백한다(기본 스티브 스킨은 쓰지 않음).
+* 화면이 작으면(논리 화면이 1600×900 보다 작으면) 통째로 축소한다 — 1280×720 GUI scale 1~4 · 1920×1080 GUI scale 1~4 전수 검사.
+* 키: `ESC` 닫기 · `R` 새로고침 · `1`~`5` 분야 전환 · 마우스 휠 = 목록 스크롤. 클릭: 분야 탭 · 분야별 내 순위 줄 · 새로고침 · 닫기 · 왼쪽 독 탭.
+* 모든 텍스처 blit 은 `rawBlit` 하나를 거친다 — `RenderSystem.enableBlend / defaultBlendFunc / setShaderColor(1,1,1,1)` → 틴트 → `g.blit` → finally 복원.
+  텍스처가 없거나 blit 이 실패하면 그 조각만 fill 그리기로 폴백한다.
 
 ## Rhino · KubeJS 주의점 (이 파일에서 지킨 것)
 
@@ -92,10 +113,12 @@ lifeTotal|lifeBestId|lifeBestLv|mobKills|playTicks|updated|skinTex|skinSig
 ## 검사
 
 ```
-python3 ranking_qa/run_qa.py          # 구문·재선언·블록 스코프·텍스처 해상도·집계/정렬/동점/캐시·얼굴 스킨 경로·UI 3해상도
-python3 ranking_qa/preview_rank.py life 854 480   # 실제 클라 코드로 미리보기 PNG
-python3 ranking_qa/preview_rank.py wealth 480 270 "" Ranking_v1_얼굴스킨_미리보기.png   # 얼굴 스킨 미리보기
+KJ_PACK=/workspace/ranking_glass_work/repo/pack/kubejs python3 ranking_glass_qa/qa.py        # 11번 글래스 전수 QA (정적 · 텍스처 · 10상태×8해상도 · 폴백 · 조작 · 스킨 · 서버 연동)
+KJ_PACK=/workspace/ranking_glass_work/repo/pack/kubejs python3 ranking_glass_qa/preview.py   # 실제 클라 op 로 프리뷰 PNG (downloads/ranking_glass_*.png)
+KJ_PACK=/workspace/ranking_glass_work/repo/pack/kubejs python3 audit_qa/run_all.py           # 전수 점검 9/9
+python3 ranking_glass_art/build_textures.py                                                  # 텍스처 31장 재생성
 ```
 
-`run_qa.py` 는 서버 스크립트를 quickjs 목 위에서 실제로 돌려 `/랭킹` 패킷을 뜯어보고,
-클라이언트 화면을 480×270 · 854×480 · 320×200 에서 그려 fill 좌표·blit 인자·예외를 확인합니다.
+`ranking_glass_qa/qa.py` 는 서버 스크립트를 quickjs 목 위에서 실제로 돌려 `/랭킹` 패킷을 뜯어보고(동점 1,1,3 · 오프라인 캐시),
+클라이언트를 10가지 상태 × 8개 논리해상도(1280×720·1920×1080 GUI scale 1~4)에서 실제로 그려
+fill 좌표 · blit 인자 · 텍스트 겹침 · 카드/탭/줄/패널 넘침 · 셰이더 색 복원 · 얼굴 스킨 경로를 확인한다.
