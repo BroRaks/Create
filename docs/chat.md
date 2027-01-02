@@ -12,7 +12,7 @@
 | 파일 | 역할 |
 |---|---|
 | `startup_scripts/Chat_Shared_v1.js` | **신규** — `global.ChatShared`: 칭호 2색 규칙(색2 없음=단색 기본 · 색2 있음=반짝임) · 콘 팩 `PACKS` · 콘 토큰 · 기본 설정값 · 아이콘 셀 번호 · 패킷 이름. 게임 **재시작** 필요 |
-| `client_scripts/Chat_Client_v1.js` | **재작성** — 자체 줄 모델 렌더러(바닐라 ChatComponent 미사용) · CH-B 열림 · 슬라이더/핸들 · 우클릭 메뉴(기존 유지) · 콘 팝업 · 닫힘 오버레이 · `HudEdit.register('chat_overlay')` |
+| `client_scripts/Chat_Client_v1.js` | **재작성** — 자체 줄 모델 렌더러(바닐라 ChatComponent 미사용) · CH-B 열림 · 슬라이더/핸들 · 우클릭 메뉴(기존 유지) · 콘 팝업 · 닫힘 오버레이 · `HudEdit.register('chat_overlay')` — 열린 채팅창도 같은 dx·dy 로 이동 |
 | `server_scripts/Chat_Server_v1.js` | **확장** — `chat:title_defs→chat:title_grades`(`{칭호:"color1|color2"}`), `chat:con_sync→chat:con_owned_res`, `chat:con`(보유 검증 후 토큰 발행 · `tab` = 전체/파티/귓속말), `chat:con_buy`(RaksWallet 차감) · `chat:who_res` 에 `titleColor2` 추가(`grade` 제거) · 칭호 색은 관리자 정의 color1·color2만 |
 | `server_scripts/Profile_Server_v18.js` | `profile_titles` **8번째 칸 `color2`**(보조 색 · 선택): 빈 값·없음·예전 등급 문자열(common/rare/legendary/legend/mythic/event)은 `''` 폴백 = 단색 기본 · `profile:add_title/edit_title` `color` + `color2` 저장·검증 · `buildManagePayload` 8번째 칸 = color2 |
 | `assets/.../gui/chat_chb/{scrim,panel,icons}.png` | 소프트 스크림 256×256(2027-01-02 전체 영역 페더 스크림으로 교체) · 콘 팝업 9-slice 48×48 · 아이콘 아틀라스 48×48×19칸 (Phosphor MIT, `CREDITS.txt`) |
@@ -42,13 +42,18 @@
 - 상단 슬림 슬라이더(0~100% · 기본 35%): 스크림 blit 알파 = `opacityOpen/100` (글자·얼굴은 불투명 유지).
 - **2027-01-02 수정 — 채팅 텍스트 폭·스크림·입력줄 한 덩어리 + 넘침 차단**: `outerPanelRect(s)`(헤더·탭·메시지·입력줄을 모두 감싸는 바깥 사각형, 아래 = 화면 아래 2px)를 새로 두고 스크림을 정확히 이 사각형(+2px 페더)에만 그린다(예전에는 오른쪽 +8px·화면 아래 끝까지 늘어나 패널 경계가 흐릿했다). 실제 줄바꿈 폭은 `chatWidth(s)` = `msgArea(s).w`(= `p.w - 24`, 텍스트는 `p.x+8` ~ `p.x+p.w-16`) 하나만 쓴다. 메시지 스크롤 클리핑(`enableScissor`)도 패널 안쪽(`p.x+2` ~ `p.x+p.w-4`) 정확히 맞춰 긴 칭호·닉네임·본문이 패널 밖으로 절대 나가지 못한다.
 - **2027-01-02 수정 — 명령어 자동완성(`/`) 팝업 분리**: 바닐라 `CommandSuggestions` 팝업은 입력줄(`EditBox`) 바로 위에 검은 상자(한 줄 12px · 최대 10줄)로 떠서 채팅 로그 자리를 덮었고, 그 위에 다시 그려지던 우리 메시지 줄이 자동완성 글자를 가렸다. → 입력이 `/` 로 시작하면 `suggestionBand(s)` 가 입력줄 바로 위에 자동완성 전용 띠를 비워 두고(첫 토큰과 맞는 클라이언트 명령어 수 × 12px + 4px · `ClientPacketListener.getCommands()` 트리에서 셈 · 셀 수 없으면 최대 10줄 · 최대 10줄), 채팅 로그는 그 위(`msgViewH`)에서만 그리고 스크롤·스크롤바·휠도 같은 높이를 쓴다. 자동완성 팝업은 이 띠 안에 깔끔히 서고 채팅 로그와 겹침 0.
-- **2027-01-02 수정 — 크기 핸들 위아래 부호**: 핸들이 패널의 오른쪽 위 모서리에 있으므로 아래로 끌면 위 모서리가 내려오며 높이가 줄어야 하는데 `h + dy` 로 계산해 아래로 끌면 오히려 커지고 줄어들지 않았다. → `h - dy` 로 고쳤다(위로 끌면 커짐 · 아래로 끌면 최소 `MIN_H` 140 까지 줄어듦 · 좌우는 `w + dx`, 한계는 `panelBounds(s)` 로 패널과 같은 값).
+- **2027-01-02 수정 — 크기 핸들 위아래 부호**: 핸들이 패널의 오른쪽 위 모서리에 있으므로 아래로 끌면 위 모서리가 내려오며 높이가 줄어야 하는데 `h + dy` 로 계산해 아래로 끌면 오히려 커지고 줄어들지 않았다. → `h - dy` 로 고쳤다(위로 끌면 커짐 · 아래로 끌면 최소 `MIN_H` 80 까지 줄어듦 · 좌우는 `w + dx`, 한계는 `panelBounds(s)` 로 패널과 같은 값).
 - **2027-01-02 수정 — 채팅창 열림 동안 바닐라 ChatComponent 비우기**: 이벤트를 거치지 않고 바로 `addMessage` 되는 줄(클라 모드 알림 등)이나 스크립트 재적용 전의 옛 줄이 우리 패널 위에 겹쳐 보이지 않도록 `ScreenEvent$Render$Pre` 에서 채팅 화면일 때 매 프레임 `clearVanilla()`.
 - **2027-01-02 수정 — 청소 배너 겹침**: `ItemCleanup_Client_v1.js` — 채팅 화면이 열려 있으면 청소 배너를 아래 가운데(`sh-82`, 채팅 로그와 겹침) 대신 **화면 맨 위 가운데(y=4)** 에 그린다(채팅 패널 위 끝은 최소 y=38 이라 항상 비어 있다). 채팅창이 닫히면 기존 자리 그대로.
 - **2027-01-02 수정 — 투명도가 안 보이던 문제**: 예전 `scrim.png` 는 좌하단 모서리만 최대 205 알파이고 나머지 영역이 0~60 이라 35% 기본값에서 패널 평균 알파가 8%(최대 72)에 불과해 슬라이더를 움직여도 배경 변화가 거의 없었다. → `scrim.png` 를 채팅 영역 전체를 덮는 소프트 사각 스크림(가장자리 페더 · 안쪽 200~230 알파, 아래·왼쪽이 약간 더 진함)으로 교체. 패널 평균 유효 알파 = 0% 0 · 35% 28% · 51% 40% · 70% 55% · 100% 79%(안쪽 최대 91%). 텍스처가 없을 때의 `fillRect` 폴백도 최대 235×strength 로 맞췄다.
 - **2027-01-02 수정 — 슬라이더 %숫자·핸들 잘림 방지**: `sliderGeom` 이 오른쪽부터 `[투명도] [트랙 64] [XX%] [크기 핸들 10]` 순으로 패널 안쪽(오른쪽 여백 24px)에 고정하고, 좁은 패널에서는 트랙만 줄어든다. `panelRect` 도 아주 작은 GUI(480×270 · 배율 2 = 240×135 등)에서 패널 최소 크기를 화면에 맞춰 화면 밖으로 넘치지 않는다. 480×270~3840×2160 · GUI 배율 1~4 · 765케이스 잘림 0.
 - **2027-01-02 수정 — 채팅 얼굴 미표시**: 이름 컴포넌트에 심는 `Style.insertion`(플레이어 아이디)이 서버에서 조용히 빠지고 있었다. KubeJS Rhino 에서 `MutableComponent.withStyle(Style)` 는 오버로드 모호(`ChatFormatting`·`ChatFormatting[]`·`Style`)로 예외를 던지는데 `withMark`/`withInsertion` 의 `catch` 가 이를 삼켜 표식이 하나도 붙지 않았고, 클라이언트는 글자 폴백(`speaker.name = ''`)으로 이름을 그려 `skinOf('')` → 빈 네모가 됐다(우클릭 이름 메뉴도 같은 원인). → `Profile_Server_v18.js`(`withInsertion`) · `Chat_Server_v1.js`·`ProfileNick_Server_v1.js`(`withMark`)가 시그니처를 명시한 `comp['withStyle(net.minecraft.network.chat.Style)'](st)` 를 먼저 쓰고 `setStyle(합친 스타일)` 폴백을 둔다. 클라이언트 `nameFromNode` 는 `Component.getString()`(자기 글자+자식) 전체에서 `[칭호] 닉네임` 을 읽어 루트에 칭호가 있어도 잃지 않는다. `skinOf` 는 `textureUrl()` 이 있는 실제 스킨만 60초 캐시 · 기본 스킨은 3초마다 재조회하고, 접속자 목록에 없거나 스킨을 못 받으면 `DefaultPlayerSkin.getDefaultTexture()`(기본 스티브/알렉스)로 폴백한다.
-- 우상단 `frame-corners` 핸들 드래그 = 패널 폭·높이(최소 260×140 · 화면-여백 상한 · **아래로 끌면 줄어듦**), 더블클릭 = 기본 420×230.
+- 우상단 `frame-corners` 핸들 드래그 = 패널 폭·높이(최소 260×80 · 화면-여백 상한 · **아래로 끌면 줄어듦**), 더블클릭 = 기본 420×230.
+- **2027-01-02 수정 — 열린 채팅창 HUD 편집 위치 이동 연동**: HudEdit의 `chat_overlay`(라벨 **`채팅창 (닫힘·열림)`**) 위젯 dx·dy를 **열린 ChatScreen 패널에도 그대로 적용**한다(계산은 `panelRect` 한 곳 · 닫힘 오버레이는 기존처럼 pose translate+scale, 열린 패널은 dx·dy만 — scale은 닫힘 전용, 열린 패널은 자체 크기 핸들로 조절).  
+  기본 자리(오프셋 0)에서는 이전과 픽셀 단위 동일. 이동 시 바깥 사각형(입력줄 포함 `h+16`)이 화면 `[2, sw-2] × [2, sh-2]` 안에 남도록 클램프하고, `x·y·w·h` 파생 좌표(`outerPanelRect` 스크림 · `msgArea` 스크롤 clipping `enableScissor` · 탭 줄 · 슬라이더 · 핸들 · 입력줄 `inputGeom` = 패널 아래+4 · `EditBox` `fitInputBox` · 우클릭 메뉴 `place` · 콘 팝업 `conGeom`)가 모두 실제 좌표로 따라 움직인다.  
+  · 바닐라 `ChatScreen.render`는 입력줄 배경 띠를 `this.height-14`, `CommandSuggestions`(명령어 자동완성 창)를 `this.height-12` 기준(화면 맨 아래)으로 그리고 자동완성 창 위치는 글자를 칠 때 계산하므로, **채팅 화면이 열려 있는 동안만** `ChatScreen.height`를 `패널 아래 기준선+18`(= 옮긴 입력줄 top+14)로, `width`를 4(전체폭 띠 제거)로 바꿔 둔다 → 옮긴 자리에서도 입력줄 띠·자동완성 창·명령어 안내가 옮긴 입력줄 바로 뒤/위에 그대로 붙는다. 우리 계산은 `chatRealW/H`(실제 화면 크기)를 쓰고, 채팅 닫힘(`ScreenEvent$Closing`)·틱 안전망에서 원래 크기로 복원한다.  
+  · HUD 편집 중에는 열린 채팅창이 나올 자리(`outerPanelRect`)를 점선 사각형 + 라벨 `채팅창 열면 이 자리 (T)`로 미리 보여 준다(위젯 드래그 시 닫힘 데모와 같이 움직임).
+- **2027-01-02 수정 — 최소 높이 140 → 80**: 헤더(16)+탭(14)+메시지 영역 40px(플레이어 1줄 26 + 시스템 1줄 14)+입력줄 16px가 겹침 없이 들어가는 가장 낮은 높이까지 아래로 줄일 수 있다(핸들 드래그 `h-dy`, 최소 260×80). `/` 입력 중에는 기존처럼 띠 자리만큼 위로 잠시 확장(최소 높이 80 → 194, 아래 기준선 고정 · 저장값 80 그대로)하고 입력을 지우면 80으로 돌아오며, 화면 위쪽에 붙어 자리가 없으면 확장은 그 자리에서 멈춘다(화면 밖으로 나가지 않음).
 - 저장: 게임 폴더 루트 **`raks_chat_prefs.json`** (`commons-io FileUtils` · `{ver,opacityOpen,panelW,panelH,tab,pack}`), 슬라이더/핸들 드래그 끝·채팅창 닫을 때 저장, 첫 렌더에 복원.
 
 ### 콘(이모티콘)
@@ -88,7 +93,7 @@
 ### 닫힘(오버레이)
 - `RenderGuiEvent$Post` 에서 채팅 화면이 닫혀 있고 `hideGui` 가 아닐 때 그린다. **배경 0** · 얼굴 18px | `[칭호] 닉` 1줄 / 본문 2줄째(콘 48px, 이름 칸 24px 들여쓰기) · 시스템은 종 + 연회색 `#BEC6D4`.
 - 최근 최대 6줄 · 6초 유지 후 0.6초 페이드아웃(셰이더 색 알파로 줄 전체를 페이드 — blit 틴트 알파도 같이 곱함).
-- `HudEdit.register('chat_overlay', {label:'채팅 닫힘 오버레이', bounds})` — 기본 좌하단(x=8 · 아래 40 여백 · 폭 300), HUD 편집(F12)에서 이동·배율, `hidden` 존중. 편집 중에는 최신 줄이 없으면 데모 미리보기.
+- `HudEdit.register('chat_overlay', {label:'채팅창 (닫힘·열림)', bounds})` — 기본 좌하단(x=8 · 아래 40 여백 · 폭 300), HUD 편집(F12)에서 이동·배율, `hidden` 존중(닫힘 오버레이만 숨김 — 열린 채팅창은 그대로). **같은 dx·dy 로 열린 채팅창도 이동**(위 2027-01-02 절). 편집 중에는 최신 줄이 없으면 데모 미리보기 + 열린 채팅창 자리 점선.
 
 ### 검정 뭉개짐 방지
 - 모든 blit 은 `rawBlit()` 하나를 거친다: `blendBegin`(`enableBlend` · `defaultBlendFunc` · `setShaderColor(1,1,1,1)` · 이전 색 기억) → (틴트가 있으면 `setShaderColor`) → `g.blit` (11인자) → `finally blendEnd`(이전 셰이더 색 복원 + `enableBlend` · `defaultBlendFunc`).

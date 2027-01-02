@@ -6,11 +6,12 @@
 //   표시 순서(열림·닫힘 공통): [플레이어 얼굴] → [칭호] → [닉네임] → [본문(텍스트 또는 48px 콘)]
 //   닫힘(오버레이): 배경 0 · 얼굴|[칭호] 닉 1줄 / 본문 2줄(콘 48px 포함) · 시스템은 종 아이콘 + 연회색 한 줄 ·
 //                   최근 6줄 · 6초 유지 후 0.6초 페이드아웃 · HudEdit('chat_overlay') 로 위치·배율 연동
+//   열림(채팅창): HudEdit('chat_overlay') 의 dx·dy 를 그대로 이어받아 이동(화면 안 클램프) · 최소 260×80 · '/' 띠 · 리사이즈 핸들
 //
 // 필요 파일
 //   kubejs/startup_scripts/Chat_Shared_v1.js     (칭호 2색 규칙 · 콘 팩 · 토큰 · 기본 설정값)
 //   kubejs/server_scripts/Chat_Server_v1.js      (chat:who · invite · party_msg · whisper_msg · title_defs · con · con_buy · con_sync)
-//   kubejs/client_scripts/HudEdit_Client_v1.js   (닫힘 오버레이 위치 편집 — 없으면 기본 좌하단)
+//   kubejs/client_scripts/HudEdit_Client_v1.js   (채팅창(닫힘 오버레이) 위치 편집 — 열린 채팅창도 같은 dx·dy 로 이동 · 없으면 기본 좌하단)
 //   assets/kubejs/textures/gui/chat_chb/{scrim,panel,icons}.png
 //   assets/kubejs/textures/gui/chat_con/<pack>/*.png   (48x48 또는 48x48xN 세로 스프라이트시트)
 //   assets/kubejs/textures/gui/chat_v1/* · chat_slate/*  (우클릭 메뉴·프로필 카드 — 기존 유지)
@@ -1168,18 +1169,107 @@
   // ══════════════════════════════════════════════
   var PANEL_X = 8
   var MIN_W = 260
-  var MIN_H = 140
+  var MIN_H = 80             // 최소 높이 — 헤더(16)+탭(14)+메시지 1~2줄(40)+입력줄 자리가 겹침 없이 남는 가장 낮은 높이 (2027-01-02 140 → 80)
   var ROW_FACE = 22
   var ROW_GAP = 4
   var TAB_ROW_H = 14
   var HEADER_H = 16
   var CON_SIZE = CS.CON_SIZE || 48
 
+  // ── HUD 편집 이동 연동 (2027-01-02) ──────────────────────────
+  //   'chat_overlay'(채팅 닫힘 오버레이) 위젯의 dx·dy 를 열린 채팅창에도 그대로 쓴다 → 편집에서 한 번 옮기면 닫힘·열림이 같은 자리.
+  //   · 닫힘 오버레이는 pose translate+scale 이지만, 열린 패널은 모든 좌표(scissor·EditBox·자동완성 띠·팝업)를 실제 좌표로 계산하므로 dx·dy 만 쓴다.
+  //     (scale 은 닫힘 오버레이 전용 — 열린 패널은 자체 크기 핸들로 조절하고, 배율 pose 를 주면 scissor 좌표와 EditBox 좌표가 어긋난다)
+  //   · 패널 바깥 사각형(입력줄 포함 h+16)이 화면 [2, sw-2]×[2, sh-2] 안에 남도록 panelRect 에서 클램프한다.
+  function chatHudOffset(sw, sh) {
+    if (!HudEditApi || typeof HudEditApi.getOffset !== 'function') return { dx: 0, dy: 0 }
+    try {
+      var ww = num(sw, 0), hh = num(sh, 0)
+      if (!(ww > 0)) ww = 640
+      if (!(hh > 0)) hh = 360
+      var off = HudEditApi.getOffset('chat_overlay', ww, hh)
+      if (!off) return { dx: 0, dy: 0 }
+      var dx = Number(off.dx), dy = Number(off.dy)
+      if (!isFinite(dx)) dx = 0
+      if (!isFinite(dy)) dy = 0
+      return { dx: dx, dy: dy }
+    } catch (e) { return { dx: 0, dy: 0 } }
+  }
+
+  // ── 바닐라 ChatScreen.height 보정 ──────────────────────────────
+  //   바닐라 ChatScreen.render 는 입력줄 배경 띠를 `this.height - 14`, 명령어 자동완성 창(CommandSuggestions)을
+  //   `this.height - 12` 기준(화면 맨 아래)으로 그리고, 자동완성 창 위치는 글자를 칠 때 updateCommandInfo 에서 계산한다.
+  //   → 패널을 위로 옮기면 그 둘이 화면 맨 아래에 남아 따로 논다.
+  //   → 채팅 화면이 열려 있는 동안만 ChatScreen.height 를 '패널 아래 기준선 + 18'(= 옮긴 입력줄 top + 14)로 바꿔 두면
+  //      바닐라 띠·자동완성 창·명령어 안내가 모두 옮긴 입력줄 바로 뒤/위에 그대로 붙는다.
+  //      (기본 자리에서는 높이가 화면 높이와 같아 아무 값도 바꾸지 않는다 · 채팅 닫힘/틱 안전망에서 원래 높이로 복원)
+  //   · 바닐라 입력줄 배경 띠는 화면 전체 폭으로도 그려진다(ChatScreen.render 의 fill(2, height-14, width-2, height-2)).
+  //     기본 자리(화면 맨 아래)에서는 자연스럽지만 패널을 위로 옮기면 화면 가로지르는 검은 띠가 남는다
+  //     → 옮긴 동안만 width 도 4 로 줄여 띠 폭을 0 으로 만든다(우리 계산은 chatRealW 로 실제 폭을 쓴다).
+  //   · 기본 자리에서는 높이·폭 둘 다 실제 값 그대로라 아무것도 바꾸지 않는다 · 채팅 닫힘/틱 안전망에서 원래 크기로 복원
+  //   · 우리 계산은 chatRealW/H 로 실제 화면 크기를 쓴다.
+  var chatVirt = null     // { s: screen, realW, realH, virtW, virtH }
+  var CHAT_VIRT_W = 4
+  function chatRealW(s) {
+    if (s && chatVirt && chatVirt.s === s) return chatVirt.realW
+    return num(s && s.width, 0)
+  }
+  function chatRealH(s) {
+    if (s && chatVirt && chatVirt.s === s) return chatVirt.realH
+    return num(s && s.height, 0)
+  }
+  function restoreChatVirtualHeight(onlyS) {
+    if (!chatVirt) return
+    if (onlyS && chatVirt.s !== onlyS) return
+    var v = chatVirt
+    chatVirt = null
+    try { if (v.s && num(v.s.height, 0) === v.virtH) v.s.height = v.realH } catch (e0) {}
+    try { if (v.s && num(v.s.width, 0) === v.virtW) v.s.width = v.realW } catch (e0b) {}
+  }
+  function syncChatVirtualHeight(s) {
+    if (!s || !isChat(s)) { restoreChatVirtualHeight(null); return }
+    var curH = num(s.height, 0)
+    var curW = num(s.width, 0)
+    var realH = curH, realW = curW
+    if (chatVirt) {
+      if (chatVirt.s === s && curH === chatVirt.virtH && curW === chatVirt.virtW) { realH = chatVirt.realH; realW = chatVirt.realW }
+      else if (chatVirt.s === s) { chatVirt = null }          // 창 크기 변경 등으로 실제 크기가 새로 들어옴
+      else { restoreChatVirtualHeight(null); chatVirt = null }
+    }
+    if (!(realH > 0) || !(realW > 0)) {
+      try {
+        var win = mc.getWindow()
+        if (!(realW > 0)) realW = num(win.getGuiScaledWidth(), 0)
+        if (!(realH > 0)) realH = num(win.getGuiScaledHeight(), 0)
+      } catch (eW) {}
+    }
+    if (!(realW > 0)) realW = 320
+    if (!(realH > 0)) realH = 240
+    // 실제 크기 기준으로 패널을 계산하기 위해 잠시 실제 크기를 기록해 둔다
+    chatVirt = { s: s, realW: realW, realH: realH, virtW: realW, virtH: realH }
+    var p = null
+    try { p = panelRect(s) } catch (eP) { p = null }
+    var vh = p ? Math.round(p.y + p.h + 18) : realH
+    if (!(vh > 20) || vh === realH) {
+      chatVirt = null
+      try { if (num(s.height, 0) !== realH) s.height = realH } catch (eR) {}
+      try { if (num(s.width, 0) !== realW) s.width = realW } catch (eR2) {}
+      return
+    }
+    try { s.height = vh } catch (eS) {}
+    if (num(s.height, 0) !== vh) { chatVirt = null; return }
+    chatVirt.virtH = vh
+    // 옮긴 동안 바닐라 전체폭 입력줄 배경 띠를 없앤다 (width-2 == 2 → 폭 0)
+    try { s.width = CHAT_VIRT_W } catch (eSW) {}
+    chatVirt.virtW = num(s.width, 0) === CHAT_VIRT_W ? CHAT_VIRT_W : realW
+  }
+
   // 패널 크기 한계 — panelRect 와 크기조절 드래그가 같은 값을 쓴다
   function panelBounds(s) {
-    var sw = num(s && s.width, 320)
-    var sh = num(s && s.height, 240)
-    if (sw <= 0 || sh <= 0) { sw = 320; sh = 240 }
+    var sw = chatRealW(s)
+    var sh = chatRealH(s)
+    if (!(sw > 0)) sw = 320
+    if (!(sh > 0)) sh = 240
     // 아주 작은 GUI(480x270 · GUI 배율 2 = 240x135 등)에서도 패널이 화면 밖으로 넘치지 않게 최소 크기를 화면에 맞춘다
     var minW = Math.min(MIN_W, Math.max(80, sw - 4))
     var minH = Math.min(MIN_H, Math.max(40, sh - 22))
@@ -1192,34 +1282,42 @@
     var sw = b.sw, sh = b.sh
     var w = clamp(Math.round(num(prefs.panelW, DEF.panelW)), b.minW, b.maxW)
     var h = clamp(Math.round(num(prefs.panelH, DEF.panelH)), b.minH, b.maxH)
-    var x = PANEL_X
-    if (x + w > sw - 2) x = Math.max(2, sw - 2 - w)
-    var bottom = sh - 18
-    var y = bottom - h
+    var mv = chatHudOffset(sw, sh)
+    var x = PANEL_X + mv.dx
+    if (x + w > sw - 2) x = sw - 2 - w
+    if (x < 2) x = 2
+    // 아래 기준선 — 기본은 화면 아래 18px 위(바깥 사각형 아래 = 화면 아래 2px) · HUD 편집 오프셋 dy 만큼 같이 움직인다
+    var bottom = sh - 18 + mv.dy
+    if (bottom > sh - 18) bottom = sh - 18
+    if (bottom < h + 2) bottom = h + 2
     // 명령어 자동완성(/) 띠를 비울 자리가 모자라면 그 동안만 패널을 위로 잠간 늘린다
-    // (저장된 prefs.panelH 는 그대로 — 입력을 끝내면 원래 크기로 돌아온다)
+    // (저장된 prefs.panelH 는 그대로 — 입력을 끝내면 원래 크기로 돌아온다 · 아래 기준선은 그대로 두고 위로만 늘린다)
     try {
       var sb = suggestionBand(s)
       if (sb && sb.h > 0) {
         var needH = sb.h + 70     // 띠 + 최신 1줄(얼굴 22 + 간격 4) 이상은 보이게
         if (needH > b.maxH) needH = b.maxH
-        if (h < needH) { h = needH; y = bottom - h }
+        if (needH > bottom - 2) needH = bottom - 2
+        if (h < needH) h = needH
       }
     } catch (eBand) {}
-    if (y < 4) y = 4
-    if (y + h > sh - 2) y = Math.max(2, sh - 2 - h)
-    return { x: x, y: y, w: w, h: h, bottom: bottom, sw: sw, sh: sh }
+    var y = bottom - h
+    if (y < 2) y = 2
+    if (y + h > sh - 18) y = Math.max(2, sh - 18 - h)
+    return { x: x, y: y, w: w, h: h, bottom: y + h, sw: sw, sh: sh }
   }
-  // 한 덩어리 채팅 위젯 바깥 사각형 — 헤더·탭·메시지·입력줄을 모두 감싼다(아래 = 화면 아래 2px)
+  // 한 덩어리 채팅 위젯 바깥 사각형 — 헤더·탭·메시지·입력줄을 모두 감싼다(기본 자리에서는 아래 = 화면 아래 2px)
   // 스크림 배경은 정확히 이 사각형과 같은 자리에 그린다.
   function outerPanelRect(s) {
     var p = panelRect(s)
-    var bottom = p.sh - 2
+    var bottom = p.y + p.h + 16
+    if (bottom > p.sh - 2) bottom = p.sh - 2
+    if (bottom < p.y + 1) bottom = p.y + 1
     return { x: p.x, y: p.y, w: p.w, h: bottom - p.y, bottom: bottom, p: p }
   }
   function inputGeom(s) {
     var p = panelRect(s)
-    var io = { x: p.x + 8, y: Math.round(p.sh - 14), w: p.w - 16, h: 12, p: p, sh: p.sh }
+    var io = { x: p.x + 8, y: Math.round(p.y + p.h + 4), w: p.w - 16, h: 12, p: p, sh: p.sh }
     io.smiley = { x: io.x + io.w - 32, y: io.y + 1, w: 14, h: 12 }
     io.send = { x: io.x + io.w - 14, y: io.y + 1, w: 12, h: 12 }
     return io
@@ -1889,9 +1987,9 @@
   function place(p, s, font) {
     p.mx = num(p.mx, 0)
     p.my = num(p.my, 0)
-    var sw = num(s && s.width, 320)
-    var sh = num(s && s.height, 240)
-    if (sw <= 0 || sh <= 0) { sw = 320; sh = 240 }
+    var sw = chatRealW(s)
+    var sh = chatRealH(s)
+    if (!(sw > 0) || !(sh > 0)) { sw = 320; sh = 240 }
     if (p.mode === 'info') {
       p.w = INFO_W
       p.h = infoHeight(p)
@@ -2394,9 +2492,9 @@
   function closeConPop() { conPop.open = false; conPop.sel = -1; CON_OPEN_LAST = null; conHoverReset() }
 
   function conGeom(s, font) {
-    var sw = num(s && s.width, 320)
-    var sh = num(s && s.height, 240)
-    if (sw <= 0 || sh <= 0) { sw = 320; sh = 240 }
+    var sw = chatRealW(s)
+    var sh = chatRealH(s)
+    if (!(sw > 0) || !(sh > 0)) { sw = 320; sh = 240 }
     var cols = CS.POPUP_COLS || 5
     var rows = CS.POPUP_ROWS || 3
     var tile = 44
@@ -2877,6 +2975,44 @@
     }
   }
 
+  // HUD 편집 중 미리보기 — 열린 채팅창(헤더·탭·메시지·입력줄)이 나올 자리를 점선 사각형으로 보여 준다.
+  //  닫힘 오버레이 위젯(chat_overlay)을 드래그하면 그 dx·dy 를 받은 이 사각형도 같이 따라 움직인다.
+  function drawEditPanelPreview(g, font) {
+    var sw = 0, sh = 0
+    try {
+      var win = mc.getWindow()
+      sw = num(win.getGuiScaledWidth(), 0)
+      sh = num(win.getGuiScaledHeight(), 0)
+    } catch (eW) {}
+    if (!(sw > 0) || !(sh > 0)) return
+    var fake = { width: sw, height: sh }
+    var o = null
+    try { o = outerPanelRect(fake) } catch (eO) { return }
+    if (!o || !(o.w > 0) || !(o.h > 0)) return
+    var col = (0xAA8FE2FF | 0)
+    var x = Math.round(o.x), y = Math.round(o.y), w = Math.round(o.w), h = Math.round(o.h)
+    var dash = 5, gap = 3, i, len
+    for (i = x; i < x + w; i += dash + gap) {
+      len = Math.min(dash, x + w - i)
+      fillRect(g, i, y, len, 1, col)
+      fillRect(g, i, y + h - 1, len, 1, col)
+    }
+    for (i = y; i < y + h; i += dash + gap) {
+      len = Math.min(dash, y + h - i)
+      fillRect(g, x, i, 1, len, col)
+      fillRect(g, x + w - 1, i, 1, len, col)
+    }
+    if (!font) return
+    var label = '채팅창 열면 이 자리 (T)'
+    var lw = tw(font, label, false)
+    var lx = x
+    if (lx + lw + 8 > sw - 2) lx = Math.max(2, sw - 2 - lw - 8)
+    var ly = y - 13
+    if (ly < 2) ly = y + 3
+    fillRect(g, lx, ly, lw + 8, 11, (0xB80B0E15 | 0))
+    drawTxt(g, font, label, lx + 4, ly + 2, C_ACCENT, false, false)
+  }
+
   // ══════════════════════════════════════════════
   // 닫힘 오버레이 (RenderGuiEvent$Post)
   // ══════════════════════════════════════════════
@@ -2982,7 +3118,7 @@
     var sw = 0, sh = 0
     try { sw = num(mc.getWindow().getGuiScaledWidth(), 0); sh = num(mc.getWindow().getGuiScaledHeight(), 0) } catch (eW) {}
     if (!(sw > 0) || !(sh > 0)) {
-      try { sw = num(mc.screen ? mc.screen.width : 0, 0); sh = num(mc.screen ? mc.screen.height : 0, 0) } catch (eW2) {}
+      try { sw = chatRealW(mc.screen ? mc.screen : null); sh = chatRealH(mc.screen ? mc.screen : null) } catch (eW2) {}
     }
     if (!(sw > 0) || !(sh > 0)) {
       try { sw = Number(mc.font && mc.font.width ? 640 : 640) } catch (eW3) { sw = 640 }
@@ -3209,6 +3345,10 @@
       return
     }
     renderOverlay(g)
+    // HUD 편집 중 — 열린 채팅창이 나올 자리(옮긴 dx·dy 포함)를 점선으로 미리 보여 준다
+    try {
+      if (HudEditApi && typeof HudEditApi.isEditing === 'function' && HudEditApi.isEditing()) drawEditPanelPreview(g, mc.font)
+    } catch (ePv) {}
   }) })
 
   // 3) 파티·귓속말 탭에서 보낸 채팅은 그 채널로만
@@ -3236,6 +3376,8 @@
     var s = evScreen(event)
     if (!isChat(s)) return
     ensurePrefs()
+    // HUD 편집으로 옮긴 자리에 맞춰 바닐라 ChatScreen.height 보정(입력줄 배경 띠·자동완성 창을 옮긴 입력줄에 붙인다)
+    try { syncChatVirtualHeight(s) } catch (eVH) {}
     fitInputBox(s, 0)
     // 채팅창이 열려 있는 동안 바닐라 ChatComponent 는 항상 비운다 —
     // 이벤트를 거치지 않고 바로 addMessage 되는 줄(클라 모드 알림 등)이나
@@ -3492,7 +3634,9 @@
 
   // 12) 채팅창 닫기 — 팝업 닫고 설정 저장 · 오버레이 타이머는 마지막 메시지 기준으로 다시
   tryNative('NORMAL', 'net.neoforged.neoforge.client.event.ScreenEvent$Closing', function (event) { return safe('closing', function () {
-    if (!isChat(evScreen(event))) return
+    var cs = evScreen(event)
+    if (!isChat(cs)) return
+    restoreChatVirtualHeight(cs)
     closePop()
     closeConPop()
     sliderDrag = false
@@ -3512,6 +3656,11 @@
         }
       } else { syncedOnce = false }
       if (recent.length > 0) pruneRecent(nowMs())
+      // HUD 편집으로 옮긴 채팅창 — 바닐라 ChatScreen.height 보정 유지 · 다른 화면이면 원복 (안전망)
+      try {
+        if (mc.screen && isChat(mc.screen)) syncChatVirtualHeight(mc.screen)
+        else restoreChatVirtualHeight(null)
+      } catch (eVH) {}
       if (!pop && !pending && !conPop.open) return
       if (pending && nowMs() - Number(pending.at || 0) > WAIT_MS) whoFailed()
       if (!isChat(mc.screen)) { closePop() }
@@ -3524,7 +3673,7 @@
   try {
     if (HudEditApi && typeof HudEditApi.register === 'function') {
       HudEditApi.register('chat_overlay', {
-        label: '채팅 닫힘 오버레이',
+        label: '채팅창 (닫힘·열림)',
         bounds: function (sw, sh) {
           var ww = num(sw, 640), hh = num(sh, 360)
           var font = null
@@ -3572,6 +3721,11 @@
     CLI.conFlatIndex = conFlatIndex
     CLI.conGoFlat = conGoFlat
     CLI.inputGeom = inputGeom
+    CLI.inputBoxGeom = inputBoxGeom
+    CLI.chatHudOffset = chatHudOffset
+    CLI.chatVirt = function () { return chatVirt ? { realW: chatVirt.realW, realH: chatVirt.realH, virtW: chatVirt.virtW, virtH: chatVirt.virtH } : null }
+    CLI.chatRealW = chatRealW
+    CLI.chatRealH = chatRealH
     CLI.pop = function () { return pop }
     CLI.panelRect = panelRect
     CLI.panelBounds = panelBounds
