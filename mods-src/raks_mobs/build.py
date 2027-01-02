@@ -95,8 +95,9 @@ def collect_classpath() -> str:
     jars = {str(mc), str(nf), str(gecko)}
     # BOMD · CerbonsAPI — 공허의 꽃 믹신(BladeAction · PetalBladeRenderer) 타입 참조용 (팩에 이미 포함)
     # Mowzie's Mobs — 강철 기사 WroughtnautFxHook · WroughtnautFxHookMixin 타입 참조용 (EntityWroughtnaut · LLibrary Animation)
+    # Epic Fight — EpicFightAttackNoMoveMixin 핸들러 파라미터 타입(LivingEntityPatch · AssetAccessor) 참조용 (2027-01-02)
     for extra in ("BOMD-NeoForge-1.21-1.3.3.jar", "CerbonsAPI-NeoForge-1.21-1.3.0.jar",
-                  "mowziesmobs-1.21.1-1.8.2.jar"):
+                  "mowziesmobs-1.21.1-1.8.2.jar", "epic-fight-21.18.0-mc1.21.1-neoforge.jar"):
         ep = MODS_DIR / extra
         if ep.is_file():
             jars.add(str(ep))

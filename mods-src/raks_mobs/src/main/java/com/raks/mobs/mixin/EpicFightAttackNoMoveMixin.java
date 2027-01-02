@@ -7,6 +7,8 @@ import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+import yesman.epicfight.api.asset.AssetAccessor;
+import yesman.epicfight.world.capabilities.entitypatch.LivingEntityPatch;
 
 /**
  * ⚔️ Epic Fight 21.18.0 공격 애니메이션 자동 전진(루트 모션) 제거 — common 믹신(서버·클라 공통).
@@ -35,7 +37,10 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  *     → 몹·보스 패치, 생활 월드(overworld 등), 그 외 ActionAnimation 은 전부 그대로.
  *
  *   ── 안전성 ─────────────────────────────────────────────────────────────────────
- *     · @Pseudo + targets 문자열: Epic Fight 타입을 컴파일 타임에 참조하지 않는다(미설치 시 조용히 건너뜀).
+ *     · @Pseudo + targets 문자열: Epic Fight 미설치 시 조용히 건너뜀.
+ *     · 핸들러 파라미터 타입은 타깃 메서드의 실제 타입(LivingEntityPatch<?>, AssetAccessor<?>)과
+ *       1:1 로 맞춘다 — Object 로 두면 Mixin 이 InvalidInjectionException(Invalid descriptor)으로
+ *       모드 로딩 단계에서 죽는다(2027-01-02 1.5.80 부팅 크래시 원인).
  *     · 모든 실패는 조용히 원래 값 유지(try/catch) — 공격 판정·모션 재생 자체는 건드리지 않는다.
  */
 @Pseudo
@@ -48,7 +53,7 @@ public abstract class EpicFightAttackNoMoveMixin {
             at = @At("RETURN"),
             cancellable = true,
             remap = false)
-    private void raks_mobs$noForwardRootMotionOnAttack(Object patch, Object accessor,
+    private void raks_mobs$noForwardRootMotionOnAttack(LivingEntityPatch<?> patch, AssetAccessor<?> accessor,
                                                        CallbackInfoReturnable<Vec3> cir) {
         try {
             Vec3 v = cir.getReturnValue();
