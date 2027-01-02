@@ -109,18 +109,40 @@
 - `epicfight-common.toml` · `epicfight-client.toml` 에는 이를 끄는 옵션이 없다(코드 상수).
 - `DodgeAnimation`(구르기 `roll_forward` · 스텝 `step_forward` 등 §8 구르기/스텝 브리지 모션)은 `ActionAnimation` 직속이고 `AttackAnimation` 이 아니다 → 이번 필터에 걸리지 않는다.
 
-### 수정 (`raks_mobs` · class 103 → 107 · jar `6,464,886 B`)
+### 수정 (`raks_mobs` · class 103 → 107 → **2027-01-02 115**)
 - **`mixin/EpicFightAttackNoMoveMixin`** (`raks_mobs.mixins.json` common `mixins` 등록 · `@Pseudo` · `@Mixin(targets = "yesman.epicfight.api.animation.types.ActionAnimation", remap = false)`)
-  - `@Inject(method = "getCoordVector(Lyesman/epicfight/world/capabilities/entitypatch/LivingEntityPatch;Lyesman/epicfight/api/asset/AssetAccessor;)Lnet/minecraft/world/phys/Vec3;", at = @At("RETURN"), cancellable = true, remap = false)`
+  - `@Inject(method = "getCoordVector(Lyesman/epicfight/world/capabilities/entitypatch/LivingEntityPatch;Lyesman/epicfight/api/asset/AssetAccessor;)Lnet/minecraft/world/phys/Vec3;", at = @At("RETURN"), cancellable = true, remap = false)` · 핸들러 `raks_mobs$adjustRootMotion` → `EpicFightAttackNoMove.adjustCoord(...)` (2027-01-02 개명 · descriptor 동일)
   - 반환 `Vec3` 의 **수평(x, z)만 0** 으로 바꾼다 — **y(수직)는 그대로 보존**.
-  - Epic Fight 타입을 컴파일 타임에 참조하지 않는다(상수풀에 `yesman.epicfight.*` Class 항목 0 · 미설치 시 조용히 건너뜀 · 모든 예외는 삼키고 원래 값 유지). 핸들러 인자는 `Object` 로 받는다(Mixin 이 실제 인자 타입에서 그대로 전달).
-- **`compat/EpicFightAttackNoMove`** — 판정 담당(전부 클래스 이름 상속 체인 + 리플렉션, `ClassValue`/`ConcurrentHashMap` 캐시).
-  - 막는 조건(3개 모두 참): ① 애니메이션이 `yesman.epicfight.api.animation.types.AttackAnimation` 또는 하위 클래스 ② 패치가 `yesman.epicfight.world.capabilities.entitypatch.player.PlayerPatch` 또는 하위(`ServerPlayerPatch` · `AbstractClientPlayerPatch` · `LocalPlayerPatch`) ③ `patch.getOriginal().level().dimension().location()` 이 `kubejs:rrpg` 또는 `kubejs:rrpg_boss`.
-  - 통과(무변경): `DodgeAnimation`(구르기·스텝) · 공격이 아닌 `ActionAnimation`(예: `GuardAnimation`) · 몹/보스 패치(`HumanoidMobPatch` 등) · 생활 월드(overworld · nether · end · 그 외 모든 차원) · 이미 수평 0 인 좌표.
-  - 공격 판정(`AttackAnimation.attackTick` · `hurtCollidingEntities` · 피해)은 전혀 건드리지 않는다 — 제자리에 선 채로 그대로 때린다.
-- **보존** — 기존 jar 항목 456개 중 455개 SHA-256 바이트 100% 동일(추가 4클래스: `EpicFightAttackNoMove` + 익명 `$1/$2` + `EpicFightAttackNoMoveMixin`, 변경은 `raks_mobs.mixins.json` 1개뿐). `EpicFightAnimBridge` · 보스 모션 믹신 · HUD · 관전 은신 등 그대로.
+  - 2027-01-02: `DodgeAnimation` 은 명시적으로 통과(절대 막지 않음) + `raks_mobs:dodge_motion` 배율을 수평에 곱함.
+- **`compat/EpicFightAttackNoMove`** — 판정 담당(전부 클래스 이름 상속 체인 + 리플렉션, `ClassValue`/`ConcurrentHashMap` 캐시). `adjustCoord` 가 단일 진입점.
+  - **공격 규칙 (2027-01-02 형락님 "w누르고 공격하면 공격전진 있어야함")** — ① 애니메이션이 `AttackAnimation` 또는 하위 ② 패치가 `PlayerPatch` 또는 하위(`ServerPlayerPatch` · `AbstractClientPlayerPatch` · `LocalPlayerPatch`) ③ 원본이 `kubejs:rrpg` 또는 `kubejs:rrpg_boss` 일 때만:
+    - **W(전진 키) 누름 → 원래 벡터 그대로(전진 공격)** · **W 안 누름 → 수평(x, z)만 0(제자리 공격)**.
+    - W 판별은 EF 가 이미 동기화하는 `PlayerPatch.dx/dz` 를 리플렉션으로 읽는다 — `LocalPlayerPatch` 는 `dz = LocalPlayer.zza`(`MixinLocalPlayer`) · `ServerPlayerPatch`/원격 `AbstractClientPlayerPatch` 는 `dx ← CPUpdatePlayerInput.strafe()`(=zza) (EF 21.18.0 은 패치 종류마다 dx/dz 이름이 뒤바뀌어 있어 구분해 읽는다). 클라이언트 전용 클래스 참조 0 → DEDICATED_SERVER 안전.
+  - 통과(무변경): `DodgeAnimation`(구르기·스텝 — 2027-01-02 부터 명시 제외 + 배율만 적용) · 공격이 아닌 `ActionAnimation`(예: `GuardAnimation`) · 몹/보스 패치(`HumanoidMobPatch` 등) · 생활 월드(overworld · nether · end · 그 외 모든 차원) · 이미 수평 0 인 좌표.
+  - 공격 판정(`AttackAnimation.attackTick` · `hurtCollidingEntities` · 피해)은 전혀 건드리지 않는다.
+- **2027-01-02 회피기 EF 실제 모션** — `EpicFightAnimBridge.playDodgeAnimation(ServerPlayer, animId, modelYRot, scale)` 신설 + `raks_mobs:dodge_motion` S2C 페이로드(`DodgeMotionPayload` · `EpicFightDodgeMotion`). 자세한 내용은 아래 §10·`docs/skill-tab.md` §10.
 
 ### 검증
-- `python3 /workspace/ef_nomove_qa/run_qa.py` → **62/62 ALL PASS**: EF 21.18.0 바이트코드로 대상·descriptor·상속 관계(`AttackAnimation` 계열 / `DodgeAnimation` ≠ Attack / `PlayerPatch` 계층) 일치, `mov`→`getCoordVector`→`LivingEntity.move` 경로, 컴파일 클래스 annotation/상수풀 검사, jar 보존 검사, **Java 하네스 45/45** — ① `AttackAnimation` · `ComboAttackAnimation` · `DashAttackAnimation` · `AirSlashAnimation` × (`ServerPlayerPatch`/rrpg · `LocalPlayerPatch`/rrpg_boss) 10틱 이동 Δx=Δz=0 · Δy 보존 ② `DodgeAnimation` 이동 그대로(Δx 5.5 · Δy 0.1) ③ overworld/nether/end/`kubejs:rrpg_other` · 몹 패치 · `GuardAnimation` 영향 0 · null/예외 안전.
-- `KJ_PACK=/workspace/repo/pack/kubejs python3 /workspace/audit_qa/run_all.py` → **9/9 ALL PASS**.
-- **인게임 미검증(서버·클라 재시작 후 실기 필요)**: 모험 월드에서 검 공격 시 제자리에서 휘두르는지 · 콤보·대시 공격도 안 밀리는지 · 구르기/스텝(왼쪽 Alt) 이동 거리·모션이 그대로인지 · 생활 월드와 몹/보스 공격은 그대로인지.
+- `python3 /workspace/ef_nomove_qa/run_qa.py` (2026-12-31 기준 62/62 — W 규칙 이전 하네스) → 2027-01-02 는 **`python3 /workspace/roll_ef_qa/run_qa.py` 61/61 ALL PASS** (EF 바이트코드 근거 · jar/믹신/브리지 · KubeJS 정적 · **Java 하네스 66/66**: W 없음 수평 0·y 보존 / W 있음 전진 유지 / 로컬·서버·원격 dx·dz 매핑 / DodgeAnimation 통과·배율·y 보존 / 생활월드·몹·안전) + **`python3 /workspace/roll_ef_qa/server_qa.py` 149/149 ALL PASS** (KubeJS QuickJS: Lv.1~5 scale·방향 yaw·tp 없음·폴백 tp·쿨·마나·무적) + `python3 /workspace/mixin_audit_work/audit.py` **27 믹신 문제 0** + `KJ_PACK=/workspace/repo/pack/kubejs python3 /workspace/audit_qa/run_all.py` **9/9 ALL PASS**.
+- **인게임 미검증(서버·클라 재시작 후 실기 필요)**: 모험 월드에서 W 없이 공격 = 제자리 · W 누르고 공격 = 전진 · 구르기/스텝(왼쪽 Alt)이 EF 회피기처럼 4방향으로 굴러가고 Lv.1~5 거리만큼 부드럽게 이동하는지 · 타인 화면 동기화 · 생활 월드 무영향.
+
+## 10) 2027-01-02 회피기 EF 실제 모션 + 공격 W 전진 규칙
+
+> 형락님: **"그리고 구르기가 구르는 모션도없고 그냥 순간이동방식임"** · **"Epic Fight 모드 회피기 처럼 굴러야함"** · **"w누르고 공격하면 공격전진 있어야함"** · `main` only · 릴리즈 태그/`PATCH_NOTES.txt` 무변경.
+
+### 원인 (Epic Fight 21.18.0 `javap -c -p` 확인)
+- `ServerPlayerPatch.playAnimationSynchronized` → `handleAnimationPayload` → `sendToAllPlayersTrackingMe` → `PacketDistributor.sendToPlayersTrackingEntity` → `ChunkMap$TrackedEntity.broadcast(seenBy)` — 그런데 `TrackedEntity.updatePlayer` 가 `player == entity` 면 즉시 return 하므로 **시전자 본인은 seenBy 에 없다 → 본인 클라에 SPAnimatorControl 이 가지 않는다**. EF 정식 회피기(`DodgeSkill`)는 클라가 `LocalPlayerPatch` 로 먼저 로컬 재생하지만, 서버 단독 호출인 브리지는 본인 재생이 빠졌다.
+- EF 루트 모션(`ActionAnimation.move → getCoordVector → LivingEntity.move`)은 클라 패치에서만(`PlayerPatch.shouldMoveOnCurrentSide = isLogicalClient`) 적용된다 → 본인 모션이 없으니 이동 0, 650ms 뒤 KubeJS 보정 tp만 남아 순간이동처럼 보였다.
+- 이전 좌우 구르기는 `wom:biped/skill/roll_left|right` 를 썼지만 EF 자체 회피기는 `roll_forward/backward` 2종 + `setModelYRot` 회전(±90°)으로 4방향을 처리한다(`gatherArguments`).
+
+### 수정
+- **`raks_mobs`** (class 107 → 115 · jar `6,485,165 B`)
+  - `EpicFightAnimBridge.playDodgeAnimation(player, animId, modelYRot, scale)`: ① `raks_mobs:dodge_motion`(추적자+본인) ② `playAnimationSynchronized(acc, 0f)`(서버 애니 + 추적자 브로드캐스트) ③ `SPAnimatorControl(PLAY, acc, patch, 0f)` 를 본인에게 `PacketDistributor.sendToPlayer` ④ `patch.setModelYRot(rot,true)`(→ `SPModifyPlayerData.setPlayerYRot`, 추적자+본인 · EF `DodgeSkill.executeOnServer` 와 같이 애니메이션 뒤). 모험 월드·생존·비관전·EPICFIGHT 모드·등록 애니메이션만 true.
+  - `network/DodgeMotionPayload` (`raks_mobs:dodge_motion` · entityId/scale/durationMs) + `compat/EpicFightDodgeMotion`(클라 entityId 별 배율 · 2.6초 만료) + `RaksMobs.registerPayloads` 등록.
+  - `compat/EpicFightAttackNoMove.adjustCoord`: `DodgeAnimation` → 수평 × 배율(y 보존) / `AttackAnimation` → W 누르면 유지·아니면 수평 0 / 그 외 무변경. 믹신 `EpicFightAttackNoMoveMixin` 은 `adjustCoord` 호출로 변경(descriptor 불변).
+- **`server_scripts/RpgSkill_Server_v1.js` `castEvade`**: 방향별 EF ID(roll_forward/backward · step_forward/backward) + `evadeModelYaw`(left −90 · right +90) + `scale = moved ÷ EF 원본거리`(roll_forward 3.52 · roll_backward 3.50 · step_forward 1.342 · step_backward 1.344) → `playDodgeAnimation`. EF 재생 시 서버 tp 없음(`EVADE_TP_PENDING`·`evadeTpTick` 제거). EF 미가동 시 기존 `evadeTeleport` 폴백. 무적·쿨·마나·안전 경로 판정·연출은 그대로.
+- **`client_scripts/*` 변경 없음** — 회피 발동(왼쪽 Alt → `skilltab:cast` + `dir`) 그대로.
+
+### 검증
+- `python3 /workspace/roll_ef_qa/run_qa.py` **61/61 ALL PASS** · `python3 /workspace/roll_ef_qa/server_qa.py` **149/149 ALL PASS** · `python3 /workspace/mixin_audit_work/audit.py` **27 믹신 문제 0** · `KJ_PACK=/workspace/repo/pack/kubejs python3 /workspace/audit_qa/run_all.py` **9/9 ALL PASS**.
+- **인게임 미검증**: 서버·클라 `raks_mobs-1.0.0.jar` 교체 + **재시작** 후 확인 필요(위 §9 인게임 목록 + 회피 모션).

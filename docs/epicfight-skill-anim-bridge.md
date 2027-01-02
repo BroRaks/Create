@@ -354,3 +354,18 @@ playSkillMotion(player, 'wom:biped/skill/staff_buster_windup', 0.0)
 - 서버: `pack/mods/raks_mobs-1.0.0.jar` 교체 → **서버 재시작 필요**(모드 jar 재적재).
 - 클라: 이번 변경은 서버 전용 API(패킷은 Epic Fight 기존 `SPAnimatorControl` 재사용). 클라에도 같은 `raks_mobs-1.0.0.jar`를 배포해야 클라 쪽 `raks_mobs` 클래스 목록이 일치한다 → **클라 재시작(재접속) 필요**. 별도 새 패킷/새 믹신/새 설정 없음.
 - KubeJS 스킬 스크립트는 이번 작업에서 한 줄도 바꾸지 않았다. 다음 단계에서 안(A/B/C)을 고르면 각 스킬 시전 훅에 `playSkillAnimation(...)` 한 줄을 붙이는 식으로 매핑한다.
+
+
+## 7. 2027-01-02 회피기(구르기·스텝) 전용 — `playDodgeAnimation` + `raks_mobs:dodge_motion`
+
+> 형락님: "구르기가 구르는 모션도없고 그냥 순간이동방식임" · "Epic Fight 모드 회피기 처럼 굴러야함"
+
+| 메서드 | 반환 | 설명 |
+|---|---|---|
+| `playDodgeAnimation(ServerPlayer player, String animId, double modelYRotDeg, double scale)` | `boolean` | EF `DodgeSkill.executeOnServer` 재현: ① `raks_mobs:dodge_motion`(scale, 2600ms) 추적자+본인 ② `playAnimationSynchronized(acc, 0f)`(서버 재생+추적자 브로드캐스트) ③ 같은 `SPAnimatorControl(PLAY)` 을 본인에게 `PacketDistributor.sendToPlayer` ④ `ServerPlayerPatch.setModelYRot(rot, true)`(`SPModifyPlayerData.setPlayerYRot` 추적자+본인 — EF 처럼 애니메이션 뒤). 기본 브리지 리플렉션과 분리(`resolveDodge`) — 회피기 대상 해석 실패가 다른 스킬 모션을 막지 않는다. |
+
+- **왜 본인에게 따로 보내나**: `playAnimationSynchronized` → `handleAnimationPayload` → `sendToAllPlayersTrackingMe` → `ChunkMap$TrackedEntity.broadcast(seenBy)` 이고 `updatePlayer` 가 `player == entity` 를 제외하므로 본인 클라에 애니메이션 패킷이 원래 가지 않는다(2027-01-02 이전 1.5.82 에서 본인 화면 모션 0 · 보정 tp만 남아 순간이동처럼 보이던 원인).
+- **`raks_mobs:dodge_motion`** (`DodgeMotionPayload` · S2C): `{int entityId, float scale, int durationMs}`. 클라 `EpicFightDodgeMotion` 이 entityId 별 배율을 만료까지 보관. `EpicFightAttackNoMoveMixin`(`ActionAnimation.getCoordVector` RETURN) → `EpicFightAttackNoMove.adjustCoord` 가 `DodgeAnimation` 의 수평(x, z)에 곱한다(y 보존). 만료·부재 시 1.0(무변경).
+- **EF 원본 수평 거리**(animmodels/biped/skill/*.json Root 키프레임): `roll_forward` 3.52 · `roll_backward` 3.50 · `step_forward` 1.342 · `step_backward` 1.344칸. KubeJS `castEvade` 가 `scale = 성장표 목표 거리 ÷ 원본 거리` 를 넘긴다.
+- **방향**: EF `DodgeSkill` 처럼 앞/뒤 애니메이션 + 모델 yaw 회전(왼쪽 −90° · 오른쪽 +90°) — `roll_forward/backward` · `step_forward/backward` 만 사용.
+- **보존**: 기존 `playSkillAnimation` · `isAvailable` · `hasAnimation` 그대로. 새 믹신 없음(`EpicFightAttackNoMoveMixin` 핸들러만 `adjustCoord` 로 변경, descriptor 동일 → 27 믹신 감사 문제 0).

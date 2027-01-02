@@ -1782,24 +1782,31 @@
   //   입력 방향(기본: 바라보는 방향)으로 evadeDist 칸 이동(그림자 선풍과 같은 안전 경로 판정 + tp) · iframeTicks×50ms 무적.
   //   무적은 LivingIncomingDamageEvent 에서 취소한다 — 낙하·세계 밖·kill(BYPASSES_INVULNERABILITY) 피해는 제외.
   //
-  // ── 2026-12-31 형락님 "구르기 스텝 모션이 epic Fight 꺼가 더좋더라고" — EF 모션 브리지 연동 ──
-  //   raks_mobs 의 com.raks.mobs.bridge.EpicFightAnimBridge(7d974e4) 를 그대로 호출한다(모드 수정 없음).
-  //     · 구르기: 앞 epicfight:biped/skill/roll_forward · 뒤 roll_backward · 좌우 wom:biped/skill/roll_left|right(없으면 roll_forward)
-  //     · 스텝:   epicfight:biped/skill/step_forward|backward|left|right
-  //   ★ 이중 이동 방지: EF 의 DodgeAnimation 은 ActionAnimation 계열이라 「루트 모션」이 들어 있다
-  //     (javap 확인 — ActionAnimation.tick → move → LivingEntity.move(MoverType.SELF, rootCoord), 클라 LocalPlayerPatch 가 적용.
-  //      roll_forward≈3.5칸 · step_forward≈1.3칸 을 애니메이션이 직접 민다. deltaMovement 와 무관해 스케일 조절 불가).
-  //     그래서 EF 모션이 실제로 재생된 발동에서는 즉시 tp 하지 않고, EF 루트 모션이 끝나는 시점(구르기 0.65초 · 스텝 0.45초)에
-  //     서버가 정확히 「출발점 + 성장표 거리」 지점으로 보정 tp 한다(최종 이동거리 = atLevel 성장표 그대로, 이중 이동 0).
-  //     EF 미설치 · 일반(VANILLA) 모드 · 생활 월드처럼 EF 가 재생되지 않으면 예전처럼 즉시 tp 한다.
+  // ── 2026-12-31 형락님 "구르기 스텝 모션이 epic Fight 꺼가 더좋더라고" → 2027-01-02 "구르기가 구르는 모션도없고 그냥 순간이동방식임" · "Epic Fight 모드 회피기 처럼 굴러야함" ──
+  //   Epic Fight 21.18.0 자체 회피기(DodgeSkill: epicfight:roll · epicfight:step)와 같은 방식으로 재생한다.
+  //     · 방향: EF DodgeSkill.gatherArguments 와 동일 — 앞/뒤 애니메이션 2종 + 모델 yaw 회전(왼쪽 -90° · 오른쪽 +90°). 좌우 전용 애니메이션 없음.
+  //     · 구르기: epicfight:biped/skill/roll_forward(앞·좌·우) / roll_backward(뒤) · 스텝: step_forward / step_backward
+  //     · 이동: EF 루트 모션(클라 LocalPlayerPatch 가 DodgeAnimation.getCoordVector → LivingEntity.move 로 직접 민다).
+  //       원본 거리 roll_forward 3.52 · roll_backward 3.50 · step_forward 1.342 · step_backward 1.344 칸(EF 애니메이션 JSON Root 키프레임 실측).
+  //       → raks_mobs:dodge_motion 배율(목표 거리 ÷ 원본 거리)로 수평 루트 모션을 스케일해 Lv.1~5 성장표 거리를 정확히 지킨다.
+  //     · 브리지(EpicFightAnimBridge.playDodgeAnimation)가 EF 모델 yaw(추적자+본인) · 애니메이션(추적자 브로드캐스트 + 본인 직접 전송) ·
+  //       배율(추적자+본인)을 모두 동기화한다 → 본인·타인 화면 모두에서 EF 회피기처럼 부드럽게 구르고/스텝한다. 서버 tp 없음.
+  //     · EF 미설치 · 일반(VANILLA) 모드 · 생활 월드 · 애니메이션 미등록이면 브리지가 false → 예전처럼 안전 경로 목표점으로 즉시 tp 폴백.
   var EPIC_ANIM = null
   try { EPIC_ANIM = Java.loadClass('com.raks.mobs.bridge.EpicFightAnimBridge') } catch (eEfLoad) { EPIC_ANIM = null }
   var EVADE_EF_ANIM = {
-    evade_roll: { forward: 'epicfight:biped/skill/roll_forward', backward: 'epicfight:biped/skill/roll_backward', left: 'wom:biped/skill/roll_left', right: 'wom:biped/skill/roll_right' },
-    evade_step: { forward: 'epicfight:biped/skill/step_forward', backward: 'epicfight:biped/skill/step_backward', left: 'epicfight:biped/skill/step_left', right: 'epicfight:biped/skill/step_right' }
+    evade_roll: { forward: 'epicfight:biped/skill/roll_forward', backward: 'epicfight:biped/skill/roll_backward', left: 'epicfight:biped/skill/roll_forward', right: 'epicfight:biped/skill/roll_forward' },
+    evade_step: { forward: 'epicfight:biped/skill/step_forward', backward: 'epicfight:biped/skill/step_backward', left: 'epicfight:biped/skill/step_forward', right: 'epicfight:biped/skill/step_forward' }
   }
-  var EVADE_EF_TURN_MS = { evade_roll: 650, evade_step: 450 }   // EF 루트 모션 종료 + 여유(구르기 0.633s · 스텝 0.35s)
-  var EVADE_TP_PENDING = {}   // uuid → { p, name, x, y, z, yaw, pitch, due }
+  // EF 애니메이션 원본 수평 루트 모션 거리(칸) — epic-fight-21.18.0 jar animmodels/biped/skill/*.json Root 키프레임 실측
+  var EVADE_EF_NAT = {
+    'epicfight:biped/skill/roll_forward': 3.52,
+    'epicfight:biped/skill/roll_backward': 3.50,
+    'epicfight:biped/skill/step_forward': 1.342,
+    'epicfight:biped/skill/step_backward': 1.344
+  }
+  // EF DodgeSkill.gatherArguments 와 같은 모델 yaw 보정 — 왼쪽 입력 = yaw - 90° · 오른쪽 = yaw + 90° (앞/뒤는 그대로)
+  var EVADE_EF_YAW = { forward: 0, backward: 0, left: -90, right: 90 }
   var EVADE_DIRS = ['forward', 'backward', 'left', 'right']
   function evadeDirOf(ctx) {
     var d = (ctx && ctx.evadeDir) ? String(ctx.evadeDir) : ''
@@ -1821,18 +1828,24 @@
       if (!EPIC_ANIM || typeof EPIC_ANIM.isAvailable !== 'function' || !EPIC_ANIM.isAvailable()) return ''
       var id = String(table[dir] || table.forward || '')
       if (id && typeof EPIC_ANIM.hasAnimation === 'function' && !EPIC_ANIM.hasAnimation(id)) {
-        id = String(table.forward || '')   // 좌우 구르기(wom) 미등록이면 앞 구르기로 대체
+        id = String(table.forward || '')   // 방향별 미등록이면 앞 모션으로 대체
         if (id && !EPIC_ANIM.hasAnimation(id)) id = ''
       }
       return id
     } catch (eEfId) { return '' }
   }
-  function playEvadeMotion(p, base, dir) {
-    var id = evadeAnimId(base, dir)
+  // 모델 yaw 보정값 계산 — EF DodgeSkill.gatherArguments 의 wrapDegrees(forwardYRot - 90*h - 45*v*h) 와 같은 부호(왼쪽 h=+1 → -90°)
+  function evadeModelYaw(yaw, dir) {
+    var y = Number(yaw || 0) + Number(EVADE_EF_YAW[dir] || 0)
+    while (y > 180) y -= 360
+    while (y < -180) y += 360
+    return y
+  }
+  function playEvadeMotion(p, id, dir, yaw, scale) {
     if (!id) return false
     try {
-      if (!EPIC_ANIM || typeof EPIC_ANIM.playSkillAnimation !== 'function') return false
-      return !!EPIC_ANIM.playSkillAnimation(p, id, 0.0)
+      if (!EPIC_ANIM || typeof EPIC_ANIM.playDodgeAnimation !== 'function') return false
+      return !!EPIC_ANIM.playDodgeAnimation(p, id, evadeModelYaw(yaw, dir), scale)
     } catch (eEfPlay) { return false }
   }
   // 서버 tp 실행 — 명령 실패 시 teleportTo 로 대체. 성공 여부 반환.
@@ -1851,23 +1864,6 @@
       try { if (typeof p.teleportTo === 'function') { p.teleportTo(x, y, z); ok = true } } catch (eTp2) { warnOnce('evade_tp2', eTp2) }
     }
     return ok
-  }
-  // EF 모션 종료 뒤 보정 tp — EVADE_TP_PENDING 을 매 틱 확인한다
-  function evadeTpTick() {
-    var any = false
-    var k
-    for (k in EVADE_TP_PENDING) { any = true; break }
-    if (!any) return
-    var now = Date.now()
-    for (k in EVADE_TP_PENDING) {
-      var job = EVADE_TP_PENDING[k]
-      if (!job || job.due > now) continue
-      delete EVADE_TP_PENDING[k]
-      try {
-        if (!job.p || !inRrpg(job.p)) continue
-        evadeTeleport(job.p, job.name, job.x, job.y, job.z, job.yaw, job.pitch)
-      } catch (eTpTick) { warnOnce('evade_tp_tick', eTpTick) }
-    }
   }
   function castEvade(p, jobId, skill, ctx) {
     var level = viewLevel(p)
@@ -1909,12 +1905,13 @@
     // 무적 프레임 — 지금부터 iframeTicks×50ms 동안 들어오는 피해를 취소한다 (레벨 성장: 소수 틱 허용)
     var ifr = Math.max(1, Math.round(num0(skill.iframeTicks, 8) * 50))
     EVADE_IFRAME[uuidStr(p)] = Date.now() + ifr
-    // EF 모션 재생 — 재생됐으면 EF 루트 모션이 끝난 뒤 보정 tp, 아니면 지금 바로 tp
-    var efPlayed = playEvadeMotion(p, base, dirName)
-    if (efPlayed) {
-      var turnMs = num0(EVADE_EF_TURN_MS[base], 600)
-      EVADE_TP_PENDING[uuidStr(p)] = { p: p, name: name, x: safeX, y: safeY, z: safeZ, yaw: yaw, pitch: pitch, due: Date.now() + turnMs }
-    } else {
+    // EF 자체 회피기 방식 재생 — 성장표 목표 거리 ÷ EF 원본 거리 배율로 클라 루트 모션이 부드럽게 이동한다(보정 tp 없음).
+    var efId = evadeAnimId(base, dirName)
+    var efNat = num0(EVADE_EF_NAT[efId], 3.52)
+    var scale = Math.max(0.1, Math.min(2.5, moved / efNat))
+    var efPlayed = playEvadeMotion(p, efId, dirName, yaw, scale)
+    if (!efPlayed) {
+      // EF 미가동(생활 월드 · 일반 모드 · 미설치 · 미등록 애니메이션) → 기존 즉시 tp 폴백
       if (!evadeTeleport(p, name, safeX, safeY, safeZ, yaw, pitch)) return false
     }
     fxEmit(p, base, 'cast', {
@@ -2512,8 +2509,6 @@
   try {
     ServerEvents.tick(function (event) {
       tickCount++
-      // 2026-12-31 EF 회피 모션 뒤 보정 tp — 매 틱 확인(EF 루트 모션 종료 시점)
-      safe('evadeTpTick', function () { evadeTpTick() })
       if (tickCount % 20 !== 0) return
       safe('tick', function () {
         cleanupExpired()

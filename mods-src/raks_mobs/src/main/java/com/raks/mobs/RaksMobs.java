@@ -162,6 +162,13 @@ public class RaksMobs {
                         com.raks.mobs.client.fx.VoidBlossomMotionClient.onAim(payload);
                     } catch (Throwable ignored) {}
                 }));
+        // 🤸 Epic Fight 회피기(구르기·스텝) 루트 모션 배율 S2C (raks_mobs:dodge_motion · 2027-01-02)
+        registrar.playToClient(com.raks.mobs.network.DodgeMotionPayload.TYPE, com.raks.mobs.network.DodgeMotionPayload.STREAM_CODEC, (payload, ctx) ->
+                ctx.enqueueWork(() -> {
+                    try {
+                        com.raks.mobs.compat.EpicFightDodgeMotion.applyOnClient(payload);
+                    } catch (Throwable ignored) {}
+                }));
         // ⚔️ 강철 기사 KN-2 도약 내려찍기 — 잠금 앵커(3×3 중심) S2C (raks_mobs:wroughtnaut_anchor · 2027-01-01)
         registrar.playToClient(com.raks.mobs.network.WroughtnautAnchorPayload.TYPE, com.raks.mobs.network.WroughtnautAnchorPayload.STREAM_CODEC, (payload, ctx) ->
                 ctx.enqueueWork(() -> {

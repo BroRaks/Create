@@ -1,10 +1,14 @@
 package com.raks.mobs.bridge;
 
 import com.mojang.logging.LogUtils;
+import com.raks.mobs.network.DodgeMotionPayload;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.fml.ModList;
+import net.neoforged.neoforge.network.PacketDistributor;
 import org.slf4j.Logger;
 
+import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
 
 /**
@@ -69,6 +73,16 @@ public final class EpicFightAnimBridge {
     private static Method mGetAnimator;          // LivingEntityPatch.getAnimator()
     private static Method mPlayAnimSync;         // LivingEntityPatch.playAnimationSynchronized(AssetAccessor, float)
 
+    // ── 회피기(구르기·스텝) 전용 — 2027-01-02 ──────────────────────────────────────────
+    //    · PlayerPatch.setModelYRot(float, boolean)  (ServerPlayerPatch 오버라이드가 SPModifyPlayerData.setPlayerYRot 를 추적자+본인에게 전송)
+    //    · SPAnimatorControl(AbstractAnimatorControl$Action, AssetAccessor, LivingEntityPatch, float) ← 본인에게 PLAY 패킷을 직접 보내기 위한 생성자
+    //    (EF 의 playAnimationSynchronized 는 ChunkMap$TrackedEntity.seenBy 로만 보내 「본인」이 빠진다 → 본인 클라에 애니메이션이 재생되지 않는다)
+    private static volatile boolean dodgeResolved;
+    private static volatile boolean dodgeAvailable;
+    private static Method mSetModelYRot;             // PlayerPatch.setModelYRot(float, boolean)
+    private static Constructor<?> cAnimatorControl;  // SPAnimatorControl(Action, AssetAccessor, LivingEntityPatch, float)
+    private static Object actionPlay;                // AbstractAnimatorControl$Action.PLAY
+
     private static void resolve() {
         if (resolved) return;
         synchronized (LOCK) {
@@ -105,6 +119,45 @@ public final class EpicFightAnimBridge {
             }
             available = ok;
             resolved = true;
+        }
+    }
+
+    /** 회피기 브리지 전용 리플렉션 대상 해석 — 기본 브리지(available)와 분리해 한쪽 실패가 다른 스킬 모션을 막지 않는다. */
+    private static void resolveDodge() {
+        if (dodgeResolved) return;
+        synchronized (LOCK) {
+            if (dodgeResolved) return;
+            boolean ok = false;
+            try {
+                resolve();
+                if (available) {
+                    Class<?> playerPatch = Class.forName("yesman.epicfight.world.capabilities.entitypatch.player.PlayerPatch");
+                    Class<?> animatorControl = Class.forName("yesman.epicfight.network.server.SPAnimatorControl");
+                    Class<?> action = Class.forName("yesman.epicfight.network.common.AbstractAnimatorControl$Action");
+                    Class<?> livingPatch = Class.forName("yesman.epicfight.world.capabilities.entitypatch.LivingEntityPatch");
+
+                    Method setModelYRot = playerPatch.getMethod("setModelYRot", float.class, boolean.class);
+                    Constructor<?> ctor = animatorControl.getConstructor(action, assetAccessorClass, livingPatch, float.class);
+                    Object play = null;
+                    Object[] constants = action.getEnumConstants();
+                    if (constants != null) {
+                        for (Object c : constants) {
+                            if (c != null && "PLAY".equals(c.toString())) { play = c; break; }
+                        }
+                    }
+                    if (play != null) {
+                        mSetModelYRot = setModelYRot;
+                        cAnimatorControl = ctor;
+                        actionPlay = play;
+                        ok = true;
+                    }
+                }
+            } catch (Throwable t) {
+                ok = false;
+                LOGGER.warn("[EpicFightAnimBridge] Epic Fight 회피기 브리지를 사용할 수 없습니다 — 구르기·스텝은 기존 이동으로 대체됩니다: {}", t.toString());
+            }
+            dodgeAvailable = ok;
+            dodgeResolved = true;
         }
     }
 
@@ -173,6 +226,75 @@ public final class EpicFightAnimBridge {
             mPlayAnimSync.invoke(patch, acc, convertTimeModifier);
             return true;
         } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /**
+     * Epic Fight 모드 자체 회피기(DodgeSkill: roll · step)처럼 구르기·스텝을 재생한다 — 2027-01-02 (형락님 "Epic Fight 모드 회피기 처럼 굴러야함").
+     *
+     *   Epic Fight 21.18.0 DodgeSkill.executeOnServer 와 같은 순서를 서버에서 재현한다:
+     *     1) 루트 모션 배율(scale) 을 추적 중인 모든 플레이어 + 본인에게 raks_mobs:dodge_motion 으로 보낸다.
+     *     2) patch.playAnimationSynchronized(accessor, 0f) — 서버 애니메이터 재생 + 다른 플레이어에게 SPAnimatorControl(PLAY) 브로드캐스트.
+     *        ★ 이 브로드캐스트는 자기 자신을 제외한다(ChunkMap$TrackedEntity.seenBy · updatePlayer 가 player==entity 를 건너뜀). 그래서
+     *     3) 같은 SPAnimatorControl(PLAY) 을 소환자 본인에게 PacketDistributor.sendToPlayer 로 한 번 더 보낸다.
+     *     4) patch.setModelYRot(modelYRotDeg, true) — ServerPlayerPatch 오버라이드가 SPModifyPlayerData.setPlayerYRot 를
+     *        추적자 + 본인에게 브로드캐스트한다. (좌우 이동은 EF 처럼 전/후 애니메이션 + 모델 yaw ±90° 회전으로 처리)
+     *        → 본인 클라 LocalPlayerPatch 가 애니메이션을 재생하고, DodgeAnimation 루트 모션이 클라 틱마다
+     *          LivingEntity.move 로 부드럽게 이동시킨다(서버 tp 없음). 타 클라도 시각 동일하게 재생·이동한다.
+     *
+     *   호출 전 KubeJS 가 쿨타임·마나·무적·안전 경로(거리) 계산을 끝낸 뒤 부르며, scale = 목표거리 ÷ EF 원본거리다.
+     *   모험 월드(kubejs:rrpg · kubejs:rrpg_boss) 밖 · 비생존 · 관전 · Epic Fight 전투 모드 아님 · 미등록 애니메이션 → false (호출자는 기존 tp 폴백).
+     */
+    public static boolean playDodgeAnimation(ServerPlayer player, String animId, double modelYRotDeg, double scale) {
+        if (player == null || animId == null) return false;
+        if (!isSkillWorld(player)) return false; // 생활 월드 100% no-op
+        if (Double.isNaN(modelYRotDeg) || Double.isInfinite(modelYRotDeg)) return false;
+        String id = animId.trim();
+        if (id.isEmpty() || id.length() > 256) return false;
+        double sc = scale;
+        if (Double.isNaN(sc) || Double.isInfinite(sc) || sc <= 0.05D) sc = 1.0D;
+        if (sc > 3.0D) sc = 3.0D;
+        resolve();
+        resolveDodge();
+        if (!available || !dodgeAvailable) return false;
+        try {
+            if (!player.isAlive() || player.isSpectator() || player.isDeadOrDying()) return false;
+
+            Object patch = mGetServerPlayerPatch.invoke(null, player);
+            if (patch == null) return false;
+            if (!Boolean.TRUE.equals(mIsEpicFightMode.invoke(patch))) return false;
+            if (mGetAnimator.invoke(patch) == null) return false;
+
+            Object acc = mByKey.invoke(null, id);
+            if (acc == null) return false;
+            if (!Boolean.TRUE.equals(mInRegistry.invoke(acc))) return false;
+            if (mAccessorGet.invoke(acc) == null) return false;
+
+            float rot = (float) modelYRotDeg;
+            float s = (float) sc;
+
+            // 1) 루트 모션 배율 — 추적자 + 본인
+            try {
+                PacketDistributor.sendToPlayersTrackingEntityAndSelf(player, new DodgeMotionPayload(player.getId(), s, 2600));
+            } catch (Throwable ignored) {
+            }
+
+            // 2) 본인에게 보낼 PLAY 패킷을 먼저 만들어 둔다 (실패하면 아직 서버 애니메이션을 시작하지 않았다 → false 로 폴백)
+            Object selfPayload = cAnimatorControl.newInstance(actionPlay, acc, patch, 0.0F);
+
+            // 3) 서버 애니메이터 재생 + 다른 플레이어에게 브로드캐스트 (EF DodgeSkill.executeOnServer 와 같은 순서)
+            mPlayAnimSync.invoke(patch, acc, 0.0F);
+
+            // 4) 소환자 본인에게 같은 PLAY 패킷 전송 (EF 의 playAnimationSynchronized 는 본인을 제외한다)
+            PacketDistributor.sendToPlayer(player, (CustomPacketPayload) selfPayload);
+
+            // 5) 모델 yaw — EF DodgeSkill 과 같이 애니메이션 뒤에 보낸다. ServerPlayerPatch.setModelYRot(rot, true) 가
+            //    추적자 + 본인에게 SPModifyPlayerData.setPlayerYRot 를 브로드캐스트(애니메이션 상태가 TURNING_LOCKED 라 유지된다)
+            mSetModelYRot.invoke(patch, rot, Boolean.TRUE);
+            return true;
+        } catch (Throwable t) {
+            LOGGER.warn("[EpicFightAnimBridge] playDodgeAnimation 실패 ({}): {}", id, t.toString());
             return false;
         }
     }
