@@ -2,6 +2,19 @@
 // 생활 수첩 + 인벤토리 확장 창 + 왼쪽 사이드 독 + 장신구(Curios) 칸 + 위치 공유 HUD
 // 필요: kubejs/startup_scripts/Life_Shared_v4.js + kubejs/server_scripts/Life_Server_v6.js
 //
+// v20.2 (2027-01-02) — 인벤토리 위쪽 정렬 버튼 완전 제거 · 정렬 세그먼트를 소지품 카드 안으로 (형락님 "아니 위에 저런버튼있으면안된다고")
+//   · v19.2 칩 3개 → v20.1 캡슐 세그먼트(기본정렬 | 등급순 | 레벨순)가 머리띠와 캐릭터 카드 «사이 위쪽»에 남아 있던 것을
+//     통째로 없앴다. 이제 헤더(문장·이름·프로필 > / 생활 Lv·게이지) 바로 아래에 갑옷·캐릭터·장신구 카드가 붙는다.
+//   · 위 띠(INV_TOP) 54 → 40 px (v19.2 이전의 자연스러운 머리띠-카드 간격 · 머리띠는 위 띠 가운데 · 카드 위 7px).
+//     프레임 높이 273 은 그대로 — 위에서 14px 줄인 만큼 아래 띠(INV_BOT)를 53 → 67 로 늘렸다.
+//   · 세그먼트는 «소지품 카드 안 · 돈 명판/정렬 4버튼 행(118..133) 바로 아래 · 메인 격자 바로 위» 한 줄:
+//     바닐라 좌표 x 19..157 (138×14 · 가로 가운데) · y 136..149. 메인 9×3·핫바 슬롯을 16px 내려 자리를 만들고
+//     (메인 152/170/188 · 핫바 208 · 소지품 카드 133..229), 기능·클릭(life:sort_inv)·툴팁 문구는 100% 그대로.
+//     툴팁은 캡슐 바로 아래(첫 슬롯 줄 위)에 뜬다 — 돈 명판·정렬 4버튼을 가리지 않는다.
+//   · 작은 화면: 화면 높이가 270px 미만(427×240 등)이면 슬롯을 내리지 않고(예전 136/192) 세그먼트를 숨긴다.
+//     480×270 은 프레임이 그대로 들어가도록 shiftInvUpIfNeeded 가 패널을 16px 위로 당긴다(위 띠 34 · 아래 띠 66).
+//   · 진행 게이지 좁은 채움(barNarrow) · 지갑 명판 · 정렬 4버튼 · 제작 패널 · 장신구 칸은 그대로.
+//
 // v20.1 (2027-01-02) — 인벤토리 머리띠 · 장비 정렬 세그먼트 정리 (인게임 제보 "인벤토리열면 UI 이상함")
 //   · v19.2 정렬 칩 3개(기본정렬/등급순/레벨순)가 머리띠와 캐릭터 카드 사이에 16px 버튼 3개로 떠 있어
 //     헤더를 가르던 문제 → 머리띠 아래 한 줄짜리 «옵시디언 유리 세그먼트» 하나(138×14)로 합쳤다.
@@ -1236,7 +1249,12 @@
   var invLayoutOk = false
   var invLayoutTried = false
   var invLayoutMenu = null // 슬롯 이동을 적용(시도)한 메뉴 — 리스폰하면 메뉴가 새로 생긴다
-  var CRAFT_PANEL = { x: 185, y: 141, w: 96, h: 78 } // 아래선 219 = 프레임 아래선(-49+268)
+  // v20.2 — 정렬 세그먼트 한 줄(14px)이 돈/정렬 버튼 행(끝 133)과 메인 격자 사이에 들어간 만큼
+  //   메인 9×3·핫바(9~44)를 16px 내린다. 화면 높이 270px 미만이면 내리지 않는다(예전 자리 · 세그먼트 숨김).
+  var INV_SHIFT = 16
+  var INV_SHIFT_MIN_H = 270
+  var invShift = 0 // 지금 메뉴에 적용된 슬롯 내림(0 또는 INV_SHIFT) — 그림·클릭 판정이 같이 쓴다
+  var CRAFT_PANEL = { x: 185, y: 141, w: 96, h: 78 } // 아래선 219 — 바닐라 패널 기준(프레임 아래끝과 무관)
   var SLOT_MOVES = [
     { idx: 1, x: 193, y: 169 }, { idx: 2, x: 211, y: 169 },
     { idx: 3, x: 193, y: 187 }, { idx: 4, x: 211, y: 187 },
@@ -1268,17 +1286,23 @@
     var menu = null
     try { menu = scr.getMenu() } catch (e0) { menu = null }
     if (!menu || !menu.slots) return false
+    // v20.2 — 화면이 충분히 높으면(>=270) 메인·핫바를 16px 내려 정렬 세그먼트 줄을 넣는다. 아주 작으면 예전 자리.
+    var shN = 0
+    try { shN = Number(scr.height) || 0 } catch (eH) { shN = 0 }
+    var wantShift = (shN > 0 && shN < INV_SHIFT_MIN_H) ? 0 : INV_SHIFT
     if (invLayoutTried && menu === invLayoutMenu) {
       if (!invLayoutOk) return false // 같은 메뉴에서 실패했으면 매 프레임 재시도하지 않는다
       // 같은 메뉴라도 슬롯 좌표가 되돌아갔으면(다른 모드·리스폰 등) 다시 적용한다
-      try {
-        var chk9 = menu.slots.get(9)
-        var chk36 = menu.slots.get(36)
-        var chk0 = menu.slots.get(0)
-        if (Number(chk9.x) === 8 && Number(chk9.y) === 136 &&
-            Number(chk36.x) === 8 && Number(chk36.y) === 192 &&
-            Number(chk0.x) === 253 && Number(chk0.y) === 178) return true
-      } catch (eChk) { return invLayoutOk }
+      if (invShift !== wantShift) { invLayoutOk = true } else {
+        try {
+          var chk9 = menu.slots.get(9)
+          var chk36 = menu.slots.get(36)
+          var chk0 = menu.slots.get(0)
+          if (Number(chk9.x) === 8 && Number(chk9.y) === 136 + wantShift &&
+              Number(chk36.x) === 8 && Number(chk36.y) === 192 + wantShift &&
+              Number(chk0.x) === 253 && Number(chk0.y) === 178) return true
+        } catch (eChk) { return invLayoutOk }
+      }
     }
     // 메뉴가 바뀌었다(사망/리스폰·차원 이동으로 InventoryMenu 재생성) → 새 메뉴에 다시 적용
     invLayoutMenu = menu
@@ -1297,15 +1321,19 @@
       }
       var i
       for (i = 0; i < SLOT_MOVES.length; i++) {
-        if (!setSlotXY(slots.get(SLOT_MOVES[i].idx), SLOT_MOVES[i].x, SLOT_MOVES[i].y)) {
+        var mv = SLOT_MOVES[i]
+        var my2 = mv.y + ((mv.idx >= 9 && mv.idx <= 44) ? wantShift : 0)
+        if (!setSlotXY(slots.get(mv.idx), mv.x, my2)) {
           throw new Error('slot move verify failed')
         }
       }
+      invShift = wantShift
       invLayoutOk = true
-      console.info(logTag + '인벤토리 레이아웃 이동 적용 (제작 오른쪽 아래 · 돈 왼쪽/정렬 오른쪽 · 보조손 갑옷 아래)')
+      console.info(logTag + '인벤토리 레이아웃 이동 적용 (제작 오른쪽 아래 · 돈 왼쪽/정렬 오른쪽 · 보조손 갑옷 아래 · 슬롯 내림 ' + wantShift + ')')
     } catch (e) {
       console.error(logTag + '인벤토리 레이아웃 이동 실패, 옛 배치 유지: ' + e)
       invLayoutOk = false
+      invShift = 0
       // 부분 적용됐으면 원래 좌표로 되돌린다
       try {
         if (slotOrig) {
@@ -1318,19 +1346,24 @@
     return invLayoutOk
   }
 
-  // 작은 화면 — 프레임(268)이 화면을 넘으면 패널 자체를 위로 당긴다 (topPos 직접 대입, 실패 시 무시).
+  // 작은 화면 — 프레임이 화면을 넘으면 패널 자체를 위로 당긴다 (topPos 직접 대입, 실패 시 무시).
   //   화면 인스턴스마다 한 번만. 실패하면 그대로 둔다 (아래 띠가 조금 잘릴 뿐).
+  //   v20.2 — 고정 276 대신 «지금 레이아웃이 필요한 높이»로 판단한다(위 띠 40 · 아래 띠 67/53).
+  //   프레임 위끝이 2 이상이 되는 최소 topPos(INV_TOP-4=36)까지만 당긴다 — 480×270 이면 52→36.
   var lastShiftedScreen = null
   function shiftInvUpIfNeeded(scr) {
     if (!invLayoutOk || !scr || scr === lastShiftedScreen) return
     lastShiftedScreen = scr
     try {
       var sh = Number(scr.height)
-      if (!(sh > 0) || sh >= 276) return
+      if (!(sh > 0)) return
       var top = Number(scr.getGuiTop())
-      // 프레임 위끝(top-INV_TOP)이 2 이상, 아래끝(top-INV_TOP+INV_H)이 sh-2 이하가 되게
-      var want = Math.min(top, sh - 2 - INV_H + INV_TOP)
-      if (want < 40) want = 40
+      var needH = invNeedH()
+      // 프레임 위끝(top-INV_TOP)이 2 이상, 아래끝(top-INV_TOP+needH)이 sh-2 이하가 되게
+      var want = Math.min(top, sh - 2 - needH + INV_TOP)
+      var minTop = INV_TOP - 4
+      if (minTop < 2) minTop = 2
+      if (want < minTop) want = minTop
       if (want >= top) return
       scr.topPos = want
     } catch (e) {}
@@ -2099,17 +2132,26 @@
 
   // ══════════════════════════════════════════════
   // 인벤토리 확장 창 — 바닐라 176x166 슬롯은 바깥 4면만 감싼다.
-  //   좌우 +6 · 위 +54 · 아래 +53 → 창 188 x 273 (v20.1: 머리띠 28 + 정렬 세그먼트 14 · 아래끝은 예전 그대로 219)
+  //   v20.2 — 좌우 +6 · 위 +40 (머리띠 28 만) · 아래 +67 (핫바 아래 정렬 세그먼트 줄 14) → 창 188 x 273
+  //     · 위 띠 54 → 40 (14px 줄임) 과 아래 띠 53 → 67 (14px 늘림) 로 창 높이는 v20.1 그대로 273.
+  //     · 위 띠 40: 머리띠 hy 2 → 6..33 · 카드(41) 위 7px. 아래끝 geo.top+233.
+  //   · 화면 높이 270px 미만(427×240 등)은 슬롯을 안 내리고(INV_BOT_COMPACT 53) 세그먼트를 숨긴다 → 창 188 x 259.
   //   슬롯 이동이 실패한 폴백에서는 옛 위 +38 · 아래 +14 (창 188 x 218) 그대로 둔다.
   //   왼쪽 큰 탭 줄을 이 프레임에 맞춰 붙인다 (invDock — 프레임 위끝에 맞춰 시작).
   var INV_SIDE = 6
-  var INV_TOP = 54
-  var INV_BOT = 53
+  var INV_TOP = 40
+  var INV_BOT = 67
+  var INV_BOT_COMPACT = 53
   var INV_H = 166 + INV_TOP + INV_BOT
+
+  function invNeedH() {
+    if (!invLayoutOk) return 166 + 38 + 14
+    return 166 + INV_TOP + (invShift > 0 ? INV_BOT : INV_BOT_COMPACT)
+  }
 
   function invFrameGeom(geo) {
     var topPad0 = invLayoutOk ? INV_TOP : 38
-    var bot = invLayoutOk ? INV_BOT : 14
+    var bot = invLayoutOk ? (invShift > 0 ? INV_BOT : INV_BOT_COMPACT) : 14
     var h = geo.h + topPad0 + bot
     var y = geo.top - topPad0
     if (geo.sh > 0) {
@@ -2134,16 +2176,14 @@
 
   // 창 본체와 카드·홈은 drawInvWindow 가 한 번에 그린다 (v18).
 
-  // 머리띠 세로 기준(hy) — 위 띠(topPad) 안에서 머리띠(문장·이름·프로필 > / 생활 Lv · 게이지)와
-  //   정렬 세그먼트가 한 덩어리로 붙어 보이게 한다.
-  //   머리띠 그림 = hy+4 .. hy+31 (28px) · 정렬 세그먼트 = hy+34 .. hy+48 (14px)
-  //   · topPad 54 (기본): hy 2 → 머리띠 6..33 · 세그먼트 36..50 · 카드 위 4px
-  //   · topPad 50~53 (작은 화면): hy 0~1 → 세그먼트가 34..48 에 붙고 카드 위 2~4px
-  //   · topPad < 50: 세그먼트를 숨기고 머리띠만 위 띠 가운데
+  // 머리띠 세로 기준(hy) — 위 띠(topPad) 안에서 머리띠(문장·이름·프로필 > / 생활 Lv · 게이지)를 위아래 가운데.
+  //   v20.2 — 위 띠에는 세그먼트가 없으므로 예전(1850746 이전)처럼 머리띠 하나만 가운데 둔다.
+  //   머리띠 그림 = hy+4 .. hy+31 (28px)
+  //   · topPad 40 (기본): hy 2 → 머리띠 6..33 · 카드 위 7px
+  //   · topPad 34 (작은 화면 480×270 등): hy 0 → 머리띠 4..31 · 카드 위 3px
   function invHeadY(f) {
     var tp = Number(f && f.topPad) || 0
-    if (tp >= SORTBAR_MIN_TOP) return Math.max(0, Math.min(2, tp - 52))
-    return Math.max(0, Math.round((tp - 28) / 2) - 4)
+    return Math.max(0, Math.round((tp - 36) / 2))
   }
 
   // 머리띠 (v18) — ① 문장 · 이름 · 프로필 > ② 생활 Lv N · 진행 게이지
@@ -2281,11 +2321,12 @@
     }
   }
 
-  // ── 장비 정렬 세그먼트 (v20.1) — 머리띠 바로 아래 · 카드 바로 위 한 줄 ──
+  // ── 장비 정렬 세그먼트 (v20.2) — 소지품 카드 안 · 돈/정렬 4버튼 행 바로 아래 · 메인 격자 바로 위 ──
   //   [기본정렬 | 등급순 | 레벨순] 원클릭 → life:sort_inv { mode } (서버가 메인 가방 9~35만 정렬)
-  //   v19.2 의 칩 3개(색 띠 + 밝은 테두리 + 16px 버튼)를 «옵시디언 유리 캡슐 하나(138×14) + 1px 구분선»
-  //   으로 합쳤다 — 모노 다크 글래스 톤(에메랄드 = 호버·강조)에 맞추고 머리띠와 한 덩어리로 붙인다.
-  //   호버한 칸: 옅은 에메랄드 유리 + 아래 1px 에메랄드 선 + 글자 emeraldHi · 툴팁은 예전 그대로(z=500).
+  //   v20.1 에서 머리띠 바로 아래(위 띠)에 있던 것을 형락님 지적으로 아래쪽으로 내렸다
+  //   ("아니 위에 저런버튼있으면안된다고") — 이제 헤더와 캐릭터 카드 사이에는 아무 버튼도 없다.
+  //   옵시디언 유리 캡슐 하나(138×14) + 1px 구분선 + 글자(inkSoft). 호버한 칸만 옅은 에메랄드 유리 +
+  //   아래 1px 에메랄드 선 + 글자 emeraldHi · 툴팁은 캡슐 아래(z=500).
   var SORT_CHIPS = [
     { mode: 'default', label: '기본정렬', tip: '기본정렬 — 종류·이름 순으로 정리' },
     { mode: 'grade', label: '등급순', tip: '등급순 — 장비 등급·강화 높은 순' },
@@ -2295,19 +2336,21 @@
   var SORT_SEG = [52, 43, 43]
   var SORTBAR_W = 138
   var SORTBAR_H = 14
-  var SORTBAR_MIN_TOP = 50
-  var SORTBAR_YOFF = 34 // 머리띠 기준 hy + 34 (머리띠 그림 아래 3px)
+  // 바닐라 패널(176) 가로 가운데 = 소지품 카드(2..174) 가운데 · 돈/정렬 4버튼 행(끝 133) 아래 2px · 첫 슬롯 홈(151) 위 1px
+  var SORTBAR_X = 19
+  var SORTBAR_Y = 136
 
+  // 슬롯을 내린 레이아웃(화면 높이 270px 이상)에서만 보인다 — 아주 작은 화면은 예전 자리 그대로(세그먼트 숨김)
   function sortBarShown(f) {
-    return Boolean(f && f.topPad >= SORTBAR_MIN_TOP)
+    return Boolean(invLayoutOk && invShift > 0 && f)
   }
 
-  // 세그먼트 위치 — 프레임 가로 가운데 · 위 띠 안 머리띠 바로 아래
+  // 세그먼트 위치 — 돈/정렬 4버튼 행 바로 아래 · 메인 격자 바로 위 (바닐라 좌표 기준)
   function sortChipRects(geo, f) {
     var out = []
     if (!sortBarShown(f)) return out
-    var x = f.x + Math.floor((f.w - SORTBAR_W) / 2)
-    var y = f.y + invHeadY(f) + SORTBAR_YOFF
+    var x = geo.left + SORTBAR_X
+    var y = geo.top + SORTBAR_Y
     for (var i = 0; i < SORT_CHIPS.length; i++) {
       var w = SORT_SEG[i] || 43
       out.push({ x: x, y: y, w: w, h: SORTBAR_H })
@@ -2407,7 +2450,8 @@
     }
   }
 
-  // 정렬 칩 툴팁 — 칩 위쪽에 오른쪽 맞춤(화면 밖으로 나가면 왼쪽으로 당김)
+  // 정렬 세그먼트 툴팁 — 캡슐 바로 아래(첫 슬롯 줄 위)에 오른쪽 맞춤(화면 밖으로 나가면 왼쪽으로 당김)
+  //   v20.2 — 캡슐이 아래로 내려왔으므로 위쪽(돈 명판·정렬 4버튼)을 가리지 않고 아래에 띄운다.
   function drawSortChipTooltipBox(g, font, geo, idx) {
     var ch = SORT_CHIPS[idx]
     if (!ch) return
@@ -2429,8 +2473,10 @@
     }
     if (geo.sw > 0 && tx + tw > geo.sw - 2) tx = Math.max(2, geo.sw - 2 - tw)
     if (tx < 2) tx = 2
-    var ty = r.y - 20
-    if (ty < 2) ty = r.y + r.h + 4
+    var ty = r.y + r.h + 3
+    var frameBottom = f.y + f.h - 2
+    if (ty + 14 > frameBottom) ty = r.y - 17
+    if (ty < 2) ty = r.y + r.h + 3
     if (!txNine(g, 'tipBg', tx, ty, tw, 14)) {
       fillRect(g, tx, ty, tw, 14, (0xF70A0B0F | 0))
       boxBorder(g, tx, ty, tw, 14, (0x47FFFFFF | 0))
@@ -2476,8 +2522,8 @@
       boxBorder(g, f.x, f.y, f.w, f.h, TH.paperEdge)
     }
 
-    // 머리띠 — 문장 · 이름 · 프로필 > / 생활 Lv · 게이지 (호버 범위는 정렬 세그먼트 위까지 — v20.1)
-    drawInvHeader(g, font, f, lx, ty, hit(mx, my, f.x, f.y, f.w, invHeadY(f) + 33))
+    // 머리띠 — 문장 · 이름 · 프로필 > / 생활 Lv · 게이지 (v20.2: 위 띠에는 머리띠만 — 세그먼트 없음)
+    drawInvHeader(g, font, f, lx, ty, hit(mx, my, f.x, f.y, f.w, Math.min(f.topPad, invHeadY(f) + 33)))
 
     // 안쪽 카드 3장 — 갑옷(card) / 캐릭터(불투명에 가까운 cardHi: 바닐라 미리보기를 가린다) / 장신구(card)
     if (!txNine(g, 'card', lx + CARD_ARMOR.x, ty + CARD_ARMOR.y, CARD_ARMOR.w, CARD_ARMOR.h)) {
@@ -2493,10 +2539,13 @@
       boxBorder(g, lx + CARD_JEWEL.x, ty + CARD_JEWEL.y, CARD_JEWEL.w, CARD_JEWEL.h, TH.paperEdge)
     }
 
-    // 소지품 카드 — 9x3 + 핫바를 한 덩어리로 묶는다 (홈보다 먼저 깔아야 아래에 온다)
-    if (!txNine(g, 'card', lx + 2, ty + 133, 172, 82)) {
-      fillRect(g, lx + 2, ty + 133, 172, 82, TH.paper)
-      boxBorder(g, lx + 2, ty + 133, 172, 82, TH.paperEdge)
+    // 소지품 카드 — 9x3 + 핫바(+ v20.2 정렬 세그먼트 줄)를 한 덩어리로 묶는다 (홈보다 먼저 깔아야 아래에 온다)
+    //   v20.2: 슬롯을 내린 레이아웃이면 133..229 (96) — 돈/버튼 행 아래·메인 격자 위에 세그먼트 줄(136..149)이 들어가고
+    //   핫바 홈(207..224) 아래 4px 여유를 둔다.
+    var bagH = invShift > 0 ? 96 : 82
+    if (!txNine(g, 'card', lx + 2, ty + 133, 172, bagH)) {
+      fillRect(g, lx + 2, ty + 133, 172, bagH, TH.paper)
+      boxBorder(g, lx + 2, ty + 133, 172, bagH, TH.paperEdge)
     }
 
     // 슬롯 홈 — 메뉴의 실제 좌표에서 1px 바깥 18x18 (갑옷 · 메인 9x3 · 핫바)
@@ -2546,7 +2595,7 @@
     // 보유 금액 — 인벤토리 위 행 왼쪽 / 정렬 버튼 — 명판 오른쪽 같은 행
     drawInventoryMoney(g, font, geo)
     drawSortButtons(g, font, geo, mx, my, areas)
-    // 장비 정렬 세그먼트 — 머리띠 바로 아래 한 줄 (v20.1 — v19.2 칩 3개를 캡슐 하나로)
+    // 장비 정렬 세그먼트 — 돈/정렬 4버튼 행 바로 아래 · 메인 격자 바로 위 (v20.2 — 위 띠에서 이쪽으로 내림)
     drawSortChips(g, font, geo, f, mx, my, areas)
 
     // 제작 날개 — 창 오른쪽 바깥 아래
