@@ -6,7 +6,7 @@
   helmet-fill · t-shirt-fill · pants-fill · boot-fill · shield-fill ·
   medal-fill · diamond-fill · barbell-fill · seal-fill · backpack-fill · crown-fill ·
   hand-grabbing-fill · footprints-fill · star-four-fill · bank-fill ·
-  text-aa-fill · rows-fill · arrows-left-right-fill
+  text-aa-fill · medal-fill · arrow-fat-lines-up-fill · arrows-left-right-fill
 - 9-slice 유리 패널(win9 · panel · card/cardHi/cardSel/cardHov · slot/slotHot ·
   chipDark/chipMint · barTrack/barGold/barMint/barRed · tabOff/tabHov ·
   closeC/closeCHov · tipBg · moneyPlate): 합성 제작 — G1 «스모크 프로스트 다크 글래스»
