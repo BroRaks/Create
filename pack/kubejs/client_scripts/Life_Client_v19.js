@@ -2,6 +2,20 @@
 // 생활 수첩 + 인벤토리 확장 창 + 왼쪽 사이드 독 + 장신구(Curios) 칸 + 위치 공유 HUD
 // 필요: kubejs/startup_scripts/Life_Shared_v4.js + kubejs/server_scripts/Life_Server_v6.js
 //
+// v20.1 (2027-01-02) — 인벤토리 머리띠 · 장비 정렬 세그먼트 정리 (인게임 제보 "인벤토리열면 UI 이상함")
+//   · v19.2 정렬 칩 3개(기본정렬/등급순/레벨순)가 머리띠와 캐릭터 카드 사이에 16px 버튼 3개로 떠 있어
+//     헤더를 가르던 문제 → 머리띠 아래 한 줄짜리 «옵시디언 유리 세그먼트» 하나(138×14)로 합쳤다.
+//     왼쪽 원색 세로 띠(브론즈/골드/스카이)와 밝은 테두리는 없애고, 1px 구분선 + 글자(inkSoft)만.
+//     호버한 칸만 옅은 에메랄드 유리 + 아래 1px 에메랄드 선 + 글자 emeraldHi.
+//   · 위 띠(topPad) 67 → 54 px — 머리띠(hy 2 · 28px) 아래 3px 간격으로 세그먼트(36..50)가 바로 붙고
+//     카드 위 4px. 프레임 높이 286 → 273 (아래끝은 그대로 geo.top+219 — 제작 패널·돈 명판·슬롯 불변).
+//     작은 화면에서 위 띠가 50px 까지 줄면 머리띠를 0~1px 로 올리고 세그먼트를 2px 간격으로 붙인다
+//     (480×270 에서도 보인다 — 예전 56px 문턱에서는 숨었다). 50px 미만이면 세그먼트를 숨긴다.
+//   · 진행 게이지 — 채움이 캡슐 모서리(2×3px)보다 좁을 때 텍스처를 통째로 줄여 «동그란 점»처럼
+//     보이던 것(생활 Lv 25 = 5% 에서 노란 동그라미) → 왼쪽 캡 + 가운데 조각을 잘라 그려
+//     «왼쪽부터 차오르는 막대»로 보이게 drawBar 를 고쳤다 (생활 수첩 게이지에도 같이 적용).
+//   · 정렬 기능(칸 클릭 → life:sort_inv { mode } · 툴팁 문구 · 기존 정렬 4버튼)은 100% 그대로.
+//
 // v20 (2027-01-02) — 모노 다크 글래스 리뉴얼 (RS-A · PF-C · AT-B v2 / party_glass · invsee_glass 디자인 언어)
 //   · 남은 양피지(life_parchment)를 버리고 assets/kubejs/textures/gui/life_glass/ 로 전면 교체
 //     (win9 · panel · card/cardHi/cardSel/cardHov · slot/slotHot · chipDark/chipMint ·
@@ -801,6 +815,8 @@
   // ══════════════════════════════════════════════
 
   // 게이지 — 어두운 유리 트랙 + 골드(수련)/에메랄드(완료)/레드 채움 (9조각)
+  //   v20.1 — 채움이 캡슐 모서리(2×C)보다 좁으면 9조각이 텍스처를 통째로 줄여 «동그란 점»(슬라이더 손잡이)처럼
+  //     보였다(생활 Lv 25 = 5% → 5px). 그 좁은 구간은 왼쪽 캡 + 가운데 조각을 잘라 그린다 — 왼쪽부터 차오르는 막대.
   function drawBar(g, x, y, w, h, pct, kind) {
     var p = clampNum(pct, 0, 100)
     if (w <= 0 || h <= 0) return
@@ -811,10 +827,32 @@
     var fw = Math.round(w * p / 100)
     if (fw <= 2) return
     var key = (kind === 'red') ? 'barRed' : (kind === 'gold' ? 'barGold' : 'barMint')
-    if (!txNine(g, key, x, y, fw, h)) {
+    var corner = TEXDEF[key] ? TEXDEF[key].corner : 0
+    var drawn = false
+    if (corner > 0 && fw <= corner * 2) drawn = barNarrow(g, key, x, y, fw, h)
+    else drawn = txNine(g, key, x, y, fw, h)
+    if (!drawn) {
       var col = kind === 'red' ? TH.ruby : (kind === 'gold' ? TH.gold : TH.emerald)
       fillRect(g, x + 1, y + 1, fw - 2, h - 2, col)
     }
+  }
+
+  // 좁은 채움 — 왼쪽 둥근 캡(C) + 가운데 2px 조각을 늘려 fw 만큼만 채운다 (오른쪽은 잘린 평면)
+  function barNarrow(g, key, x, y, fw, h) {
+    var def = TEXDEF[key]
+    if (!def || !def.corner) return false
+    if (!TX.tried) txInit()
+    var rl = TX.map[key]
+    if (!rl) return false
+    var tw = def.size[0]
+    var th = def.size[1]
+    var cs = Math.round(tw / 2)
+    var cap = Math.min(def.corner, fw)
+    if (!rawBlit(g, rl, x, y, cap, h, 0, 0, cs, th, tw, th, 1, 1, 1, 1)) return false
+    if (fw > cap) {
+      if (!rawBlit(g, rl, x + cap, y, fw - cap, h, cs - 1, 0, 2, th, tw, th, 1, 1, 1, 1)) return false
+    }
+    return true
   }
 
   // 가는 구분선 — 옅은 흰 선 + 가운데 골드 다이아몬드
@@ -1290,8 +1328,8 @@
       var sh = Number(scr.height)
       if (!(sh > 0) || sh >= 276) return
       var top = Number(scr.getGuiTop())
-      // 프레임 위끝(top-49)이 2 이상, 아래끝(top-49+268)이 sh-2 이하가 되게
-      var want = Math.min(top, sh - 2 - 268 + INV_TOP)
+      // 프레임 위끝(top-INV_TOP)이 2 이상, 아래끝(top-INV_TOP+INV_H)이 sh-2 이하가 되게
+      var want = Math.min(top, sh - 2 - INV_H + INV_TOP)
       if (want < 40) want = 40
       if (want >= top) return
       scr.topPos = want
@@ -2061,12 +2099,13 @@
 
   // ══════════════════════════════════════════════
   // 인벤토리 확장 창 — 바닐라 176x166 슬롯은 바깥 4면만 감싼다.
-  //   좌우 +6 · 위 +67 · 아래 +53 → 창 188 x 286 (v19.2: 정렬 바 18px 추가 · 아래끝은 예전 그대로 219)
+  //   좌우 +6 · 위 +54 · 아래 +53 → 창 188 x 273 (v20.1: 머리띠 28 + 정렬 세그먼트 14 · 아래끝은 예전 그대로 219)
   //   슬롯 이동이 실패한 폴백에서는 옛 위 +38 · 아래 +14 (창 188 x 218) 그대로 둔다.
   //   왼쪽 큰 탭 줄을 이 프레임에 맞춰 붙인다 (invDock — 프레임 위끝에 맞춰 시작).
   var INV_SIDE = 6
-  var INV_TOP = 67
+  var INV_TOP = 54
   var INV_BOT = 53
+  var INV_H = 166 + INV_TOP + INV_BOT
 
   function invFrameGeom(geo) {
     var topPad0 = invLayoutOk ? INV_TOP : 38
@@ -2095,14 +2134,24 @@
 
   // 창 본체와 카드·홈은 drawInvWindow 가 한 번에 그린다 (v18).
 
+  // 머리띠 세로 기준(hy) — 위 띠(topPad) 안에서 머리띠(문장·이름·프로필 > / 생활 Lv · 게이지)와
+  //   정렬 세그먼트가 한 덩어리로 붙어 보이게 한다.
+  //   머리띠 그림 = hy+4 .. hy+31 (28px) · 정렬 세그먼트 = hy+34 .. hy+48 (14px)
+  //   · topPad 54 (기본): hy 2 → 머리띠 6..33 · 세그먼트 36..50 · 카드 위 4px
+  //   · topPad 50~53 (작은 화면): hy 0~1 → 세그먼트가 34..48 에 붙고 카드 위 2~4px
+  //   · topPad < 50: 세그먼트를 숨기고 머리띠만 위 띠 가운데
+  function invHeadY(f) {
+    var tp = Number(f && f.topPad) || 0
+    if (tp >= SORTBAR_MIN_TOP) return Math.max(0, Math.min(2, tp - 52))
+    return Math.max(0, Math.round((tp - 28) / 2) - 4)
+  }
+
   // 머리띠 (v18) — ① 문장 · 이름 · 프로필 > ② 생활 Lv N · 진행 게이지
   function drawInvHeader(g, font, f, lx, ty, hov) {
     var total = barInfo ? (Number(barInfo.total) || 0) : 0
     var maxLv = S.SKILLS.length * S.MAX_LEVEL
     var pct = maxLv > 0 ? Math.round(total * 100 / maxLv) : 0
-    // v19.2 — 정렬 바(아래 18px)를 뺀 나머지 위 띠 안에서 머리띠를 가운데 정렬한다
-    var headPad = (f.topPad >= 56) ? (f.topPad - 20) : f.topPad
-    var hy = Math.max(0, Math.round((headPad - 36) / 2))
+    var hy = invHeadY(f)
     var right = '프로필 >'
     var rx = f.x + f.w - 12 - font.width(right)
     txIcon(g, 'crest', f.x + 20, f.y + hy + 12, 16)
@@ -2232,58 +2281,75 @@
     }
   }
 
-  // ── 장비 정렬 칩 (v19.2) — 머리띠 아래·소지품 판 위 전폭 한 줄 ──
-  //   [기본정렬] [등급순] [레벨순] 원클릭 → life:sort_inv { mode } (서버가 메인 가방 9~35만 정렬)
-  //   칩 안: 왼쪽 색 띠(모드 구분) + 이름. 호버 시 민트 칩 + 최상단 툴팁(기존 정렬 버튼과 같은 방식).
+  // ── 장비 정렬 세그먼트 (v20.1) — 머리띠 바로 아래 · 카드 바로 위 한 줄 ──
+  //   [기본정렬 | 등급순 | 레벨순] 원클릭 → life:sort_inv { mode } (서버가 메인 가방 9~35만 정렬)
+  //   v19.2 의 칩 3개(색 띠 + 밝은 테두리 + 16px 버튼)를 «옵시디언 유리 캡슐 하나(138×14) + 1px 구분선»
+  //   으로 합쳤다 — 모노 다크 글래스 톤(에메랄드 = 호버·강조)에 맞추고 머리띠와 한 덩어리로 붙인다.
+  //   호버한 칸: 옅은 에메랄드 유리 + 아래 1px 에메랄드 선 + 글자 emeraldHi · 툴팁은 예전 그대로(z=500).
   var SORT_CHIPS = [
-    { mode: 'default', label: '기본정렬', tip: '기본정렬 — 종류·이름 순으로 정리',
-      accent: (0xFFB98A54 | 0), accentHi: (0xFFE3C48E | 0) },
-    { mode: 'grade', label: '등급순', tip: '등급순 — 장비 등급·강화 높은 순',
-      accent: (0xFFF0C878 | 0), accentHi: (0xFFFFE4A5 | 0) },
-    { mode: 'level', label: '레벨순', tip: '레벨순 — 필요 레벨(Lv.N) 높은 순',
-      accent: (0xFF7CC8FF | 0), accentHi: (0xFFBEE7FF | 0) }
+    { mode: 'default', label: '기본정렬', tip: '기본정렬 — 종류·이름 순으로 정리' },
+    { mode: 'grade', label: '등급순', tip: '등급순 — 장비 등급·강화 높은 순' },
+    { mode: 'level', label: '레벨순', tip: '레벨순 — 필요 레벨(Lv.N) 높은 순' }
   ]
-  var SORTBAR_X = 8
-  var SORTBAR_W = 162
-  var SORTBAR_H = 16
-  var SORTBAR_GAP = 2
-  var SORTBAR_MIN_TOP = 56
+  // 칸 너비 — 글자 폭(기본정렬 36 · 등급순 27 · 레벨순 27) + 좌우 여백 8px 씩 · 합 138
+  var SORT_SEG = [52, 43, 43]
+  var SORTBAR_W = 138
+  var SORTBAR_H = 14
+  var SORTBAR_MIN_TOP = 50
+  var SORTBAR_YOFF = 34 // 머리띠 기준 hy + 34 (머리띠 그림 아래 3px)
 
   function sortBarShown(f) {
     return Boolean(f && f.topPad >= SORTBAR_MIN_TOP)
   }
 
-  // 정렬 바 위치 — 소지품 판 위 2px (바닐라 좌표 기준 geo.top - 18 .. geo.top - 2)
+  // 세그먼트 위치 — 프레임 가로 가운데 · 위 띠 안 머리띠 바로 아래
   function sortChipRects(geo, f) {
     var out = []
     if (!sortBarShown(f)) return out
-    var n = SORT_CHIPS.length
-    var w = Math.floor((SORTBAR_W - SORTBAR_GAP * (n - 1)) / n)
-    var totalW = w * n + SORTBAR_GAP * (n - 1)
-    var x0 = geo.left + SORTBAR_X + Math.floor((SORTBAR_W - totalW) / 2)
-    var y0 = geo.top - SORTBAR_H - 2
-    for (var i = 0; i < n; i++) {
-      out.push({ x: x0 + i * (w + SORTBAR_GAP), y: y0, w: w, h: SORTBAR_H })
+    var x = f.x + Math.floor((f.w - SORTBAR_W) / 2)
+    var y = f.y + invHeadY(f) + SORTBAR_YOFF
+    for (var i = 0; i < SORT_CHIPS.length; i++) {
+      var w = SORT_SEG[i] || 43
+      out.push({ x: x, y: y, w: w, h: SORTBAR_H })
+      x += w
     }
     return out
   }
 
   function drawSortChips(g, font, geo, f, mx, my, areas) {
     var rects = sortChipRects(geo, f)
-    for (var i = 0; i < rects.length; i++) {
+    if (!rects.length) return
+    var i
+    var x0 = rects[0].x
+    var y0 = rects[0].y
+    var last = rects[rects.length - 1]
+    var totalW = last.x + last.w - x0
+    var hovIdx = -1
+    for (i = 0; i < rects.length; i++) {
+      if (hit(mx, my, rects[i].x, rects[i].y, rects[i].w, rects[i].h)) hovIdx = i
+    }
+    // 캡슐 하나 — 옵시디언 유리(chipDark) · 실패 시에만 옅은 테두리 폴백
+    if (!txNine(g, 'chipDark', x0, y0, totalW, SORTBAR_H)) {
+      fillRect(g, x0, y0, totalW, SORTBAR_H, (0x0EFFFFFF | 0))
+      boxBorder(g, x0, y0, totalW, SORTBAR_H, (0x29FFFFFF | 0))
+    }
+    // 호버한 칸 — 옅은 에메랄드 유리 + 아래 1px 에메랄드 선 (둥근 끝 칸은 모서리 안쪽으로 1px 들인다)
+    if (hovIdx >= 0) {
+      var hr = rects[hovIdx]
+      var hiL = hr.x + (hovIdx === 0 ? 2 : 1)
+      var hiR = hr.x + hr.w - (hovIdx === rects.length - 1 ? 2 : 1)
+      if (hiR - hiL > 2) {
+        fillRect(g, hiL, y0 + 1, hiR - hiL, SORTBAR_H - 2, (0x1F34D399 | 0))
+        fillRect(g, hiL, y0 + SORTBAR_H - 3, hiR - hiL, 1, TH.emeraldHi)
+      }
+    }
+    for (i = 0; i < rects.length; i++) {
       var r = rects[i]
       var ch = SORT_CHIPS[i]
-      var hov = hit(mx, my, r.x, r.y, r.w, r.h)
-      if (!txNine(g, hov ? 'chipMint' : 'chipDark', r.x, r.y, r.w, r.h)) {
-        fillRect(g, r.x, r.y, r.w, r.h, hov ? (0x2934D399 | 0) : (0x0EFFFFFF | 0))
-        boxBorder(g, r.x, r.y, r.w, r.h, hov ? (0x9A6EE7B7 | 0) : (0x29FFFFFF | 0))
-      }
-      // 왼쪽 색 띠 — 기본(브론즈) · 등급(골드) · 레벨(스카이)
-      fillRect(g, r.x + 4, r.y + 4, 3, r.h - 8, hov ? ch.accentHi : ch.accent)
-      fillRect(g, r.x + 5, r.y + 4, 1, r.h - 8, (0x66FFFFFF | 0))
+      if (i > 0) fillRect(g, r.x - 1, y0 + 3, 1, SORTBAR_H - 6, (0x33FFFFFF | 0))
       var tw = font.width(ch.label)
-      var tx = r.x + 8 + Math.max(0, Math.floor((r.w - 10 - tw) / 2))
-      drawStr(g, font, ch.label, tx, r.y + 4, hov ? TH.brassHi : TH.ink, false)
+      var tx = r.x + Math.max(0, Math.floor((r.w - tw) / 2))
+      drawStr(g, font, ch.label, tx, y0 + 3, i === hovIdx ? TH.emeraldHi : TH.inkSoft, false)
       if (areas) areas.push({ x: r.x, y: r.y, w: r.w, h: r.h, fn: makeSortClick(ch.mode) })
     }
   }
@@ -2410,8 +2476,8 @@
       boxBorder(g, f.x, f.y, f.w, f.h, TH.paperEdge)
     }
 
-    // 머리띠 — 문장 · 이름 · 프로필 > / 생활 Lv · 게이지
-    drawInvHeader(g, font, f, lx, ty, hit(mx, my, f.x, f.y, f.w, f.topPad))
+    // 머리띠 — 문장 · 이름 · 프로필 > / 생활 Lv · 게이지 (호버 범위는 정렬 세그먼트 위까지 — v20.1)
+    drawInvHeader(g, font, f, lx, ty, hit(mx, my, f.x, f.y, f.w, invHeadY(f) + 33))
 
     // 안쪽 카드 3장 — 갑옷(card) / 캐릭터(불투명에 가까운 cardHi: 바닐라 미리보기를 가린다) / 장신구(card)
     if (!txNine(g, 'card', lx + CARD_ARMOR.x, ty + CARD_ARMOR.y, CARD_ARMOR.w, CARD_ARMOR.h)) {
@@ -2480,7 +2546,7 @@
     // 보유 금액 — 인벤토리 위 행 왼쪽 / 정렬 버튼 — 명판 오른쪽 같은 행
     drawInventoryMoney(g, font, geo)
     drawSortButtons(g, font, geo, mx, my, areas)
-    // 장비 정렬 칩 3개 — 머리띠 아래·소지품 판 위 전폭 한 줄 (v19.2)
+    // 장비 정렬 세그먼트 — 머리띠 바로 아래 한 줄 (v20.1 — v19.2 칩 3개를 캡슐 하나로)
     drawSortChips(g, font, geo, f, mx, my, areas)
 
     // 제작 날개 — 창 오른쪽 바깥 아래
