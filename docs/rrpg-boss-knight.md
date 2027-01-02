@@ -147,3 +147,14 @@
 - 인게임에서 `mowziesmobs:ferrous_wroughtnaut` 소환·속성 덮어쓰기(`active:1b, alwaysActive:1b`)와 원작 등 뒤 약점 판정, 원작 Mowzie 보스바 숨김(클라 스크립트 배포 후) 실전 확인은 아직 없다.
 - `WroughtnautFxHookMixin` 이 실제 클라에서 적용되는지(클라 animationTick 과 서버 판정 틱의 1틱 차이·핑 지연 포함), C안 팔레트가 어두운 심층암 바닥 위에서 읽히는지 인게임 확인 필요.
 - 커스텀 360° 패턴이 실전에서 원작 AI 공격과 자연스럽게 섞이는지(쿨 12초·8초 체감) 확인 필요.
+
+## 보스 패턴 바닥 장판 3규칙 — 주황(주의 경고) → 빨강(곧 공격) (2027-01-02)
+
+형락님 확정: "주황색은 주의경고 단계 · 빨강은 곧 공격 · 색이 점차 바뀌어야 한다 · 차징형은 안쪽부터 차오르면서 차있는 양에 따라 주황·빨강 · 바로 때리는 건 바로 빨강".
+- `RaksFxRenderer` 공용 램프 `rampWarn(t)`: 0.0 `#FF9A2E`(주황) → 1.0 `#FF2420`(빨강) 연속 보간(중간 점프 0). `warnColor(f, t)` = 예고 ≤300ms(즉시 공격)면 `IMMEDIATE_RED #FF2A22` 고정.
+- ① 즉시 공격(예고 0 또는 ≤300ms): 처음부터 빨강 — Cataclysm tick 2~5(100~250ms) · BL-B 꽃잎 칼날 260ms 비행.
+- ② 즉발형: 전체 판정 영역이 한 번에 깔리고 시간 진행도에 따라 주황 → 빨강 — Cataclysm 8종 `exactTele`, 공허 원작 가시/파도 군집(`vbMergedTele`), 강철 기사 내려찍기·발구르기 예고(`V_SLAM_TELE`·`V_STOMP_TELE`).
+- ③ 차징형: 전체 판정 테두리 먼저 + 안쪽→바깥 차오름 + 차오른 양(진행도)에 따라 주황 → 빨강 — 공허의 개화 `vbWipe`(6초) · VB-2 3×5 `vbRect` · VB-3 3×3 `vbRect` · 포자탄 15×15 `vbSpore` · BL-B `vbLine` · KN-1 돌진 `V_RUSH_TELE` · KN-2 도약 `V_LEAP_TELE` · 사각 타일 `SHAPE_SQUARE`(드래곤·포자) · 원형/링/부채꼴/직선 레거시. `drawSquareTile` 의 조여드는 게이지(S→0.1S)는 안쪽→바깥 차오름으로 교체.
+- 보존: 착탄 섬광(impact) 색 · 안전 구역(청록) · 약점 표시(에메랄드/시안) · 통짜 1장 묶음(`f50734a`) · KN-3/KN-4·원작 360° 바닥 장판 제거(`58c524a`) · 판정·수치·모션·타이밍 100% 무변경(렌더 색/채움만).
+- 파일: `mods-src/raks_mobs/.../client/fx/RaksFxRenderer.java` · `pack/mods/raks_mobs-1.0.0.jar` 재빌드(변경 클래스 1개). KubeJS 서버/클라 스크립트 무변경.
+- 검증: `boss_telegraph_3rules_qa/verify.py` → ALL PASS (JVM 실측 70/70 · 기존 MergedProbe 36/36 회귀 · `audit_qa/run_all.py` 9/9) · 프리뷰 `downloads/boss_telegraph_3rules_preview.png`.

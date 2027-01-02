@@ -474,16 +474,17 @@ public final class RaksFxRenderer {
      */
     private static void drawCircleTile(MultiBufferSource.BufferSource bs, Matrix4f m,
                                        float x, float y, float z, float R, int col, float t,
-                                       boolean aim, boolean locked) {
+                                       boolean aim, boolean locked, int wc) {
         if (R <= 0.01F) return;
         VertexConsumer vc = bs.getBuffer(type(TEX_CIRCLE));
         VertexConsumer vr = bs.getBuffer(type(TEX_RING));
-        int accent = aim ? 0xFFE07A : lighten(col, 0.58F);
-        int fillBright = aim ? lighten(col, 0.30F) : accent;
+        // ③ 차징형 — 전체 원 테두리 먼저 · 안쪽→바깥 차오름 · 차오른 양(진행도)에 따라 주황 → 빨강
+        int accent = mixCol(wc, 0xFFFFFF, 0.38F);
+        int fillBright = mixCol(wc, 0xFFFFFF, 0.22F);
         int segs = rimSegs(R);
         float rim = Math.max(0.10F, Math.min(0.42F, R * 0.045F));
         // 1) 위험 영역 바탕 — 안쪽 전체가 위험임을 처음부터 보여 준다
-        discRot(vc, m, x, y + 0.10F, z, R, 0F, col, (int) ((0.32F + 0.20F * t) * 255F));
+        discRot(vc, m, x, y + 0.10F, z, R, 0F, wc, (int) ((0.32F + 0.20F * t) * 255F));
         // 2) 어두운 대비 밴드 — 밝은 테두리가 어두운 아레나 바닥에서 확 뜨게
         ringBand(vr, m, x, y + 0.12F, z, Math.max(0.05F, R * 0.84F), R * 1.08F, segs, 0x120812, 150, 0F);
         // 3) 또렷한 외곽 테두리 (고채도 · 고휘도) — t=0 부터 항상 꽉 차게
@@ -491,14 +492,14 @@ public final class RaksFxRenderer {
         // 4) 안쪽에서 바깥으로 차오르는 타이머 게이지
         float fillR = R * Math.max(0.04F, Math.min(1F, t));
         discRot(vc, m, x, y + 0.16F, z, fillR, 0F, fillBright, (int) ((0.48F + 0.40F * t) * 255F));
-        discRot(vc, m, x, y + 0.17F, z, fillR * 0.96F, 0F, col, (int) ((0.24F + 0.24F * t) * 255F));
-        // 5) 진행 선단 링 — 차오르는 경계를 하얗게 강조
-        ringBand(vr, m, x, y + 0.18F, z, Math.max(0.0F, fillR - Math.max(0.10F, R * 0.055F)), fillR, segs, 0xFFF6E8, (int) (145F + 100F * t), 0F);
+        discRot(vc, m, x, y + 0.17F, z, fillR * 0.96F, 0F, wc, (int) ((0.24F + 0.24F * t) * 255F));
+        // 5) 진행 선단 링 — 차오르는 경계를 밝게 강조
+        ringBand(vr, m, x, y + 0.18F, z, Math.max(0.0F, fillR - Math.max(0.10F, R * 0.055F)), fillR, segs, mixCol(wc, 0xFFFFFF, 0.72F), (int) (145F + 100F * t), 0F);
         if (aim) {
-            // 6) 조준 포격 — 황금 이중 링 + 고정(locked) 맥박
+            // 6) 조준 포격 — 이중 링 + 고정(locked) 맥박
             float lockPulse = locked ? (0.62F + 0.38F * (float) Math.sin(t * 30F)) : (0.42F + 0.30F * t);
-            ringBand(vr, m, x, y + 0.19F, z, R * 0.60F, R * 0.70F, segs, 0xFFE07A, (int) (245F * Math.max(0.25F, lockPulse)), 0F);
-            ringBand(vr, m, x, y + 0.20F, z, Math.max(0.02F, R * 0.95F), R * 1.02F, segs, 0xFFE9A8, 240, 0F);
+            ringBand(vr, m, x, y + 0.19F, z, R * 0.60F, R * 0.70F, segs, mixCol(wc, 0xFFFFFF, 0.55F), (int) (245F * Math.max(0.25F, lockPulse)), 0F);
+            ringBand(vr, m, x, y + 0.20F, z, Math.max(0.02F, R * 0.95F), R * 1.02F, segs, mixCol(wc, 0xFFFFFF, 0.65F), 240, 0F);
         }
     }
 
@@ -550,8 +551,8 @@ public final class RaksFxRenderer {
         camQuad(mote, m, px, py, pz, cr, cu, orb * 2.6F, orb * 2.6F, 0F, accent, 92);
         camQuad(mote, m, px, py, pz, cr, cu, orb * 1.35F, orb * 1.35F, 0F, col, 205);
         camQuad(mote, m, px, py, pz, cr, cu, orb * 0.55F, orb * 0.55F, 0F, 0xFFFFFF, 248);
-        // 바닥 고대비 장판 (조준은 황금 링 + 고정 맥박)
-        drawCircleTile(bs, m, x, y, z, R, col, t, aim, f.locked);
+        // 바닥 고대비 장판 (조준은 이중 링 + 고정 맥박 · 색은 3규칙 경고 램프)
+        drawCircleTile(bs, m, x, y, z, R, col, t, aim, f.locked, warnColor(f, t));
     }
 
     // ── 2026-12-25 사각형 격자 예고 장판 · 수직 빛기둥 헬퍼 ───────────────
@@ -589,40 +590,49 @@ public final class RaksFxRenderer {
     }
 
     /**
-     * 정사각 격자 예고 타일 — 깔끔한 이중 사각 테두리(바깥=accent, 안쪽 얇은 선) + 안으로 조여드는 사각 게이지.
-     *  · mode 0 = 광역(호박/금) · 1 = 조준(진홍 + 잠금 시 맥박) · 2 = 안전(청록)
-     *  · 바탕은 어두운 대비 밴드 → 타일 영역을 메인 색으로 옅게 깔고, 게이지가 S→0.10S 로 조여든다.
-     *  · 모두 y+0.10~0.19 로 띄워 z-fighting 없음.
+     * 정사각 격자 예고 타일 — 2027-01-02 형락님 3규칙:
+     *  · mode 2 = 안전(청록 고정 — 공격 장판이 아님)
+     *  · mode 0/1(위험·조준) = ③ 차징형: 전체 판정 테두리(S)를 먼저 보여 주고,
+     *    안쪽→바깥으로 차오르며(wc = 진행도에 따른 주황 → 빨강) 선단 밝은 프레임으로 경계를 표시.
+     *    즉시 공격(≤300ms)은 호출부가 넘긴 wc 가 처음부터 빨강.
+     *  · 모두 y+0.10~0.20 로 띄워 z-fighting 없음.
      */
     private static void drawSquareTile(MultiBufferSource.BufferSource bs, Matrix4f m,
-                                       float x, float y, float z, float S, int col, int accent, float t, int mode) {
+                                       float x, float y, float z, float S, int col, int accent, float t, int mode, int wc) {
         if (S <= 0.05F) return;
         VertexConsumer vf = bs.getBuffer(type(TEX_SQ_FILL));
         VertexConsumer vr = bs.getBuffer(type(TEX_SQ_FRAME));
         boolean aim = (mode == 1);
         boolean safe = (mode == 2);
-        int line = accent != 0 ? accent : (aim ? 0xFFE07A : (safe ? 0x9BFFF4 : 0xFFC23A));
         float pulse = 1F;
         if (aim && t > 0.72F) pulse = 0.68F + 0.32F * (float) Math.sin(t * 46F);
         // 1) 어두운 대비 밴드 (타일 전체 + 약간 외곽) — 밝은 테두리가 어두운 바닥에서 확 뜨게
         flatQuad(vf, m, x, y + 0.10F, z, S + 0.10F, S + 0.10F, 0x0B0610, 165);
-        // 2) 위험/안전 영역 옅게 채움
-        flatQuad(vf, m, x, y + 0.12F, z, S, S, col, (int) ((safe ? 0.30F : 0.24F + 0.14F * t) * 255F));
-        // 3) 바깥 고정 테두리 (이중 프레임 — 바깥 굵게 + 안쪽 얇은 선은 텍스쳐에 포함)
-        frameQuad(vr, m, x, y + 0.15F, z, S, line, (int) ((230F + 25F * t) * pulse));
-        // 4) 안쪽 얇은 보조 프레임 (S*0.90)
-        frameQuad(vr, m, x, y + 0.16F, z, S * 0.90F, lighten(line, 0.32F), (int) (120F * pulse));
-        // 5) 조여드는 사각 게이지 — S → 0.10S, 메인 색 프레임 + 내부 옅은 채움
-        float tt = 1F - (1F - clamp01(t)) * (1F - clamp01(t));
-        float g = S * (1.0F - 0.90F * tt);
-        if (g > 0.08F) {
-            flatQuad(vf, m, x, y + 0.17F, z, g, g, col, (int) ((0.30F + 0.42F * t) * 255F));
-            frameQuad(vr, m, x, y + 0.18F, z, g, col, (int) (245F * pulse));
-            // 진행 선단 밝은 사각 링
-            frameQuad(vr, m, x, y + 0.19F, z, g * 0.94F, safe ? 0xEFFFFC : (aim ? 0xFFE9A8 : 0xFFF3D0), (int) (130F + 110F * t * pulse));
+        if (safe) {
+            // 안전 구역 — 청록 고정 (기존 그대로 · 공격 장판 아님)
+            int line = accent != 0 ? accent : 0x9BFFF4;
+            flatQuad(vf, m, x, y + 0.12F, z, S, S, col, (int) (0.30F * 255F));
+            frameQuad(vr, m, x, y + 0.15F, z, S, line, 230);
+            frameQuad(vr, m, x, y + 0.16F, z, S * 0.90F, lighten(line, 0.32F), 120);
+            flatQuad(vf, m, x, y + 0.17F, z, S * 0.88F, S * 0.88F, col, (int) (0.34F * 255F));
+            frameQuad(vr, m, x, y + 0.19F, z, S * 0.88F, 0xEFFFFC, 200);
+            frameQuad(vr, m, x, y + 0.20F, z, Math.max(0.16F, S * 0.10F), 0xB8FFFA, 235);
+            return;
         }
-        // 6) 중심 십자 표식
-        frameQuad(vr, m, x, y + 0.20F, z, Math.max(0.16F, S * 0.10F), safe ? 0xB8FFFA : 0xFFF6E0, 235);
+        int line = mixCol(wc, 0xFFFFFF, 0.30F + 0.30F * t);
+        // 2) 전체 판정 테두리 — 처음부터 정확히 S (차징형: 테두리를 먼저 정확히 보여 준다)
+        frameQuad(vr, m, x, y + 0.15F, z, S, line, (int) ((230F + 25F * t) * pulse));
+        frameQuad(vr, m, x, y + 0.16F, z, S * 0.90F, mixCol(wc, 0xFFFFFF, 0.55F), (int) (120F * pulse));
+        // 3) 안쪽 → 바깥으로 차오르는 채움 (진행도 t · 색은 차오른 양에 따라 주황 → 빨강)
+        float tt = 1F - (1F - clamp01(t)) * (1F - clamp01(t));
+        float g = S * 0.88F * Math.max(0.05F, tt);
+        flatQuad(vf, m, x, y + 0.17F, z, g, g, wc, (int) ((0.30F + 0.36F * t) * 255F * pulse));
+        flatQuad(vf, m, x, y + 0.175F, z, g * 0.60F, g * 0.60F, mixCol(wc, 0xFFFFFF, 0.22F), (int) ((0.20F + 0.22F * t) * 255F * pulse));
+        frameQuad(vr, m, x, y + 0.18F, z, g, wc, (int) (245F * pulse));
+        // 진행 선단 밝은 사각 링
+        frameQuad(vr, m, x, y + 0.19F, z, g * 0.94F, mixCol(wc, 0xFFFFFF, 0.55F), (int) (130F + 110F * t * pulse));
+        // 4) 중심 십자 표식
+        frameQuad(vr, m, x, y + 0.20F, z, Math.max(0.16F, S * 0.10F), mixCol(wc, 0xFFFFFF, 0.65F), 235);
     }
 
     /** 수직 빛기둥 낙하 — 하늘에서 타일 중앙으로 굵고 선명한 빛기둥이 꽂힌다 + 바닥 사각 섬광. */
@@ -1048,7 +1058,7 @@ public final class RaksFxRenderer {
         int col = f.color;
         switch (f.shape) {
             case RaksFx.SHAPE_CIRCLE: {
-                drawCircleTile(bs, m, x, y, z, (float) f.r, col, t, false, false);
+                drawCircleTile(bs, m, x, y, z, (float) f.r, col, t, false, false, warnColor(f, t));
                 break;
             }
             case RaksFx.SHAPE_SAFE: {
@@ -1068,16 +1078,17 @@ public final class RaksFxRenderer {
                 VertexConsumer vc = bs.getBuffer(type(TEX_RING));
                 float rOut = (float) f.r, rIn = (float) Math.max(0.0, f.inner);
                 float rim = Math.max(0.12F, Math.min(0.5F, rOut * 0.035F));
-                int acc = lighten(col, 0.58F);
+                int wc = warnColor(f, t);
+                int acc = mixCol(wc, 0xFFFFFF, 0.38F);
                 // 바탕 밴드
-                ringBand(vc, m, x, y + 0.10F, z, rIn, rOut, 56, col, (int) ((0.26F + 0.18F * t) * 255F), 0F);
+                ringBand(vc, m, x, y + 0.10F, z, rIn, rOut, 56, wc, (int) ((0.26F + 0.18F * t) * 255F), 0F);
                 // 어두운 대비 + 고채도 안팎 테두리
                 ringBand(vc, m, x, y + 0.12F, z, Math.max(0.0F, rIn - rim), Math.min(rOut, rIn + rim), 56, 0x140A18, 140, 0F);
                 ringBand(vc, m, x, y + 0.13F, z, rIn, Math.min(rOut, rIn + rim), 56, acc, 235, 0F);
                 ringBand(vc, m, x, y + 0.13F, z, Math.max(rIn, rOut - rim), rOut, 56, acc, 235, 0F);
                 // 안쪽 경계 → 바깥쪽 경계로 차오르는 타이머
                 float rCur = rIn + (rOut - rIn) * Math.max(0.03F, t);
-                ringBand(vc, m, x, y + 0.15F, z, rIn, Math.max(rIn + 0.001F, rCur), 56, acc, (int) ((0.46F + 0.34F * t) * 255F), 0F);
+                ringBand(vc, m, x, y + 0.15F, z, rIn, Math.max(rIn + 0.001F, rCur), 56, mixCol(wc, 0xFFFFFF, 0.22F), (int) ((0.46F + 0.34F * t) * 255F), 0F);
                 break;
             }
             case RaksFx.SHAPE_CONE: {
@@ -1085,9 +1096,10 @@ public final class RaksFxRenderer {
                 VertexConsumer vl = bs.getBuffer(type(TEX_LINE));
                 float R = (float) f.r;
                 float dir = (float) f.dirRad, half = (float) f.halfRad;
-                int acc = lighten(col, 0.58F);
+                int wc = warnColor(f, t);
+                int acc = mixCol(wc, 0xFFFFFF, 0.38F);
                 // 바탕 부채꼴
-                fan(vc, m, x, y + 0.10F, z, R, 0F, dir, half, col, (int) ((0.26F + 0.18F * t) * 255F));
+                fan(vc, m, x, y + 0.10F, z, R, 0F, dir, half, wc, (int) ((0.26F + 0.18F * t) * 255F));
                 // 고대비 외곽 호 테두리 + 두 변
                 fan(vc, m, x, y + 0.12F, z, R, R * 0.92F, dir, half, acc, (int) (205F + 50F * t));
                 float edgeW = Math.max(0.08F, R * 0.016F);
@@ -1095,22 +1107,23 @@ public final class RaksFxRenderer {
                 lineQuad(vl, m, x, y + 0.13F, z, dir + half, 0F, R, edgeW, acc, 230, 0F, 1F);
                 // 안쪽 → 바깥으로 차오르는 게이지 (같은 텍스처를 진행 반경만큼 키워 그린다)
                 float fillR = R * Math.max(0.04F, t);
-                fan(vc, m, x, y + 0.15F, z, fillR, 0F, dir, half, acc, (int) ((0.46F + 0.36F * t) * 255F));
-                fan(vc, m, x, y + 0.16F, z, fillR * 0.94F, 0F, dir, half, col, (int) ((0.26F + 0.26F * t) * 255F));
+                fan(vc, m, x, y + 0.15F, z, fillR, 0F, dir, half, mixCol(wc, 0xFFFFFF, 0.22F), (int) ((0.46F + 0.36F * t) * 255F));
+                fan(vc, m, x, y + 0.16F, z, fillR * 0.94F, 0F, dir, half, wc, (int) ((0.26F + 0.26F * t) * 255F));
                 break;
             }
             case RaksFx.SHAPE_LINE: {
                 VertexConsumer vc = bs.getBuffer(type(TEX_LINE));
                 float L = (float) f.r;
                 float w = (float) (f.w > 0.0 ? f.w : 1.0);
-                int acc = lighten(col, 0.58F);
+                int wc = warnColor(f, t);
+                int acc = mixCol(wc, 0xFFFFFF, 0.38F);
                 // 바탕 차선
-                lineQuad(vc, m, x, y + 0.10F, z, (float) f.dirRad, 0F, L, w * 0.5F, col, (int) ((0.28F + 0.18F * t) * 255F), 0F, 1F);
+                lineQuad(vc, m, x, y + 0.10F, z, (float) f.dirRad, 0F, L, w * 0.5F, wc, (int) ((0.28F + 0.18F * t) * 255F), 0F, 1F);
                 // 고대비 테두리 차선 (텍스처 가장자리가 밝다)
                 lineQuad(vc, m, x, y + 0.13F, z, (float) f.dirRad, 0F, L, w * 0.5F, acc, (int) (185F + 45F * t), 0F, 1F);
                 // 안쪽(시전자) → 바깥으로 차오르는 진행도
                 float d1 = L * Math.max(0.03F, t);
-                lineQuad(vc, m, x, y + 0.16F, z, (float) f.dirRad, 0F, d1, w * 0.5F, 0xFFF3E0, (int) (150F + 95F * t), 0F, d1 / L);
+                lineQuad(vc, m, x, y + 0.16F, z, (float) f.dirRad, 0F, d1, w * 0.5F, mixCol(wc, 0xFFFFFF, 0.30F), (int) (150F + 95F * t), 0F, d1 / L);
                 break;
             }
             case RaksFx.SHAPE_VOLLEY_AIM:
@@ -1119,7 +1132,7 @@ public final class RaksFxRenderer {
                 break;
             }
             case RaksFx.SHAPE_SQUARE: {
-                drawSquareTile(bs, m, x, y, z, (float) f.r, col, f.color2, t, f.kind);
+                drawSquareTile(bs, m, x, y, z, (float) f.r, col, f.color2, t, f.kind, warnColor(f, t));
                 break;
             }
             case RaksFx.SHAPE_BEAM: {
@@ -1150,7 +1163,7 @@ public final class RaksFxRenderer {
                 break;
             }
             case RaksFx.SHAPE_VB_RECT: {
-                drawVbRect(bs, m, x, y, z, (float) f.r, (float) f.w, t);
+                drawVbRect(bs, m, f, x, y, z, (float) f.r, (float) f.w, t);
                 break;
             }
             case RaksFx.IMPACT_VB_RECT: {
@@ -1166,7 +1179,7 @@ public final class RaksFxRenderer {
                 break;
             }
             case RaksFx.SHAPE_VB_LINE: {
-                drawVbLine(bs, m, x, y, z, (float) f.r, (float) Math.max(1.0, f.inner), (float) f.dirRad, t);
+                drawVbLine(bs, m, f, x, y, z, (float) f.r, (float) Math.max(1.0, f.inner), (float) f.dirRad, t);
                 break;
             }
             case RaksFx.SHAPE_VB_BEAM: {
@@ -1178,7 +1191,7 @@ public final class RaksFxRenderer {
                 break;
             }
             case RaksFx.SHAPE_VB_SPORE: {
-                drawVbSpore(bs, m, x, y, z, (float) f.r, t);
+                drawVbSpore(bs, m, f, x, y, z, (float) f.r, t);
                 break;
             }
             case RaksFx.IMPACT_VB_SPORE: {
@@ -1267,21 +1280,39 @@ public final class RaksFxRenderer {
     private static final int BLB_VIOLET = 0xB98CFF;     // BL-B 바이올렛 궤적
     private static final int BLB_HALO = 0x8C5BFF;       // BL-B 광휘
 
-    /** SP-B 독 위험도 색 — 흰색으로 뜨지 않고 초록 형광 유지: 에메랄드 → 라임 → 연노랑 → 밝은 라임. */
-    private static int rampSporeB(float t) {
+    // ════════════════════════════════════════════════════════════════
+    //  2027-01-02 형락님 확정 — 보스 패턴 바닥 장판 3규칙 (색은 주황=주의 경고 → 빨강=곧 공격)
+    //   ① 즉시 공격 (예고 0 또는 극단적으로 짧은 ≤300ms) : 처음부터 빨강
+    //   ② 즉발형 (전체 판정 영역이 한 번에 깔림)          : 전체 영역 색이 진행도에 따라 주황 → 빨강
+    //   ③ 차징형 (안쪽→바깥 차오름)                        : 테두리 먼저 · 차오른 양(진행도)에 따라 주황 → 빨강
+    // ════════════════════════════════════════════════════════════════
+    private static final int WARN_ORANGE = 0xFF9A2E;    // 주의 경고 단계 — 주황
+    private static final int WARN_ORANGE_D = 0xFF7A1E;  // 주황(깊어지는 중)
+    private static final int WARN_ORANGE_R = 0xFF4A1E;  // 주황-빨강 경계
+    private static final int WARN_RED = 0xFF2420;       // 곧 공격 — 빨강
+    private static final int IMMEDIATE_RED = 0xFF2A22;  // 즉시 공격 — 처음부터 빨강
+    private static final float IMMEDIATE_MS = 300F;     // 이 이하 예고는 '즉시 공격'으로 본다
+
+    /** ②③ 공용 경고 램프 — 0.0 주황(주의/경고) → 1.0 빨강(공격 직전). 구간 사이 점프 없는 연속 보간. */
+    private static int rampWarn(float t) {
         float tc = clamp01(t);
-        if (tc < 0.40F) return mixCol(0x3FE08C, 0x9CFF3A, tc / 0.40F);
-        if (tc < 0.75F) return mixCol(0x9CFF3A, 0xC4FF3C, (tc - 0.40F) / 0.35F);
-        return mixCol(0xC4FF3C, 0xE0FF6A, (tc - 0.75F) / 0.25F);
+        if (tc < 0.55F) return mixCol(WARN_ORANGE, WARN_ORANGE_D, tc / 0.55F);
+        if (tc < 0.85F) return mixCol(WARN_ORANGE_D, WARN_ORANGE_R, (tc - 0.55F) / 0.30F);
+        return mixCol(WARN_ORANGE_R, WARN_RED, (tc - 0.85F) / 0.15F);
     }
 
-    /** 위험도 진행 색 — 0.0~0.35 흰노랑→노랑 · 0.35~0.70 노랑→주황 · 0.70~1.0 주황→빨강. */
-    private static int rampRisk(float t) {
-        float tc = clamp01(t);
-        if (tc < 0.35F) return mixCol(0xFFF9D8, 0xFFD84A, tc / 0.35F);
-        if (tc < 0.70F) return mixCol(0xFFD84A, 0xFF8C1E, (tc - 0.35F) / 0.35F);
-        return mixCol(0xFF8C1E, 0xFF2626, (tc - 0.70F) / 0.30F);
+    /** ① 예고가 0 또는 극단적으로 짧은(≤300ms) 즉시 공격 장판인가. (강철 기사는 aux 진행도 사용 — 별도 처리) */
+    private static boolean isImmediateFx(RaksFx.Fx f) {
+        return f != null && f.durNanos <= (long) (IMMEDIATE_MS * 1_000_000.0);
     }
+
+    /** 장판 진행도 t → 경고색 — 즉시 공격은 처음부터 빨강, 그 외 주황 → 빨강. */
+    private static int warnColor(RaksFx.Fx f, float t) {
+        return isImmediateFx(f) ? IMMEDIATE_RED : rampWarn(t);
+    }
+
+    /** 위험도 진행 색 — 3규칙 공용 램프(주황 → 빨강) 별칭. */
+    private static int rampRisk(float t) { return rampWarn(t); }
 
     /**
      * 공허의 꽃 사각 장판(S2-C 코어 플라즈마 버스트) — v3 draw_vb_sqzone_v3.
@@ -1300,8 +1331,8 @@ public final class RaksFxRenderer {
         VertexConsumer vplate = bs.getBuffer(type(TEX_VB_PLATE));
         // 1) 어두운 대비 사각 판 (판정 히트박스)
         flatQuad(vplate, m, x, y + 0.10F, z, S * 1.06F, S * 1.06F, 0x07040C, 195);
-        // 2) 고정 황금 크리스탈 프레임 (ring 텍스처 — 챔퍼 프레임 + 패싯 밴드 + 코너 핀)
-        flatQuad(vring, m, x, y + 0.15F, z, S, S, VB_GOLD, 252);
+        // 2) 고정 크리스탈 프레임 (ring 텍스처 — 챔퍼 프레임 + 패싯 밴드 + 코너 핀) — 경고 램프 색
+        flatQuad(vring, m, x, y + 0.15F, z, S, S, mixCol(rc, 0xFFFFFF, 0.35F), 252);
         // 3) 가운데→바깥 위험도 게이지 — zone 텍스처(자체 크리스탈 프레임 포함)가 커지며 찬다
         float e = 1F - (1F - tc) * (1F - tc);
         float fr = S * 0.90F * Math.max(0.06F, e);
@@ -1310,7 +1341,7 @@ public final class RaksFxRenderer {
         flatQuad(vring, m, x, y + 0.18F, z, fr, fr, mixCol(rc, 0xFFFFFF, 0.55F), (int) (225F * pulse));
         // 5) 중심 표식
         float cw = Math.max(0.18F, S * 0.07F);
-        flatQuad(vplate, m, x, y + 0.20F, z, cw, cw, tc > 0.86F ? 0xFFFFFF : VB_GOLD_HI, 235);
+        flatQuad(vplate, m, x, y + 0.20F, z, cw, cw, tc > 0.86F ? 0xFFFFFF : mixCol(rc, 0xFFFFFF, 0.55F), 235);
     }
 
     // ════════════════════════════════════════════════════════════════
@@ -1439,34 +1470,36 @@ public final class RaksFxRenderer {
      *  S2-C「코어 플라즈마」 팔레트 그대로: 어두운 판 → 황금 프레임(정확히 판정 경계) → 가운데→바깥 위험도 그라데이션
      *  → 진행 선단 밝은 프레임 → 중심 표식. 내부 1×1 격자/체커보드 0.
      */
-    private static void drawVbRect(MultiBufferSource.BufferSource bs, Matrix4f m,
+    private static void drawVbRect(MultiBufferSource.BufferSource bs, Matrix4f m, RaksFx.Fx f,
                                    float x, float y, float z, float halfW, float halfD, float t) {
         if (halfW <= 0.05F || halfD <= 0.05F) return;
         float tc = clamp01(t);
-        int rc = rampRisk(tc);
+        // ③ 차징형 — 전체 테두리 먼저 · 안쪽→바깥 차오름 · 차오른 양(진행도)에 따라 주황 → 빨강
+        int rc = warnColor(f, tc);
+        int edge = mixCol(rc, 0xFFFFFF, 0.35F);
         float pulse = (tc > 0.78F) ? (0.74F + 0.26F * (float) Math.sin(tc * 60F)) : 1F;
         VertexConsumer vs = bs.getBuffer(type(TEX_VB_SOLID));
         VertexConsumer vplate = bs.getBuffer(type(TEX_VB_PLATE));
         float bw = Math.max(0.07F, Math.min(0.22F, Math.min(halfW, halfD) * 0.10F));
         // 1) 어두운 대비 판 (정확히 판정 히트박스)
         flatQuad(vplate, m, x, y + 0.10F, z, halfW, halfD, 0x07040C, 195);
-        // 2) 고정 황금 프레임 (바깥 경계 = 판정 경계 1:1) + 안쪽 얇은 선 + 모서리 핀
-        rectFrameSolid(vs, m, x, y + 0.15F, z, halfW, halfD, bw, VB_GOLD, 252);
-        rectFrameSolid(vs, m, x, y + 0.155F, z, halfW - bw * 1.55F, halfD - bw * 1.55F, bw * 0.32F, VB_GOLD_HI, 170);
-        rectCornerPins(vs, m, x, y + 0.16F, z, halfW, halfD, bw * 1.6F, VB_GOLD_HI, 255);
-        // 3) 가운데→바깥 위험도 게이지 (매끈한 그라데이션 채움 — 격자 0)
+        // 2) 전체 판정 테두리 프레임 (바깥 경계 = 판정 경계 1:1) + 안쪽 얇은 선 + 모서리 핀
+        rectFrameSolid(vs, m, x, y + 0.15F, z, halfW, halfD, bw, edge, 252);
+        rectFrameSolid(vs, m, x, y + 0.155F, z, halfW - bw * 1.55F, halfD - bw * 1.55F, bw * 0.32F, mixCol(rc, 0xFFFFFF, 0.55F), 170);
+        rectCornerPins(vs, m, x, y + 0.16F, z, halfW, halfD, bw * 1.6F, mixCol(rc, 0xFFFFFF, 0.60F), 255);
+        // 3) 가운데→바깥 차오름 게이지 (매끈한 그라데이션 채움 — 격자 0 · 색 = 차오른 양에 따른 주황→빨강)
         float e = 1F - (1F - tc) * (1F - tc);
         float fr = Math.max(0.06F, e);
         float fw = halfW * 0.90F * fr, fd = halfD * 0.90F * fr;
         float mr = (float) Math.sqrt(fw * fw + fd * fd);
         fillRadial(vs, m, y + 0.17F, x - fw, z - fd, x + fw, z + fd, x, z, mr,
-                mixCol(rc, 0xFFFFFF, 0.30F), rc,
+                mixCol(rc, 0xFFFFFF, 0.26F), rc,
                 (int) ((0.80F + 0.18F * tc) * 255F * pulse), (int) ((0.52F + 0.24F * tc) * 255F * pulse));
         // 4) 진행 선단 밝은 프레임
         rectFrameSolid(vs, m, x, y + 0.18F, z, fw, fd, Math.max(0.05F, bw * 0.45F), mixCol(rc, 0xFFFFFF, 0.55F), (int) (225F * pulse));
         // 5) 중심 표식
         float cm = Math.max(0.12F, Math.min(halfW, halfD) * 0.11F);
-        flatQuad(vs, m, x, y + 0.20F, z, cm, cm, tc > 0.86F ? 0xFFFFFF : VB_GOLD_HI, 235);
+        flatQuad(vs, m, x, y + 0.20F, z, cm, cm, tc > 0.86F ? 0xFFFFFF : mixCol(rc, 0xFFFFFF, 0.55F), 235);
     }
 
     /** 공허의 꽃 통짜 사각 착탄 충격파 — 판정 사각형 안에서만 번지고(바깥 경계 1:1) 페이드아웃. */
@@ -1531,7 +1564,8 @@ public final class RaksFxRenderer {
         float maxR = Math.max(0.5F, (float) f.r);
         VertexConsumer vs = bs.getBuffer(type(TEX_VB_SOLID));
         if (!impact) {
-            int rc = rampRisk(tc);
+            // ② 즉발형 — 전체 판정 영역(통짜 군집)이 한 번에 깔리고 시간 진행도에 따라 주황 → 빨강
+            int rc = warnColor(f, tc);
             float pulse = (tc > 0.78F) ? (0.76F + 0.24F * (float) Math.sin(tc * 56F)) : 1F;
             int colIn = mixCol(rc, 0xFFFFFF, 0.26F + 0.10F * tc);
             int aIn = (int) ((0.70F + 0.24F * tc) * 255F * pulse);
@@ -1545,8 +1579,8 @@ public final class RaksFxRenderer {
                 fillRadial(vs, m, y + 0.16F, rects[i] + ox, rects[i + 1] + oz, rects[i + 2] + 1F + ox, rects[i + 3] + 1F + oz,
                         x, z, maxR, colIn, rc, aIn, aOut);
             }
-            // 3) 1:1 바깥 경계선 (황금 → 임박 시 백열)
-            int edgeCol = mixCol(VB_GOLD, 0xFFFFFF, 0.15F + 0.55F * sstep(0.55F, 1F, tc));
+            // 3) 1:1 바깥 경계선 (경고 램프색 → 임박 시 백열)
+            int edgeCol = mixCol(rc, 0xFFFFFF, 0.15F + 0.50F * sstep(0.55F, 1F, tc));
             drawEdgeRuns(vs, m, ox, oz, y + 0.18F, runs, 0.08F, edgeCol, (int) (248F * pulse));
         } else {
             float fade = (float) Math.pow(1F - tc, 1.35F);
@@ -1589,11 +1623,12 @@ public final class RaksFxRenderer {
      *  예고(plate → line 골드 → 연금 → 가운데→양끝 게이지) → 차징하며 양옆으로 조여듬(폭 3.0 → 1.3블록 · hw×(1−0.56·shr))
      *  → 백열 코어 채널(가운데가 가장 뜨겁다 · 0.52/0.17/0.06 halfW) — sim /workspace/blade_vfx_work draw_telegraph → draw_charge.
      */
-    private static void drawVbLine(MultiBufferSource.BufferSource bs, Matrix4f m,
+    private static void drawVbLine(MultiBufferSource.BufferSource bs, Matrix4f m, RaksFx.Fx f,
                                    float x, float y, float z, float halfW, float halfLen, float ang, float t) {
         if (halfW <= 0.05F || halfLen <= 0.1F) return;
         float tc = clamp01(t);
-        int rc = rampRisk(tc);
+        // ③ 차징형 — 전체 밴드 테두리 먼저 · 가운데→양끝 차오름 · 진행도에 따라 주황 → 빨강 (≤300ms 즉시 공격은 처음부터 빨강)
+        int rc = warnColor(f, tc);
         VertexConsumer vplate = bs.getBuffer(type(TEX_VB_PLATE));
         VertexConsumer vline = bs.getBuffer(type(TEX_VB_LINE));
         // 0) 수축·차징 진행도 (0.45 이후 급격히 조여든다) — 폭 3.0 → 1.3블록
@@ -1604,8 +1639,8 @@ public final class RaksFxRenderer {
         float pulse = (ch > 0.05F) ? (0.80F + 0.20F * (float) Math.sin(tc * 64F)) : 1F;
         // 1) 어두운 대비 판 + 원래 폭 외곽 가이드 레일 (차징하며 잔상으로 옅어진다)
         rectQuad(vplate, m, x, y + 0.10F, z, halfW + 0.18F, halfLen + 0.18F, ang, 0x07040C, 190, false);
-        rectQuad(vline, m, x, y + 0.15F, z, halfW, halfLen, ang, VB_GOLD, (int) (252F - 150F * ch), true);
-        rectQuad(vline, m, x, y + 0.16F, z, halfW * 0.88F, halfLen * 0.965F, ang, VB_GOLD_HI, (int) (125F - 70F * ch), true);
+        rectQuad(vline, m, x, y + 0.15F, z, halfW, halfLen, ang, mixCol(rc, 0xFFFFFF, 0.35F), (int) (252F - 150F * ch), true);
+        rectQuad(vline, m, x, y + 0.16F, z, halfW * 0.88F, halfLen * 0.965F, ang, mixCol(rc, 0xFFFFFF, 0.55F), (int) (125F - 70F * ch), true);
         // 2) 가운데→양끝으로 차오르는 위험 게이지
         float e = 1F - (1F - tc) * (1F - tc);
         float lfill = ln * Math.max(0.12F, e);
@@ -1690,11 +1725,13 @@ public final class RaksFxRenderer {
      *  · S = 반폭(블록 · 7.5 = 15×15) · fr = 0.90S·(1−(1−t)²) (S2-C 채움 공식 그대로) · 채움 색은 독 램프(초록 형광 유지).
      *  · 3중 구조: zone(독 웅덩이 격자) / frame(균사 프레임) / pool(보라 해골 독 웅덩이) + 선단 하이라이트 프레임.
      */
-    private static void drawVbSpore(MultiBufferSource.BufferSource bs, Matrix4f m,
+    private static void drawVbSpore(MultiBufferSource.BufferSource bs, Matrix4f m, RaksFx.Fx f,
                                     float x, float y, float z, float S, float t) {
         if (S <= 0.1F) return;
         float tc = clamp01(t);
-        int rc = rampSporeB(tc);
+        // ③ 차징형 — 전체 15×15 테두리 먼저 · 가운데→바깥 차오름 · 차오른 양(진행도)에 따라 주황 → 빨강
+        int rc = warnColor(f, tc);
+        int frameCol = mixCol(rc, 0xFFFFFF, 0.22F);
         float pulse = (tc > 0.78F) ? (0.74F + 0.26F * (float) Math.sin(tc * 60F)) : 1F;
         VertexConsumer vzone = bs.getBuffer(type(TEX_VB_SP_ZONE));
         VertexConsumer vframe = bs.getBuffer(type(TEX_VB_SP_FRAME));
@@ -1702,15 +1739,15 @@ public final class RaksFxRenderer {
         VertexConsumer vplate = bs.getBuffer(type(TEX_VB_PLATE));
         // 1) 어두운 대비 사각 판 (15×15 판정 히트박스)
         flatQuad(vplate, m, x, y + 0.10F, z, S * 1.06F, S * 1.06F, 0x07040C, 195);
-        // 2) 네온 그린 독 균사 프레임 (고정 · 모서리 포자 주머니 · 변 중앙 꼬투리)
-        flatQuad(vframe, m, x, y + 0.15F, z, S, S, SPB_NEON, 245);
-        // 3) 가운데→바깥으로 차오르는 독 웅덩이 격자 (독 램프: 에메랄드→라임→연두→밝은 라임)
+        // 2) 전체 판정 테두리 — 균사 프레임(모서리 포자 주머니 · 변 중앙 꼬투리)을 경고 램프색으로 (처음부터 꼭 차 있음)
+        flatQuad(vframe, m, x, y + 0.15F, z, S, S, frameCol, 245);
+        // 3) 가운데→바깥으로 차오르는 독 웅덩이 격자 — 주황 → 빨강
         float e = 1F - (1F - tc) * (1F - tc);
         float fr = S * 0.90F * Math.max(0.06F, e);
         flatQuad(vzone, m, x, y + 0.17F, z, fr, fr, rc, (int) ((0.70F + 0.26F * tc) * 255F * pulse));
-        // 4) 중심 보라 농축 독 웅덩이 (독 해골&교차뼈) — 초록 위 반투명 보라 → 보라-형광 라임 이중 톤
-        flatQuad(vpool, m, x, y + 0.18F, z, fr * 0.52F, fr * 0.52F, SPB_VIOLET, (int) ((0.62F + 0.30F * tc) * 255F * pulse));
-        // 5) 진행 선단 밝은 프레임 (같은 기하 프레임을 고휘도로 덧칠)
+        // 4) 중심 농축 독 웅덩이 (독 해골&교차뼈) — 독 고유의 보라 기운을 은은하게 섞는다
+        flatQuad(vpool, m, x, y + 0.18F, z, fr * 0.52F, fr * 0.52F, mixCol(rc, SPB_VIOLET, 0.42F), (int) ((0.62F + 0.30F * tc) * 255F * pulse));
+        // 5) 진행 선단 밝은 프레임 (same geometry — 고휘도 덧칠)
         flatQuad(vframe, m, x, y + 0.19F, z, fr, fr, mixCol(rc, 0xFFFFFF, 0.40F), (int) (225F * pulse));
     }
 
@@ -1941,22 +1978,6 @@ public final class RaksFxRenderer {
         }
     }
 
-    /** 「공허의 개화」 초반 램프 — 중심 핑크-마젠타 → 바깥 주황 (u = 충전 반경 대비 0..1). */
-    private static int wpaRampEarly(float u) {
-        float x = clamp01(u);
-        if (x < 0.5F) return mixCol(0xFF7AE6, 0xFF4FD8, x / 0.5F);
-        return mixCol(0xFF4FD8, 0xFF8C2A, (x - 0.5F) / 0.5F);
-    }
-
-    /** 「공허의 개화」 임박 램프 — 중심 백열 → 연노랑 → 주황 → 진홍 → 가장자리 자주 (u = 아레나 반경 대비 0..1). */
-    private static int wpaRampLate(float u) {
-        float x = clamp01(u);
-        if (x < 0.18F) return mixCol(0xFFFFFF, 0xFFF0B0, x / 0.18F);
-        if (x < 0.40F) return mixCol(0xFFF0B0, 0xFF9A3A, (x - 0.18F) / 0.22F);
-        if (x < 0.70F) return mixCol(0xFF9A3A, 0xFF3A3A, (x - 0.40F) / 0.30F);
-        return mixCol(0xFF3A3A, 0xC81E5A, (x - 0.70F) / 0.30F);
-    }
-
     /** 폭발 램프 — 중심 백열 → 밝은 분홍 → 마젠타 → 보라 → 짙은 보라 (u = 아레나 반경 대비 0..1). */
     private static int wpaRampBlast(float u) {
         float x = clamp01(u);
@@ -1969,23 +1990,25 @@ public final class RaksFxRenderer {
 
     /**
      * 공허의 개화 — 예고 6초(120틱) 사각 격자 장판.
-     *  1) 판정 영역(r=32 원) 어두운 바탕 + 전체 옅은 격자 → 2) 중심→바깥 '사각' 확장(√t 면적 선형 · Chebyshev 반경)
-     *  → 3) 충전 영역 색 램프(보라→마젠타→진홍→백열) + 선단 사각 프론트 라인 → 4) 임박 맥박.
+     *  2027-01-02 ③ 차징형 규칙: 전체 판정 테두리(옅은 주황 격자)를 먼저 보여 주고,
+     *  중심→바깥 '사각' 확장(√t 면적 선형 · Chebyshev 반경)으로 차오르며,
+     *  차오른 양(진행도 t)에 따라 색이 주황(주의 경고) → 빨강(공격 직전)으로 변한다.
      *  모든 레이어가 vb_wipe(격자)/vb_wipe_zone(r=32 원) 텍스처 알파로 잘려 판정 경계와 1:1.
      */
     private static void drawVbWipe(MultiBufferSource.BufferSource bs, Matrix4f m,
                                    float x, float y, float z, float S, float t) {
         if (S <= 0.5F) return;
         float tc = clamp01(t);
+        int wc = rampWarn(tc);                         // 차오른 양에 따른 주황 → 빨강
         VertexConsumer vwipe = bs.getBuffer(type(TEX_VB_WIPE));
         VertexConsumer vzone = bs.getBuffer(type(TEX_VB_WIPE_ZONE));
         VertexConsumer vsolid = bs.getBuffer(type(TEX_VB_SOLID));
         float k = sstep(0.30F, 0.82F, tc);
         float pulse = (tc > 0.78F) ? (0.74F + 0.26F * (float) Math.sin(tc * 60F)) : 1F;
-        // 1) 판정 영역 바탕 (r=32 원 · 어두운 보이드) — 바깥 테두리 없음
-        wpaRegion(vzone, m, x, y + 0.10F, z, S, -S, -S, S, S, 0x0B0618, (int) (150F * (0.60F + 0.25F * tc)));
-        // 2) 전체 격자 — 아직 충전되지 않은 영역까지 옅은 보라·금 격자 (r=32 원 안에만)
-        wpaRegion(vwipe, m, x, y + 0.13F, z, S, -S, -S, S, S, mixCol(WPA_VIOLET, WPA_GOLD, 0.28F), (int) (118F * pulse));
+        // 1) 판정 영역 바탕 (r=32 원 · 어두운 바탕) — 바깥 테두리 없음
+        wpaRegion(vzone, m, x, y + 0.10F, z, S, -S, -S, S, S, 0x160A08, (int) (150F * (0.60F + 0.25F * tc)));
+        // 2) 전체 격자 — 아직 차오르지 않은 영역까지 옅은 주황 격자 (전체 판정 테두리 먼저 · r=32 원 안에만)
+        wpaRegion(vwipe, m, x, y + 0.13F, z, S, -S, -S, S, S, mixCol(WARN_ORANGE, 0xFFFFFF, 0.22F), (int) (118F * pulse));
         // 3) 중심→바깥 사각 확장 충전 — 반폭 rc = S·√t (면적 선형 · 컷1 1.5s 에 정확히 절반 폭)
         float g = (float) Math.sqrt(tc);
         float rc = S * Math.max(0.02F, g);
@@ -1993,22 +2016,21 @@ public final class RaksFxRenderer {
             int K = 6;
             for (int i = 0; i < K; i++) {
                 float r0 = rc * i / K, r1 = rc * (i + 1) / K;
-                float um = (i + 0.5F) / K;                     // 충전 반경 대비 비율 (초반 램프)
-                float ul = um * g;                             // 아레나 반경 대비 비율 (임박 램프 · r/S)
-                int col = mixCol(wpaRampEarly(um), wpaRampLate(ul), k);
-                int cFill = mixCol(0x2A0B4E, col, 0.55F * k);
+                float um = (i + 0.5F) / K;                     // 충전 반경 대비 비율
+                int col = mixCol(wc, 0xFFFFFF, 0.12F * (1F - um));   // 안쪽이 아주 약간 밝게 (색은 진행도 램프)
+                int cFill = mixCol(0x2A1206, col, 0.55F * k);
                 wpaSqRing(false, vsolid, m, x, y + 0.155F, z, S, r0, r1, 0F, 0F, 0F, 0F, cFill, (int) ((0.42F + 0.16F * tc) * 255F));
                 wpaSqRing(true, vwipe, m, x, y + 0.175F, z, S, r0, r1, 0F, 0F, 0F, 0F, col, (int) ((0.86F + 0.10F * tc) * 255F * pulse));
             }
             // 임박 — 중심 백열 격자선 (충전 안쪽 45%)
             if (k > 0.02F) {
                 float cr = rc * 0.45F;
-                wpaRegion(vwipe, m, x, y + 0.185F, z, S, -cr, -cr, cr, cr, 0xFFE8C8, (int) (95F * k * pulse));
+                wpaRegion(vwipe, m, x, y + 0.185F, z, S, -cr, -cr, cr, cr, mixCol(wc, 0xFFFFFF, 0.75F), (int) (95F * k * pulse));
             }
             // 4) 선단 사각 프론트 라인 — 지금 차오르는 경계 (판정 경계와 같은 격자 위 · r=32 원 클립)
             float fw = Math.max(0.32F, S * 0.018F);
             float fw2 = fw * 2.6F;
-            int frontCol = mixCol(WPA_GOLD_HI, 0xFFFFFF, 0.30F + 0.35F * k);
+            int frontCol = mixCol(wc, 0xFFFFFF, 0.35F + 0.35F * k);
             wpaSqRing(true, vzone, m, x, y + 0.20F, z, S, Math.max(0F, rc - fw2), rc + fw2, 0F, 0F, 0F, 0F, frontCol, (int) (62F * pulse));
             wpaSqRing(true, vzone, m, x, y + 0.21F, z, S, Math.max(0F, rc - fw), rc + fw, 0F, 0F, 0F, 0F, frontCol, (int) (248F * pulse));
         }
@@ -2188,7 +2210,12 @@ public final class RaksFxRenderer {
         }
     }
 
-    /** 범용 1:1 정확한 피격 칸 (Cataclysm 8종) — 예고(26) / 착탄 섬광(27). 색은 페이로드의 보스 테마 틴트. */
+    /**
+     * 범용 1:1 정확한 피격 칸 (Cataclysm 8종) — 예고(26) / 착탄 섬광(27).
+     *  2027-01-02 3규칙: 예고는 전체 피격 칸이 한 번에 깔리는 ② 즉발형 —
+     *  시간 진행도에 따라 주황(주의 경고) → 빨강(공격 직전). 예고 ≤300ms(즉시 공격)는 처음부터 빨강.
+     *  착탄 섬광(impact)은 기존 보스 테마 색 그대로.
+     */
     private static void drawExactTile(MultiBufferSource.BufferSource bs, Matrix4f m, RaksFx.Fx f, float t,
                                       float x, float y, float z, boolean impact) {
         int region = exactRegionOf(f);
@@ -2199,11 +2226,11 @@ public final class RaksFxRenderer {
         int base = f.color, acc = f.color2;
         if (!impact) {
             float pulse = (tc > 0.78F) ? (0.80F + 0.20F * (float) Math.sin(tc * 56F)) : 1F;
-            float k = sstep(0.50F, 1.0F, tc);
-            int fillCol = mixCol(mixCol(base, acc, 0.30F + 0.30F * tc), 0xFFFFFF, 0.30F * k);
-            int fillA = (int) ((0.24F + 0.34F * tc) * 255F * pulse);
-            int edgeCol = mixCol(acc, 0xFFFFFF, 0.35F + 0.35F * k);
-            int edgeA = (int) ((0.72F + 0.28F * tc) * 255F * pulse);
+            int wc = warnColor(f, tc);
+            int fillCol = mixCol(wc, 0xFFFFFF, 0.05F + 0.08F * tc);
+            int fillA = (int) ((0.30F + 0.34F * tc) * 255F * pulse);
+            int edgeCol = mixCol(wc, 0xFFFFFF, 0.30F + 0.30F * tc);
+            int edgeA = (int) ((0.78F + 0.22F * tc) * 255F * pulse);
             drawExactCells(bs, m, f, x, y, z, (float) f.x, (float) f.z, cells, fillCol, fillA, edgeCol, edgeA);
         } else {
             float fade = (float) Math.pow(1F - tc, 1.5F);
@@ -2215,12 +2242,9 @@ public final class RaksFxRenderer {
         }
     }
 
-    /** 강철 기사 C안 램프 — 백금→황금→앰버→잔불 (예고→임박). */
+    /** 강철 기사 장판 경고 램프 — 2027-01-02 3규칙: 주황(주의/경고) → 빨강(곧 공격) · 진행도 p. */
     private static int knightChargeRamp(float p) {
-        float u = clamp01(p);
-        if (u < 0.35F) return mixCol(KC_GOLD_HI, KC_GOLD, u / 0.35F);
-        if (u < 0.70F) return mixCol(KC_GOLD, KC_AMBER, (u - 0.35F) / 0.35F);
-        return mixCol(KC_AMBER, KC_EMBER, (u - 0.70F) / 0.30F);
+        return rampWarn(p);
     }
 
     /**
@@ -2267,10 +2291,11 @@ public final class RaksFxRenderer {
         if (cells == null || cells.length == 0) return;
         int fillCol, fillA, edgeCol, edgeA;
         if (v == WroughtnautPatterns.V_SLAM_TELE || v == WroughtnautPatterns.V_STOMP_TELE) {
+            // ② 즉발형 — 전체 영역이 한 번에 깔리고 진행도 p 에 따라 주황 → 빨강
             float pulse = (p > 0.80F) ? (0.80F + 0.20F * (float) Math.sin(p * 40F)) : 1F;
             fillCol = knightChargeRamp(p);
             fillA = (int) ((0.24F + 0.36F * p) * 255F * pulse * keep);
-            edgeCol = mixCol(KC_PLATINUM, 0xFFFFFF, 0.25F + 0.45F * p);
+            edgeCol = mixCol(fillCol, 0xFFFFFF, 0.30F + 0.40F * p);
             edgeA = (int) ((0.78F + 0.22F * p) * 255F * pulse * keep);
         } else if (v == WroughtnautPatterns.V_SLAM_IMPACT) {
             float fade = (float) Math.pow(1F - p, 1.4F) * keep;
@@ -2309,7 +2334,7 @@ public final class RaksFxRenderer {
         VertexConsumer vs = bs.getBuffer(type(TEX_VB_SOLID));
         float pulse = (p > 0.80F) ? (0.80F + 0.20F * (float) Math.sin(p * 40F)) : 1F;
         int fillCol = knightChargeRamp(p);
-        int edgeCol = mixCol(KC_PLATINUM, 0xFFFFFF, 0.25F + 0.45F * p);
+        int edgeCol = mixCol(fillCol, 0xFFFFFF, 0.30F + 0.40F * p);
         int edgeA = (int) ((0.78F + 0.22F * p) * 255F * pulse * keep);
         float colHw = 0.5F - 0.04F;     // 프레임 안쪽 채움 반폭
         float th = 0.09F;
@@ -2329,7 +2354,7 @@ public final class RaksFxRenderer {
         // 4) 진행 선단 밝은 바 + 출발 칸 표식 + 머리 화살표
         rotRectSolid(vs, m, x, z, y + 0.18F, 0F, lz1 - 0.06F, colHw * 0.92F, 0.07F, c, s,
                 mixCol(fillCol, 0xFFFFFF, 0.65F), (int) (240F * pulse * keep));
-        rotRectSolid(vs, m, x, z, y + 0.18F, 0F, 0.5F + 0.10F, 0.16F, 0.10F, c, s, KC_GOLD_HI, (int) (225F * keep));
+        rotRectSolid(vs, m, x, z, y + 0.18F, 0F, 0.5F + 0.10F, 0.16F, 0.10F, c, s, mixCol(fillCol, 0xFFFFFF, 0.60F), (int) (225F * keep));
         rotRectSolid(vs, m, x, z, y + 0.17F, 0F, 12.5F - 0.26F, 0.26F, 0.05F, c, s, 0xFFFFFF, (int) (210F * pulse * keep));
     }
 
@@ -2341,12 +2366,12 @@ public final class RaksFxRenderer {
         float pulse = (p > 0.80F) ? (0.80F + 0.20F * (float) Math.sin(p * 40F)) : 1F;
         float bw = Math.max(0.08F, Math.min(0.24F, Math.min(hw, hd) * 0.10F));
         int fillCol = knightChargeRamp(p);
-        int edgeCol = mixCol(KC_PLATINUM, 0xFFFFFF, 0.25F + 0.45F * p);
+        int edgeCol = mixCol(fillCol, 0xFFFFFF, 0.30F + 0.40F * p);
         // 1) 어두운 대비 판 (정확히 판정 히트박스)
         solidRect(vs, m, y + 0.10F, x - hw, z - hd, x + hw, z + hd, 0x120A06, (int) (150F * keep));
-        // 2) 백금 프레임 (바운 경계 1:1) + 모서리 핀
+        // 2) 전체 판정 테두리 프레임 (바운 경계 1:1 · 경고 램프색) + 모서리 핀
         rectFrameSolid(vs, m, x, y + 0.14F, z, hw, hd, bw, edgeCol, (int) ((0.78F + 0.22F * p) * 255F * pulse * keep));
-        rectCornerPins(vs, m, x, y + 0.15F, z, hw, hd, bw * 1.5F, KC_PLATINUM, (int) (240F * pulse * keep));
+        rectCornerPins(vs, m, x, y + 0.15F, z, hw, hd, bw * 1.5F, mixCol(fillCol, 0xFFFFFF, 0.65F), (int) (240F * pulse * keep));
         // 3) 중심→바깥 차징 게이지 (매끈한 그라데이션 — 격자 0)
         float e = 1F - (1F - p) * (1F - p);
         float fr = Math.max(0.08F, e);
@@ -2358,7 +2383,7 @@ public final class RaksFxRenderer {
         // 4) 진행 선단 밝은 프레임 + 중심 표식
         rectFrameSolid(vs, m, x, y + 0.17F, z, fw, fd, Math.max(0.05F, bw * 0.45F), mixCol(fillCol, 0xFFFFFF, 0.55F), (int) (225F * pulse * keep));
         float cm = Math.max(0.12F, Math.min(hw, hd) * 0.12F);
-        solidRect(vs, m, y + 0.18F, x - cm, z - cm, x + cm, z + cm, p > 0.86F ? 0xFFFFFF : KC_GOLD_HI, (int) (235F * keep));
+        solidRect(vs, m, y + 0.18F, x - cm, z - cm, x + cm, z + cm, p > 0.86F ? 0xFFFFFF : mixCol(fillCol, 0xFFFFFF, 0.60F), (int) (235F * keep));
     }
 
     /** KN-1 착탄 1×1 · KN-2 착탄 3×3 — 판정 사각형 안에서만 번지는 통짜 사각 섬광 1장. */
@@ -2395,7 +2420,7 @@ public final class RaksFxRenderer {
         if (!impact) {
             float pulse = (p > 0.80F) ? (0.80F + 0.20F * (float) Math.sin(p * 40F)) : 1F;
             int fillCol = knightChargeRamp(p);
-            int edgeCol = mixCol(KC_PLATINUM, 0xFFFFFF, 0.25F + 0.45F * p);
+            int edgeCol = mixCol(fillCol, 0xFFFFFF, 0.30F + 0.40F * p);
             float rim = Math.max(0.10F, Math.min(0.30F, R * 0.045F));
             // 1) 어두운 대비 원판
             discRot(vc, m, x, y + 0.10F, z, R, 0F, 0x120A06, (int) (150F * keep));
@@ -2409,7 +2434,7 @@ public final class RaksFxRenderer {
             // 4) 진행 선단 밝은 링
             ringBand(vr, m, x, y + 0.18F, z, Math.max(0.0F, fr - Math.max(0.10F, R * 0.055F)), fr, knightCircleSegs(fr), mixCol(fillCol, 0xFFFFFF, 0.60F), (int) (225F * pulse * keep), 0F);
             // 5) 중심 표식
-            discRot(vc, m, x, y + 0.19F, z, Math.max(0.18F, R * 0.09F), 0F, p > 0.86F ? 0xFFFFFF : KC_GOLD_HI, (int) (235F * keep));
+            discRot(vc, m, x, y + 0.19F, z, Math.max(0.18F, R * 0.09F), 0F, p > 0.86F ? 0xFFFFFF : mixCol(fillCol, 0xFFFFFF, 0.60F), (int) (235F * keep));
         } else {
             float fade = (float) Math.pow(1F - p, 1.4F) * keep;
             int a = (int) (250F * fade);
