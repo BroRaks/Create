@@ -1175,7 +1175,8 @@
   var HEADER_H = 16
   var CON_SIZE = CS.CON_SIZE || 48
 
-  function panelRect(s) {
+  // 패널 크기 한계 — panelRect 와 크기조절 드래그가 같은 값을 쓴다
+  function panelBounds(s) {
     var sw = num(s && s.width, 320)
     var sh = num(s && s.height, 240)
     if (sw <= 0 || sh <= 0) { sw = 320; sh = 240 }
@@ -1184,15 +1185,37 @@
     var minH = Math.min(MIN_H, Math.max(40, sh - 22))
     var maxW = Math.max(minW, sw - PANEL_X * 2)
     var maxH = Math.max(minH, sh - 56)
-    var w = clamp(Math.round(num(prefs.panelW, DEF.panelW)), minW, maxW)
-    var h = clamp(Math.round(num(prefs.panelH, DEF.panelH)), minH, maxH)
+    return { sw: sw, sh: sh, minW: minW, minH: minH, maxW: maxW, maxH: maxH }
+  }
+  function panelRect(s) {
+    var b = panelBounds(s)
+    var sw = b.sw, sh = b.sh
+    var w = clamp(Math.round(num(prefs.panelW, DEF.panelW)), b.minW, b.maxW)
+    var h = clamp(Math.round(num(prefs.panelH, DEF.panelH)), b.minH, b.maxH)
     var x = PANEL_X
     if (x + w > sw - 2) x = Math.max(2, sw - 2 - w)
     var bottom = sh - 18
     var y = bottom - h
+    // 명령어 자동완성(/) 띠를 비울 자리가 모자라면 그 동안만 패널을 위로 잠간 늘린다
+    // (저장된 prefs.panelH 는 그대로 — 입력을 끝내면 원래 크기로 돌아온다)
+    try {
+      var sb = suggestionBand(s)
+      if (sb && sb.h > 0) {
+        var needH = sb.h + 70     // 띠 + 최신 1줄(얼굴 22 + 간격 4) 이상은 보이게
+        if (needH > b.maxH) needH = b.maxH
+        if (h < needH) { h = needH; y = bottom - h }
+      }
+    } catch (eBand) {}
     if (y < 4) y = 4
     if (y + h > sh - 2) y = Math.max(2, sh - 2 - h)
     return { x: x, y: y, w: w, h: h, bottom: bottom, sw: sw, sh: sh }
+  }
+  // 한 덩어리 채팅 위젯 바깥 사각형 — 헤더·탭·메시지·입력줄을 모두 감싼다(아래 = 화면 아래 2px)
+  // 스크림 배경은 정확히 이 사각형과 같은 자리에 그린다.
+  function outerPanelRect(s) {
+    var p = panelRect(s)
+    var bottom = p.sh - 2
+    return { x: p.x, y: p.y, w: p.w, h: bottom - p.y, bottom: bottom, p: p }
   }
   function inputGeom(s) {
     var p = panelRect(s)
@@ -1257,6 +1280,78 @@
   function msgArea(s) {
     var p = panelRect(s)
     return { x: p.x + 8, top: p.y + HEADER_H + TAB_ROW_H + 4, w: p.w - 24, h: p.h - HEADER_H - TAB_ROW_H - 10, p: p }
+  }
+  // 실제 텍스트 줄바꿈 폭 — 메시지 영역 폭과 같다 (x: p.x+8 ~ p.x+p.w-16)
+  function chatWidth(s) { return msgArea(s).w }
+
+  // ── 명령어 자동완성(/) 띠 ─────────────────────────────────────
+  //  바닐라 CommandSuggestions 팝업은 입력줄(EditBox) 바로 위에 검은 상자로 떠서(최대 10줄 · 한 줄 12px)
+  //  채팅 로그 자리를 덮었고, 그 위에 다시 그려지던 우리 메시지 줄이 자동완성 글자를 가렸다.
+  //  입력이 '/' 로 시작하면 입력줄 바로 위에 자동완성 전용 띠를 비워 두고, 채팅 로그는 그 위에서만 그린다.
+  var SUGG_ROW_H = 12
+  var SUGG_MAX_ROWS = 10
+  function childNodesOf(node) {
+    var out = []
+    if (!node) return out
+    try {
+      var col = node.getChildren()
+      if (!col) return out
+      var it = col.iterator()
+      var guard = 0
+      while (it.hasNext() && guard < 4096) { out.push(it.next()); guard++ }
+    } catch (eC) {}
+    return out
+  }
+  // '/' 뒤 첫 토큰(명령어 이름)과 맞는 클라이언트 명령어 수. 인자 자리(플레이어 이름 등)처럼 셀 수 없으면 -1.
+  var SUGG_CACHE = { txt: null, rows: -1, at: 0 }
+  function commandSuggestRows(txt) {
+    var tnow = nowMs()
+    if (SUGG_CACHE.txt === txt && tnow - SUGG_CACHE.at < 250) return SUGG_CACHE.rows
+    var rows = -1
+    try {
+      var pl = mc.player
+      var conn = pl ? pl.connection : null
+      if (conn && typeof conn.getCommands === 'function') {
+        var disp = conn.getCommands()
+        var root = disp && typeof disp.getRoot === 'function' ? disp.getRoot() : null
+        if (root) {
+          var body = String(txt).substring(1)
+          if (body.indexOf(' ') >= 0) {
+            rows = -1
+          } else {
+            var tok = body.toLowerCase()
+            var kids = childNodesOf(root)
+            var n = 0
+            for (var i = 0; i < kids.length; i++) {
+              var nm = ''
+              try { nm = String(kids[i].getName() || '') } catch (eN) { nm = '' }
+              if (nm && nm.toLowerCase().indexOf(tok) === 0) n++
+            }
+            rows = n
+          }
+        }
+      }
+    } catch (eS) { rows = -1 }
+    SUGG_CACHE.txt = txt
+    SUGG_CACHE.rows = rows
+    SUGG_CACHE.at = tnow
+    return rows
+  }
+  function suggestionBand(s) {
+    var txt = inputTextOf(s)
+    if (!txt || txt.charAt(0) !== '/') return { active: false, rows: 0, h: 0 }
+    var rows = commandSuggestRows(txt)
+    if (rows < 0) rows = SUGG_MAX_ROWS      // 셀 수 없으면 최대(10줄)로 보수적으로 비워 둔다
+    if (rows > SUGG_MAX_ROWS) rows = SUGG_MAX_ROWS
+    var h = rows > 0 ? rows * SUGG_ROW_H + 4 : 0
+    return { active: true, rows: rows, h: h }
+  }
+  // 메시지가 보이는 높이(자동완성 띠만큼 아래를 비운다)
+  function msgViewH(s, a) {
+    var band = suggestionBand(s)
+    var h = a.h - band.h
+    if (h < 16) h = Math.min(a.h, 16)
+    return h
   }
 
   // ── 열림 줄 레이아웃 ──────────────────────────────────────────
@@ -2642,14 +2737,23 @@
   function drawMessagesOpen(g, font, s, mx, my, tnow, phase) {
     var a = msgArea(s)
     openHits = []
-    var contentW = a.w
-    var ms = maxScroll(font, contentW, a.h)
+    var contentW = chatWidth(s)
+    var viewH = msgViewH(s, a)
+    var viewBottom = a.top + viewH
+    var ms = maxScroll(font, contentW, viewH)
     if (scrollOffset > ms) scrollOffset = ms
     if (scrollOffset < 0) scrollOffset = 0
     var clipped = false
-    try { if (typeof g.enableScissor === 'function') { g.enableScissor(0, a.top - 2, Math.round(a.p.x + a.p.w + 4), Math.round(a.top + a.h + 2)); clipped = true } } catch (eS) {}
+    // 스크롤 클리핑 = 패널 안쪽 정확히 (왼쪽 p.x+2 ~ 오른쪽 p.x+p.w-4 · 위 a.top-2 ~ 아래 viewBottom+2)
+    // 어떤 줄(긴 칭호·닉네임·자동완성 띠 자리 포함)도 패널 밖으로 나가지 못한다.
     try {
-      var bottom = a.top + a.h
+      if (typeof g.enableScissor === 'function') {
+        g.enableScissor(Math.round(a.p.x + 2), Math.round(a.top - 2), Math.round(a.p.x + a.p.w - 4), Math.round(viewBottom + 2))
+        clipped = true
+      }
+    } catch (eS) {}
+    try {
+      var bottom = viewBottom
       var yCursor = bottom + scrollOffset
       var allH = 0
       for (var i = 0; i < arch.length; i++) {
@@ -2677,7 +2781,7 @@
       }
       // 스크롤바 (내용이 넘칠 때만)
       if (ms > 0) {
-        var sh = a.h
+        var sh = viewH
         var barH = Math.max(12, Math.round(sh * sh / (sh + ms)))
         var barY = a.top + Math.round((sh - barH) * (scrollOffset / ms))
         fillRect(g, a.x + a.w + 4, a.top, 1, sh, (0x14FFFFFF | 0))
@@ -2751,20 +2855,25 @@
     try { if (mc.options && mc.options.hideGui) return } catch (eH) {}
     var p = panelRect(s)
     openPanelRect = p
+    var o = outerPanelRect(s)
     var strength = clamp(Number(prefs.opacityOpen) / 100, 0, 1)
     if (strength <= 0.001) return
     if (!TX.tried) txInit()
     var rl = TX.map.scrim
     if (rl) {
-      var sx = p.x - 4
-      var sy = p.y - 8
-      var sw = p.w + 12
-      var shh = p.sh - sy
+      // 스크림 = 채팅 위젯(헤더·탭·메시지·입력줄)과 정확히 같은 사각형 + 2px 페더 여유
+      var sx = o.x - 2
+      var sy = o.y - 2
+      var sw = o.w + 4
+      var shh = o.h + 4
       if (sx < 0) sx = 0
-      if (shh > 0) rawBlit(g, rl, sx, sy, sw, shh, 0, 0, 256, 256, 256, 256, 1, 1, 1, strength)
+      if (sy < 0) sy = 0
+      if (sx + sw > p.sw) sw = p.sw - sx
+      if (sy + shh > p.sh) shh = p.sh - sy
+      if (sw > 0 && shh > 0) rawBlit(g, rl, sx, sy, sw, shh, 0, 0, 256, 256, 256, 256, 1, 1, 1, strength)
     } else {
       // 텍스처가 없으면 반투명 사각형 폴백 (100% 에서 스크림과 같은 최대 진하기)
-      fillRect(g, p.x, p.y, p.w, p.h, withAlpha((0xFF06090E | 0), Math.round(235 * strength)))
+      fillRect(g, o.x, o.y, o.w, o.h, withAlpha((0xFF06090E | 0), Math.round(235 * strength)))
     }
   }
 
@@ -3128,6 +3237,10 @@
     if (!isChat(s)) return
     ensurePrefs()
     fitInputBox(s, 0)
+    // 채팅창이 열려 있는 동안 바닐라 ChatComponent 는 항상 비운다 —
+    // 이벤트를 거치지 않고 바로 addMessage 되는 줄(클라 모드 알림 등)이나
+    // 스크립트 재적용 전의 옛 줄이 우리 패널과 겹쳐 보이지 않게.
+    try { clearVanilla() } catch (eCV) {}
   }) })
 
   // 5) 그리기 — 헤더·탭·메시지·입력줄·팝업 (ScreenEvent$Render$Post)
@@ -3316,11 +3429,11 @@
     if (resizeDrag) {
       var dx = mx - resizeDrag.mx
       var dy = my - resizeDrag.my
-      var p = panelRect(s)
-      var maxW = Math.max(MIN_W, p.sw - PANEL_X * 2)
-      var maxH = Math.max(MIN_H, p.sh - 56)
-      var nw = clamp(Math.round(resizeDrag.w + dx), MIN_W, maxW)
-      var nh = clamp(Math.round(resizeDrag.h + dy), MIN_H, maxH)
+      var bnd = panelBounds(s)
+      // 핸들은 패널의 '오른쪽 위 모서리' — 아래로 끌면 위 모서리가 따라 내려오며 높이가 '줄어든다'
+      // (2027-01-02 수정: 부호가 반대여서 아래로 끌면 오히려 커지며 줄어들지 않던 문제)
+      var nw = clamp(Math.round(resizeDrag.w + dx), bnd.minW, bnd.maxW)
+      var nh = clamp(Math.round(resizeDrag.h - dy), bnd.minH, bnd.maxH)
       prefs.panelW = nw
       prefs.panelH = nh
       try { event.setCanceled(true) } catch (e2) {}
@@ -3363,7 +3476,7 @@
     }
     if (pop) { closePop(); try { event.setCanceled(true) } catch (e1) {}; return }
     var a = msgArea(s)
-    var ms = maxScroll(mc.font, a.w, a.h)
+    var ms = maxScroll(mc.font, chatWidth(s), msgViewH(s, a))
     if (ms <= 0) return
     var step = 22
     scrollOffset = clamp(scrollOffset + (delta > 0 ? step : (delta < 0 ? -step : 0)), 0, ms)
@@ -3461,6 +3574,12 @@
     CLI.inputGeom = inputGeom
     CLI.pop = function () { return pop }
     CLI.panelRect = panelRect
+    CLI.panelBounds = panelBounds
+    CLI.outerPanelRect = outerPanelRect
+    CLI.msgArea = msgArea
+    CLI.chatWidth = chatWidth
+    CLI.suggestionBand = suggestionBand
+    CLI.msgViewH = msgViewH
     CLI.sliderGeom = sliderGeom
     CLI.tabRects = tabRects
     CLI.overlayBox = function () { return overlayBox }

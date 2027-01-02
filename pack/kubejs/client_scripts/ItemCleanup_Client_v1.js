@@ -96,6 +96,21 @@
 
   var mc = null
   try { mc = Java.loadClass('net.minecraft.client.Minecraft').getInstance() } catch (eMc) { mc = null }
+  var ChatScreenCls = null
+  try { ChatScreenCls = Java.loadClass('net.minecraft.client.gui.screens.ChatScreen') } catch (eCs) { ChatScreenCls = null }
+
+  // 채팅창이 열려 있으면 배너를 화면 맨 위 가운데로 옮긴다 (2027-01-02)
+  //   채팅 패널은 왼쪽 아래(위 끝 최소 y=38)를 쓰므로 맨 위 y=4~30 띠는 항상 비어 있다.
+  //   예전에는 아래 가운데(y=sh-82)에 있어 채팅 로그 줄과 겹쳐 채팅 글자에 가려졌다.
+  var TOP_Y_WHEN_CHAT = 4
+  function chatScreenOpen() {
+    try {
+      var s = mc ? mc.screen : null
+      if (!s) return false
+      if (ChatScreenCls) { try { return s instanceof ChatScreenCls } catch (eI) {} }
+      return String(s).indexOf('ChatScreen') >= 0
+    } catch (e) { return false }
+  }
 
   // ══════════════════════════════════════════════
   // 공용 문구 (Shared 우선)
@@ -399,7 +414,7 @@
     if (w > maxTotal) w = maxTotal
     if (w < 20) w = 20
     var x = Math.round((sw - w) / 2)
-    var y = Math.round(sh - TOP_FROM_BOTTOM)
+    var y = chatScreenOpen() ? Math.round(TOP_Y_WHEN_CHAT) : Math.round(sh - TOP_FROM_BOTTOM)
     // HUD 편집(2026-12-30) — 숨김·오프셋·배율. 기본값이면 pose 변환 없음(0px 동일)
     var heOff = null
     if (HudEditApi && typeof HudEditApi.getOffset === 'function') {
