@@ -126,7 +126,7 @@
 - `python3 /workspace/ef_nomove_qa/run_qa.py` (2026-12-31 기준 62/62 — W 규칙 이전 하네스) → 2027-01-02 는 **`python3 /workspace/roll_ef_qa/run_qa.py` 61/61 ALL PASS** (EF 바이트코드 근거 · jar/믹신/브리지 · KubeJS 정적 · **Java 하네스 66/66**: W 없음 수평 0·y 보존 / W 있음 전진 유지 / 로컬·서버·원격 dx·dz 매핑 / DodgeAnimation 통과·배율·y 보존 / 생활월드·몹·안전) + **`python3 /workspace/roll_ef_qa/server_qa.py` 149/149 ALL PASS** (KubeJS QuickJS: Lv.1~5 scale·방향 yaw·tp 없음·폴백 tp·쿨·마나·무적) + `python3 /workspace/mixin_audit_work/audit.py` **27 믹신 문제 0** + `KJ_PACK=/workspace/repo/pack/kubejs python3 /workspace/audit_qa/run_all.py` **9/9 ALL PASS**.
 - **인게임 미검증(서버·클라 재시작 후 실기 필요)**: 모험 월드에서 W 없이 공격 = 제자리 · W 누르고 공격 = 전진 · 구르기/스텝(왼쪽 Alt)이 EF 회피기처럼 4방향으로 굴러가고 Lv.1~5 거리만큼 부드럽게 이동하는지 · 타인 화면 동기화 · 생활 월드 무영향.
 
-## 10) 2027-01-02 회피기 EF 실제 모션 + 공격 W 전진 규칙
+## 10) 2027-01-02 회피기 EF 실제 모션 + 공격 W 전진 규칙 (→ 아래 §11 에서 EF 정식 DodgeSkill 전환으로 대체됨)
 
 > 형락님: **"그리고 구르기가 구르는 모션도없고 그냥 순간이동방식임"** · **"Epic Fight 모드 회피기 처럼 굴러야함"** · **"w누르고 공격하면 공격전진 있어야함"** · `main` only · 릴리즈 태그/`PATCH_NOTES.txt` 무변경.
 
@@ -140,9 +140,47 @@
   - `EpicFightAnimBridge.playDodgeAnimation(player, animId, modelYRot, scale)`: ① `raks_mobs:dodge_motion`(추적자+본인) ② `playAnimationSynchronized(acc, 0f)`(서버 애니 + 추적자 브로드캐스트) ③ `SPAnimatorControl(PLAY, acc, patch, 0f)` 를 본인에게 `PacketDistributor.sendToPlayer` ④ `patch.setModelYRot(rot,true)`(→ `SPModifyPlayerData.setPlayerYRot`, 추적자+본인 · EF `DodgeSkill.executeOnServer` 와 같이 애니메이션 뒤). 모험 월드·생존·비관전·EPICFIGHT 모드·등록 애니메이션만 true.
   - `network/DodgeMotionPayload` (`raks_mobs:dodge_motion` · entityId/scale/durationMs) + `compat/EpicFightDodgeMotion`(클라 entityId 별 배율 · 2.6초 만료) + `RaksMobs.registerPayloads` 등록.
   - `compat/EpicFightAttackNoMove.adjustCoord`: `DodgeAnimation` → 수평 × 배율(y 보존) / `AttackAnimation` → W 누르면 유지·아니면 수평 0 / 그 외 무변경. 믹신 `EpicFightAttackNoMoveMixin` 은 `adjustCoord` 호출로 변경(descriptor 불변).
-- **`server_scripts/RpgSkill_Server_v1.js` `castEvade`**: 방향별 EF ID(roll_forward/backward · step_forward/backward) + `evadeModelYaw`(left −90 · right +90) + `scale = moved ÷ EF 원본거리`(roll_forward 3.52 · roll_backward 3.50 · step_forward 1.342 · step_backward 1.344) → `playDodgeAnimation`. EF 재생 시 서버 tp 없음(`EVADE_TP_PENDING`·`evadeTpTick` 제거). EF 미가동 시 기존 `evadeTeleport` 폴백. 무적·쿨·마나·안전 경로 판정·연출은 그대로.
+- **`server_scripts/RpgSkill_Server_v1.js` `castEvade`**: 방향별 EF ID(roll_forward/backward · step_forward/backward) + `evadeModelYaw`(left −90 · right +90) + `scale = moved ÷ EF 원본거리`(roll_forward 3.52 · roll_backward 3.50 · step_forward 1.342 · step_backward 1.344) → `playDodgeAnimation`. EF 재생 시 서버 tp 없음(`EVADE_TP_PENDING`·`evadeTpTick` 제거). ~~EF 미가동 시 기존 `evadeTeleport` 폴백~~ → **2027-01-02 아래 §11 에서 `evadeTeleport`·`fxEvade` 완전 삭제**. 무적·쿨·마나·안전 경로 판정은 그대로.
 - **`client_scripts/*` 변경 없음** — 회피 발동(왼쪽 Alt → `skilltab:cast` + `dir`) 그대로.
 
 ### 검증
 - `python3 /workspace/roll_ef_qa/run_qa.py` **61/61 ALL PASS** · `python3 /workspace/roll_ef_qa/server_qa.py` **149/149 ALL PASS** · `python3 /workspace/mixin_audit_work/audit.py` **27 믹신 문제 0** · `KJ_PACK=/workspace/repo/pack/kubejs python3 /workspace/audit_qa/run_all.py` **9/9 ALL PASS**.
 - **인게임 미검증**: 서버·클라 `raks_mobs-1.0.0.jar` 교체 + **재시작** 후 확인 필요(위 §9 인게임 목록 + 회피 모션).
+
+
+## 11) 2027-01-02 (1.5.83 피드백) 회피기 = Epic Fight 정식 DodgeSkill 전환 · 파티클·텔레포트 폴백 삭제 · 공허 낙하 가드
+
+> 형락님(1.5.83 인게임): **"구르기가 아직도 스킬로 나간다"** · **"파티클나오면서"** · **"텔레포트해"** · **"구르면 공허아래로도 떨어진다"**
+> → 형락님(방향 전환): **"너왜 Epic Fight 에있는 구르기 안쓰고 직접만들어쓰냐?"** · `main` only · 릴리즈 태그/`PATCH_NOTES.txt` 무변경.
+
+### 1.5.83 에서 스킬(파티클+텔레포트)로 나가고 공허로 떨어지던 원인 (1.5.83 `63d0030` 파일·줄)
+- `pack/kubejs/server_scripts/RpgSkill_Server_v1.js` (1.5.83):
+  - `playEvadeMotion`(1876~1878 부근): `!EPIC_ANIM || typeof EPIC_ANIM.playDodgeAnimation !== 'function'` 이면 **조용히 `false`** · `EPIC_ANIM.playDodgeAnimation(...)` 예외도 `catch (eEfPlay) { return false }` 로 사유를 버렸다.
+  - `castEvade`(1908~1915 부근): `efPlayed = playEvadeMotion(...)`; `if (!efPlayed) { if (!evadeTeleport(...)) return false }` → 브리지가 `false` 를 돌려주면(구버전 jar·브리지 초기화 실패·`evadeAnimId` 가 `''` 등) **곧바로 `evadeTeleport`(서버 `tp`)** 가 실행됐고, 실행 여부와 무관하게 `fxEmit(p, base, 'cast', …)` 가 `RpgSkillFx_Server_v1.js` `fxEvade`(먼지 고리·나선 잔상·RIPTIDE/SWEEP 소리)를 재생했다 → 사용자가 본 "스킬 파티클 + 순간이동".
+  - `evadeTeleport`(1852~1867): `server.runCommandSilent('execute in ' + DIM + ' run tp ' + name + ' x y z yaw pitch')` — **차원이 `kubejs:rrpg` 로 하드코딩**. 보스 차원(`kubejs:rrpg_boss`)에서 구르면 목적지 차원이 `kubejs:rrpg` 로 바뀌어 같은 좌표의 rrpg 쪽(보스 아레나 좌표 — 섬·공허일 수 있음)으로 끌려가 **공허로 떨어졌다**. 또 `castEvade` 의 안전 경로(`isOpenCell`)는 발·머리 칸의 "공기 여부"만 봐서 **바닥이 없는 공허 위 좌표도 통과** → 섬 가장자리를 향한 구르기는 공허 위로 텔레포트했다. EF 모션 경로도 수평 루트 모션이 공허 위로 이동하면 그대로 떨어졌다(지면 검사 없음).
+- 브리지(`EpicFightAnimBridge.playDodgeAnimation`)의 모든 `false` 는 사유 없이 끝났고 로그도 남지 않아 KubeJS 가 왜 폴백으로 갔는지 알 수 없었다.
+
+### 수정 (자작 회피 제거 → EF 정식 DodgeSkill)
+- **`pack/kubejs/server_scripts/RpgSkill_Server_v1.js`**
+  - `castEvade` · `evadeTeleport` · `evadeAnimId/evadeDirOf/evadeDirVec/evadeModelYaw/playEvadeMotion` · `EVADE_EF_ANIM/EVADE_EF_NAT/EVADE_EF_YAW` · `EPIC_ANIM` 로드 전부 **삭제**. `executeSkill` 의 `evade_roll`/`evade_step` 분기는 단축키 발동을 막고 "왼쪽 Alt(Epic Fight 회피 키)로 발동해요" 안내만.
+  - **`syncEvadeEfSkill(p)`** 신설 — EF `EpicFightCapabilities.getServerPlayerPatch(p)` → `patch.getSkill(SkillSlots.DODGE)` → `setSkill(epicfight:roll | epicfight:step | null)` (투자: `raks_skill_lv_evade_roll` ≥1 → roll · `_evade_step` ≥1 → step · 없으면 비움) + `addLearnedSkill` + `SPChangeSkill`(본인 `sendToPlayer(createSyncPacketToLocalPlayer)` · 추적자 `sendToAllPlayerTrackingThisEntity(createSyncPacketToRemotePlayer)`). `applySkillBatch` 성공 직후 · `resetSkills` 직후 · `ServerEvents.tick` 20틱마다(플레이어 전원) 실행.
+  - **`onEfDodgeCast(ev)`** 신설 — `EpicFightEventHooks.Player.CAST_SKILL` 구독자(`JavaAdapter(DefaultEventSubscription)` · 이름 `raks_rrpg_evade_cast` · 우선순위 10 — 생활 월드 차단 `raks_living_dodge_block`(0) 보다 먼저). 서버 패치(`!isLogicalClient`) · `kubejs:rrpg`/`rrpg_boss` · `epicfight:roll`/`epicfight:step` · `ev.isExecutable()` 인 경우에만 동작:
+    - Lv < 1 → 취소+안내
+    - 쿨타임(`raks_skill_cd_<id>`, `atLevel` 쿨타임) 중 → 취소+"쿨타임 N초 남았어요"
+    - 마나 부족(구르기 30 · 스텝 15) → 취소+"마나가 부족해요 …"
+    - EF 기력(`getConsumption()`: roll 4 · step 3) 부족 → 취소+"기력이 부족해요" (EF `canUse` 가 스태미나를 먼저 차감하는 것을 막는다)
+    - 통과 → `setMana(마나-비용)` · `setCooldown(eff)` · `EVADE_IFRAME[uuid]=now+round(iframeTicks×50)` · `EpicFightDodgeMotion.broadcastScale(p, 목표거리÷원본거리, 2600)` (roll 3.52 · step 1.342 기준, Lv.1~5 그대로) → EF 가 애니메이션·yaw·루트모션·무적을 원본대로 실행.
+  - `tryCast` 실패 문구: 회피 스킬의 "왼쪽 Alt 로 발동해요" 안내를 일반 "발동하지 못했어요" 로 덮지 않는다.
+- **`pack/kubejs/server_scripts/RpgSkillFx_Server_v1.js`** — `fxEvade` 삭제, `emit()` 의 `evade_roll`/`evade_step` 은 즉시 return(파티클·소리 0).
+- **`pack/kubejs/client_scripts/SkillTab_Client_v1.js`** — 왼쪽 Alt 자작 발동(요청/엣지/디바운스/`skilltab:cast` 전송/`evadeDirFromKeys`) 전부 삭제. InputEvent$Key 는 왼쪽 Alt 를 가로채지 않고 그대로 EF 로 넘긴다. 슬롯 단축키로 Alt 가 쓰이지 않게 하는 가드만 유지.
+- **`pack/kubejs/client_scripts/CombatAddonKeys_Client_v1.js` (v5) · `pack/options.txt`** — `key.epicfight.dodge` 를 TARGETS(해제)에서 빼고 ASSIGN `key.keyboard.left.alt` 로 옮긴다(비어 있던 기존 유저 옵션도 왼쪽 Alt 로 채움 · 유저가 바꾼 다른 키는 유지). `RpgEpicMode_Client_v1.js` 의 생활 월드 `blockDodgeKeyForLiving()` 호출 제거(생활 월드는 EF 모드 자체가 VANILLA 라 회피기 발동 불가).
+- **`raks_mobs`** (class 115 → 114 · jar `6,482,579 B`):
+  - `bridge/EpicFightAnimBridge.java` **삭제**(KubeJS 에서 유일한 사용처였던 회피가 EF 정식 경로로 바뀜).
+  - `compat/EpicFightDodgeMotion.broadcastScale(ServerPlayer, double, int)` 신설 — `PacketDistributor.sendToPlayersTrackingEntityAndSelf(player, new DodgeMotionPayload(id, scale, ms))`. 클라 `applyOnClient` · `scaleFor` · `EpicFightAttackNoMove.applyDodgeScale`(DodgeAnimation x·z 배율, y 보존) 그대로 사용.
+  - `mixin/EpicFightAttackNoMoveMixin` — `DodgeAnimation` 이면 `raks_mobs$guardVoidEdge` 추가: RRPG 모험 차원의 플레이어 목표 지점 아래(0.1·0.6·1.1칸) 발판 · 발·머리 높이 벽 · 유체가 전혀 없으면 그 틱 수평 루트 모션을 0 으로 (모션·y·회전은 그대로). 반칸·1칸 단차는 통과, 절벽·공허로만 가지 않는다. 공격 애니메이션 W 전진 규칙(`filterHorizontal`)은 변경 없음.
+
+### 검증
+- `python3 /workspace/rollres_native_qa/server_qa.py` **155/155 ALL PASS** (QuickJS: CAST_SKILL 훅 등록 · DODGE 슬롯 장착/초기화/동기화 · roll/step Lv.1~5 마나·쿨·무적 ms·scale · 쿨타임/마나/기력/미투자 취소 · notExecutable·생활월드·클라 무간섭 · hotkey 경로 차단 · 서버 명령 0건)
+- `KJ_PACK=/workspace/repo/pack/kubejs python3 /workspace/audit_qa/run_all.py` **9/9 ALL PASS** · `python3 /workspace/mixin_audit_work/audit.py` — `EpicFightAttackNoMoveMixin` OK(디스크립터 일치)
+- `python3 mods-src/raks_mobs/build.py` 통과 (JDK 21 · class 114 · resource 353)
+- **인게임 미검증**: 서버·클라 `raks_mobs-1.0.0.jar` 교체 + **서버 재시작**(클라도 같은 jar·재접속) 후 ① 왼쪽 Alt 구르기/스텝이 EF 정식 회피기 모션·이동으로 나가는지 ② 파티클·순간이동 없음 ③ 섬 가장자리·보스 차원에서 공허로 떨어지지 않는지 ④ 쿨·마나·무적 Lv.1~5 ⑤ 생활 월드·일반 모드에서 발동 안 함.

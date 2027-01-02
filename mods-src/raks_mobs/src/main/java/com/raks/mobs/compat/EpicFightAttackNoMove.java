@@ -92,6 +92,16 @@ public final class EpicFightAttackNoMove {
     private static final ConcurrentHashMap<Class<?>, Optional<Field>> F_DZ = new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<Class<?>, Optional<Field>> F_DX = new ConcurrentHashMap<>();
 
+    /** 애니메이션이 DodgeAnimation(또는 하위)인지 — 믹신의 회피기 공허 낙하 가드가 사용. */
+    public static boolean isDodgeAnimation(Object animation) {
+        try {
+            if (animation == null) return false;
+            return IS_DODGE_ANIMATION.get(animation.getClass()).booleanValue();
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
     /**
      * ActionAnimation.getCoordVector RETURN 의 반환 좌표를 최종 조정한다 — 믹신이 호출하는 단일 진입점.
      *

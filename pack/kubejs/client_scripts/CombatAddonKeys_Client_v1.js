@@ -8,10 +8,13 @@
 //   · 서버 쪽 차단은 server_scripts/BfbDodgeBlock_Server_v1.js 가 RollAttachment.isRolling() 을 매 틱 감지해 즉시 롤을 취소한다.
 //   · K 키 스킬창은 Epic Fight 스킬창이 아니라 자체 스킬창이다 (2026-12-26 정정).
 //     Epic skill_gui 는 '지정 안 함'으로 되돌리고, K 입력은 SkillTab_Client_v1.js 가 직접 본다.
-// v4 (2026-12-31) — 형락님 "EF 자체 Alt 회피는 끄고, 왼쪽 Alt를 우리 구르기/스텝 스킬 발동 키로 연결"
-//   · key.epicfight.dodge 의 왼쪽 Alt 예외를 없애고 다른 Epic Fight 키와 똑같이 key.keyboard.unknown 으로 해제한다.
-//   · 기존 유저 options.txt 에 저장된 key.epicfight.dodge = key.keyboard.left.alt 도 applyOnce 가 unknown 으로 풀고 저장한다.
-//   · 왼쪽 Alt 회피 스킬 발동은 client_scripts/SkillTab_Client_v1.js 가 맡는다 (모험 월드 · 화면 닫힘 · 생존/비관전 · Lv.1 이상 구르기/스텝).
+// v4 (2026-12-31) — key.epicfight.dodge 를 unknown 으로 해제했었다 (EF 자체 Alt 회피 OFF).
+// v5 (2027-01-02) — 형락님 "너왜 Epic Fight 에있는 구르기 안쓰고 직접만들어쓰냐?" → 방향 전환:
+//   · Epic Fight 정식 회피기(DodgeSkill epicfight:roll · epicfight:step)를 그대로 쓴다 — key.epicfight.dodge 를
+//     공격/가드처럼 ASSIGN 으로 왼쪽 Alt(key.keyboard.left.alt)에 지정한다 (비어 있을 때만 채우고 유저가 바꾼 키는 유지).
+//   · v4 가 기존 유저 options.txt 에 저장한 key.epicfight.dodge = unknown 도 다시 왼쪽 Alt 로 채운다.
+//   · KubeJS 자작 왼쪽 Alt 회피 발동(SkillTab_Client 의 skilltab:cast)은 제거했다. 생활 월드는 Epic Fight 모드 자체가
+//     VANILLA 로 강제되어(RpgEpicMode) 회피기(ControlEngine.maybeDodge 는 isEpicFightMode 일 때만)가 발동하지 않는다.
 //
 // ── 왜 이 파일이 필요한가 (ArmourersKeys_Client_v1.js 와 같은 패턴) ──
 //   · pack/options.txt 에 모든 새 키매핑을 key.keyboard.unknown 으로 넣어 두었다(새 설치 기본값).
@@ -42,17 +45,18 @@
   // 2026-12-25 형락님 — 공격=마우스 좌클릭 · 가드=마우스 우클릭 (모험 차원 Epic Fight 전투 모드)
   var ASSIGN = [
     { name: 'key.epicfight.attack', want: 'key.mouse.left' },
-    { name: 'key.epicfight.guard', want: 'key.mouse.right' }
+    { name: 'key.epicfight.guard', want: 'key.mouse.right' },
+    // 2027-01-02 — Epic Fight 정식 회피기(DodgeSkill) 키. 비어 있을 때(unknown)만 왼쪽 Alt 로 채운다.
+    { name: 'key.epicfight.dodge', want: 'key.keyboard.left.alt' }
   ]
 
-  // 모드 기본 키 → key.keyboard.unknown 으로 풀 대상 (2026-12-31 부터 dodge 포함 — 왼쪽 Alt 예외 제거)
+  // 모드 기본 키 → key.keyboard.unknown 으로 풀 대상 (dodge 는 v5 부터 ASSIGN 으로 왼쪽 Alt 지정)
   // skill_gui: 모드 기본값 K 이거나 직전 패치에서 K 로 채워진 기존 유저만 해제한다.
   //   유저가 다른 키로 직접 바꿔 둔 경우는 그대로 둔다.
   var TARGETS = [
     // Epic Fight
     { name: 'key.epicfight.show_tooltip', defaultKey: 'key.keyboard.left.shift' },
     { name: 'key.epicfight.skill_gui', defaultKey: 'key.keyboard.k' },
-    { name: 'key.epicfight.dodge', defaultKey: 'key.keyboard.left.alt' },
     { name: 'key.epicfight.emote', defaultKey: 'key.keyboard.y' },
     { name: 'key.epicfight.weapon_innate_skill', defaultKey: 'key.mouse.left' },
     { name: 'key.epicfight.mover_skill', defaultKey: 'key.keyboard.space' },
@@ -81,7 +85,7 @@
   //   · Epic Fight 자체 전환 키(2026-12-25): 유저가 ` 등으로 지정해 두면 모드 키만으로 Epic 모드가 바뀌고 게임룰 경고가 뜬다.
   //   · Block Factory's Bosses dodge_roll(2026-12-29 형락님 "아예 제거시켜 키 · 모험에서도"): 키가 무엇이든 항상 해제 + 매 틱 유지.
   var FORCE_UNBIND = ['key.epicfight.switch_mode', 'key.block_factorys_bosses.dodge_roll']
-  var EXPECTED = TARGETS.length + ASSIGN.length          // TARGETS(dodge 포함) + attack/guard (switch_mode 는 TARGETS 에 포함)
+  var EXPECTED = TARGETS.length + ASSIGN.length          // TARGETS + ASSIGN(attack/guard/dodge) (switch_mode 는 TARGETS 에 포함)
   var MAX_TRIES = 400
 
   var mc = null

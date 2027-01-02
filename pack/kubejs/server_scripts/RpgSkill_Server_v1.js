@@ -251,6 +251,7 @@
       if (extraSp > 0) out.sp = Math.max(out.sp, extraSp)
       p.persistentData.putInt(K_SP_TOTAL, 0)
     } catch (e2) {}
+    try { syncEvadeEfSkill(p) } catch (eSv0) {}
     return out
   }
 
@@ -339,6 +340,7 @@
       try { p.persistentData.putInt(K_SKILL_LV_PREFIX + id2, next[id2]) } catch (eW0) {}
     }
     try { p.persistentData.putInt(K_SP_TOTAL, nextInvested) } catch (eSp2) {}
+    try { syncEvadeEfSkill(p) } catch (eSv1) {}
     return { ok: 1, msg: '스킬 포인트를 적용했어요.', invested: nextInvested, avail: Math.max(0, total - nextInvested), total: total, level: lv }
   }
 
@@ -1779,147 +1781,140 @@
   }
 
   // ── 2026-12-30 전 직업 Lv.1 회피 — 「구르기」/「스텝」 ────────────────
-  //   입력 방향(기본: 바라보는 방향)으로 evadeDist 칸 이동(그림자 선풍과 같은 안전 경로 판정 + tp) · iframeTicks×50ms 무적.
-  //   무적은 LivingIncomingDamageEvent 에서 취소한다 — 낙하·세계 밖·kill(BYPASSES_INVULNERABILITY) 피해는 제외.
-  //
-  // ── 2026-12-31 형락님 "구르기 스텝 모션이 epic Fight 꺼가 더좋더라고" → 2027-01-02 "구르기가 구르는 모션도없고 그냥 순간이동방식임" · "Epic Fight 모드 회피기 처럼 굴러야함" ──
-  //   Epic Fight 21.18.0 자체 회피기(DodgeSkill: epicfight:roll · epicfight:step)와 같은 방식으로 재생한다.
-  //     · 방향: EF DodgeSkill.gatherArguments 와 동일 — 앞/뒤 애니메이션 2종 + 모델 yaw 회전(왼쪽 -90° · 오른쪽 +90°). 좌우 전용 애니메이션 없음.
-  //     · 구르기: epicfight:biped/skill/roll_forward(앞·좌·우) / roll_backward(뒤) · 스텝: step_forward / step_backward
-  //     · 이동: EF 루트 모션(클라 LocalPlayerPatch 가 DodgeAnimation.getCoordVector → LivingEntity.move 로 직접 민다).
-  //       원본 거리 roll_forward 3.52 · roll_backward 3.50 · step_forward 1.342 · step_backward 1.344 칸(EF 애니메이션 JSON Root 키프레임 실측).
-  //       → raks_mobs:dodge_motion 배율(목표 거리 ÷ 원본 거리)로 수평 루트 모션을 스케일해 Lv.1~5 성장표 거리를 정확히 지킨다.
-  //     · 브리지(EpicFightAnimBridge.playDodgeAnimation)가 EF 모델 yaw(추적자+본인) · 애니메이션(추적자 브로드캐스트 + 본인 직접 전송) ·
-  //       배율(추적자+본인)을 모두 동기화한다 → 본인·타인 화면 모두에서 EF 회피기처럼 부드럽게 구르고/스텝한다. 서버 tp 없음.
-  //     · EF 미설치 · 일반(VANILLA) 모드 · 생활 월드 · 애니메이션 미등록이면 브리지가 false → 예전처럼 안전 경로 목표점으로 즉시 tp 폴백.
-  var EPIC_ANIM = null
-  try { EPIC_ANIM = Java.loadClass('com.raks.mobs.bridge.EpicFightAnimBridge') } catch (eEfLoad) { EPIC_ANIM = null }
-  var EVADE_EF_ANIM = {
-    evade_roll: { forward: 'epicfight:biped/skill/roll_forward', backward: 'epicfight:biped/skill/roll_backward', left: 'epicfight:biped/skill/roll_forward', right: 'epicfight:biped/skill/roll_forward' },
-    evade_step: { forward: 'epicfight:biped/skill/step_forward', backward: 'epicfight:biped/skill/step_backward', left: 'epicfight:biped/skill/step_forward', right: 'epicfight:biped/skill/step_forward' }
+  //   2027-01-02 형락님(1.5.83 인게임): "구르기가 아직도 스킬로 나간다" · "파티클나오면서" · "텔레포트해"
+  //     → "너왜 Epic Fight 에있는 구르기 안쓰고 직접만들어쓰냐?" · "구르면 공허아래로도 떨어진다"
+  //   자작 KubeJS 회피(이동·파티클·텔레포트·모션 직접 재생)를 전부 버리고 **Epic Fight 21.18.0 정식
+  //   DodgeSkill(epicfight:roll · epicfight:step)** 을 그대로 회피기로 쓴다.
+  //     · 왼쪽 Alt(key.epicfight.dodge — CombatAddonKeys 가 left alt 지정) → EF ControlEngine.maybeDodge
+  //       → EF DODGE 슬롯 스킬 → CPSkillRequest → 서버 SkillContainer.requestCasting → DodgeSkill.executeOnServer
+  //       → EF 자체 애니메이션(playAnimationSynchronized — 추적자+본인) · 모델 yaw · 루트 모션(클라
+  //         LocalPlayerPatch → ActionAnimation.move → LivingEntity.move, 충돌 판정 그대로) · EF 자체 회피 무적
+  //         (ATTACK_RESULT = DODGEABLE_SOURCE_VALIDATOR). 전부 EF 원본 동작이다 — 서버 tp 없음.
+  //     · 이 파일은 ① EF DODGE 슬롯에 플레이어가 고른 스킬(구르기→epicfight:roll · 스텝→epicfight:step ·
+  //       미투자→비움)을 맞춰 주고(syncEvadeEfSkill) ② EF 가 회피기를 발동하려는 순간(CAST_SKILL 이벤트 ·
+  //       EF 스태미나 차감 전)에 마나·쿨타임을 검사해 통과하면 마나 차감·쿨타임·무적 프레임·Lv.1~5 거리
+  //       배율만 얹는다(onEfDodgeCast). 실패하면 이벤트를 취소하고 안내만 한다(쿨·마나 미차감).
+  //     · KubeJS 회피 이동·텔레포트·파티클·효과음 코드는 없다 (evadeTeleport · fxEvade 삭제).
+  var EVADE_NATIVE_DIST = { evade_roll: 3.52, evade_step: 1.342 }   // EF 애니메이션 원본 수평 루트 모션 거리(칸)
+  var DODGE_SCALE_JAVA = null
+  try { DODGE_SCALE_JAVA = Java.loadClass('com.raks.mobs.compat.EpicFightDodgeMotion') } catch (eDs0) { DODGE_SCALE_JAVA = null }
+  function sendEvadeScale(p, scale, durMs) {
+    if (!DODGE_SCALE_JAVA || typeof DODGE_SCALE_JAVA.broadcastScale !== 'function') return false
+    try { return !!DODGE_SCALE_JAVA.broadcastScale(p, Number(scale), Math.round(Number(durMs) || 2600)) } catch (eDs1) { return false }
   }
-  // EF 애니메이션 원본 수평 루트 모션 거리(칸) — epic-fight-21.18.0 jar animmodels/biped/skill/*.json Root 키프레임 실측
-  var EVADE_EF_NAT = {
-    'epicfight:biped/skill/roll_forward': 3.52,
-    'epicfight:biped/skill/roll_backward': 3.50,
-    'epicfight:biped/skill/step_forward': 1.342,
-    'epicfight:biped/skill/step_backward': 1.344
+  var EF_EV_SLOTS = null, EF_EV_SKILLS = null, EF_EV_NET = null, EF_EV_PATCH = null
+  try { EF_EV_SLOTS = Java.loadClass('yesman.epicfight.skill.SkillSlots') } catch (eEvs0) { EF_EV_SLOTS = null }
+  try { EF_EV_SKILLS = Java.loadClass('yesman.epicfight.registry.entries.EpicFightSkills') } catch (eEvs1) { EF_EV_SKILLS = null }
+  try { EF_EV_NET = Java.loadClass('yesman.epicfight.network.EpicFightNetworkManager') } catch (eEvs2) { EF_EV_NET = null }
+  try { EF_EV_PATCH = Java.loadClass('yesman.epicfight.world.capabilities.EpicFightCapabilities') } catch (eEvs3) { EF_EV_PATCH = null }
+  var evadeEfSyncWarned = false
+  function wantedEvadeId(p) {
+    if (investedLevelOf(p, 'evade_roll') >= 1) return 'evade_roll'
+    if (investedLevelOf(p, 'evade_step') >= 1) return 'evade_step'
+    return ''
   }
-  // EF DodgeSkill.gatherArguments 와 같은 모델 yaw 보정 — 왼쪽 입력 = yaw - 90° · 오른쪽 = yaw + 90° (앞/뒤는 그대로)
-  var EVADE_EF_YAW = { forward: 0, backward: 0, left: -90, right: 90 }
-  var EVADE_DIRS = ['forward', 'backward', 'left', 'right']
-  function evadeDirOf(ctx) {
-    var d = (ctx && ctx.evadeDir) ? String(ctx.evadeDir) : ''
-    if (d === 'back') d = 'backward'
-    if (EVADE_DIRS.indexOf(d) < 0) d = 'forward'
-    return d
-  }
-  // 입력 방향 벡터 — forward = 바라보는 방향(hLookVec) · left = 시선 기준 왼쪽 · right = 오른쪽 · backward = 뒤
-  function evadeDirVec(h, dir) {
-    if (dir === 'backward') return { x: -h.x, z: -h.z }
-    if (dir === 'left') return { x: h.z, z: -h.x }
-    if (dir === 'right') return { x: -h.z, z: h.x }
-    return { x: h.x, z: h.z }
-  }
-  function evadeAnimId(base, dir) {
-    var table = EVADE_EF_ANIM[base]
-    if (!table) return ''
+  // EF DODGE 슬롯을 플레이어의 회피 투자에 맞춘다 — 구르기=epicfight:roll · 스텝=epicfight:step · 미투자=비움.
+  //   SkillContainer.setSkill(서버) + SPChangeSkill(본인·추적자) 동기화. 실패는 로그 1회만.
+  function syncEvadeEfSkill(p) {
+    if (!p || !EF_EV_PATCH || !EF_EV_SLOTS || !EF_EV_SKILLS || !EF_EV_NET) return false
     try {
-      if (!EPIC_ANIM || typeof EPIC_ANIM.isAvailable !== 'function' || !EPIC_ANIM.isAvailable()) return ''
-      var id = String(table[dir] || table.forward || '')
-      if (id && typeof EPIC_ANIM.hasAnimation === 'function' && !EPIC_ANIM.hasAnimation(id)) {
-        id = String(table.forward || '')   // 방향별 미등록이면 앞 모션으로 대체
-        if (id && !EPIC_ANIM.hasAnimation(id)) id = ''
-      }
-      return id
-    } catch (eEfId) { return '' }
-  }
-  // 모델 yaw 보정값 계산 — EF DodgeSkill.gatherArguments 의 wrapDegrees(forwardYRot - 90*h - 45*v*h) 와 같은 부호(왼쪽 h=+1 → -90°)
-  function evadeModelYaw(yaw, dir) {
-    var y = Number(yaw || 0) + Number(EVADE_EF_YAW[dir] || 0)
-    while (y > 180) y -= 360
-    while (y < -180) y += 360
-    return y
-  }
-  function playEvadeMotion(p, id, dir, yaw, scale) {
-    if (!id) return false
-    try {
-      if (!EPIC_ANIM || typeof EPIC_ANIM.playDodgeAnimation !== 'function') return false
-      return !!EPIC_ANIM.playDodgeAnimation(p, id, evadeModelYaw(yaw, dir), scale)
-    } catch (eEfPlay) { return false }
-  }
-  // 서버 tp 실행 — 명령 실패 시 teleportTo 로 대체. 성공 여부 반환.
-  function evadeTeleport(p, name, x, y, z, yaw, pitch) {
-    var ok = false
-    try {
-      var server = p.server
-      if (server && typeof server.runCommandSilent === 'function') {
-        server.runCommandSilent('execute in ' + DIM + ' run tp ' + name + ' ' +
-          (Math.round(x * 100) / 100) + ' ' + (Math.round(y * 1000) / 1000) + ' ' +
-          (Math.round(z * 100) / 100) + ' ' + (Math.round(yaw * 10) / 10) + ' ' + (Math.round(pitch * 10) / 10))
-        ok = true
-      }
-    } catch (eTp) { warnOnce('evade_tp', eTp) }
-    if (!ok) {
-      try { if (typeof p.teleportTo === 'function') { p.teleportTo(x, y, z); ok = true } } catch (eTp2) { warnOnce('evade_tp2', eTp2) }
-    }
-    return ok
-  }
-  function castEvade(p, jobId, skill, ctx) {
-    var level = viewLevel(p)
-    var pos = posOf(p)
-    if (!pos || !level) return false
-    var h = hLookVec(p)
-    var base = String(skill.baseId || skill.id || 'evade_roll')
-    var dirName = evadeDirOf(ctx)
-    var dv = evadeDirVec(h, dirName)
-    var maxR = num0(skill.evadeDist, num0(skill.range, 2.4))
-    if (!(maxR > 0.5)) maxR = 2.4
-    var safeX = pos.x, safeY = pos.y, safeZ = pos.z
-    var moved = 0
-    var step = 0.5
-    for (var t = step; t <= maxR + 0.001; t += step) {
-      var nx = pos.x + dv.x * t
-      var ny = pos.y
-      var nz = pos.z + dv.z * t
-      if (!isOpenCell(level, nx, ny, nz) || !isOpenCell(level, nx, ny + 1.0, nz)) break
-      safeX = nx; safeY = ny; safeZ = nz
-      moved = t
-    }
-    // 0.5칸 격자에 안 맞는 거리(예: Lv.1 2.4칸 · Lv.2 2.8칸)는 남은 거리를 한 번 더 시도한다
-    if (moved > 0 && maxR - moved >= 0.05) {
-      var rx = pos.x + dv.x * maxR
-      var rz = pos.z + dv.z * maxR
-      if (isOpenCell(level, rx, pos.y, rz) && isOpenCell(level, rx, pos.y + 1.0, rz)) {
-        safeX = rx; safeY = pos.y; safeZ = rz; moved = maxR
-      }
-    }
-    if (moved < 0.5) {
-      sayThrottle(p, 'evade_blocked', '§c[스킬] ' + String(skill.name || '구르기') + ' — 갈 공간이 없어요.', 600)
+      var patch = null
+      try { patch = EF_EV_PATCH.getServerPlayerPatch(p) } catch (eP0) { patch = null }
+      if (!patch) return false
+      var container = patch.getSkill(EF_EV_SLOTS.DODGE)
+      if (!container) return false
+      var wantId = wantedEvadeId(p)
+      var want = null
+      var wantReg = ''
+      if (wantId === 'evade_roll') { want = EF_EV_SKILLS.ROLL.get(); wantReg = 'epicfight:roll' }
+      else if (wantId === 'evade_step') { want = EF_EV_SKILLS.STEP.get(); wantReg = 'epicfight:step' }
+      var curReg = ''
+      try { var cur = container.getSkill(); if (cur !== null) curReg = String(cur.getRegistryName()) } catch (eCur) {}
+      if (curReg === wantReg) return true
+      container.setSkill(want)
+      if (want !== null) { try { patch.getPlayerSkills().addLearnedSkill(want) } catch (eLearn) {} }
+      try { EF_EV_NET.sendToPlayer(container.createSyncPacketToLocalPlayer(), p) } catch (eSync0) {}
+      try { EF_EV_NET.sendToAllPlayerTrackingThisEntity(container.createSyncPacketToRemotePlayer(), p) } catch (eSync1) {}
+      return true
+    } catch (eSync) {
+      if (!evadeEfSyncWarned) { evadeEfSyncWarned = true; console.error(TAG + ' [회피] EF DODGE 슬롯 동기화 실패: ' + eSync) }
       return false
     }
-    var before = { x: pos.x, y: pos.y, z: pos.z }
-    var name = playerName(p)
-    if (!name) return false
-    var yaw = yawOf(p), pitch = pitchOf(p)
-    // 무적 프레임 — 지금부터 iframeTicks×50ms 동안 들어오는 피해를 취소한다 (레벨 성장: 소수 틱 허용)
-    var ifr = Math.max(1, Math.round(num0(skill.iframeTicks, 8) * 50))
-    EVADE_IFRAME[uuidStr(p)] = Date.now() + ifr
-    // EF 자체 회피기 방식 재생 — 성장표 목표 거리 ÷ EF 원본 거리 배율로 클라 루트 모션이 부드럽게 이동한다(보정 tp 없음).
-    var efId = evadeAnimId(base, dirName)
-    var efNat = num0(EVADE_EF_NAT[efId], 3.52)
-    var scale = Math.max(0.1, Math.min(2.5, moved / efNat))
-    var efPlayed = playEvadeMotion(p, efId, dirName, yaw, scale)
-    if (!efPlayed) {
-      // EF 미가동(생활 월드 · 일반 모드 · 미설치 · 미등록 애니메이션) → 기존 즉시 tp 폴백
-      if (!evadeTeleport(p, name, safeX, safeY, safeZ, yaw, pitch)) return false
-    }
-    fxEmit(p, base, 'cast', {
-      kind: String(skill.id || ''), name: String(skill.name || ''), from: before,
-      to: { x: safeX, y: safeY, z: safeZ }, moved: moved, dur: ifr, dir: dv, face: dirName, ef: efPlayed ? 1 : 0
-    })
-    return true
   }
+  function evadeEfSyncTick(server) {
+    var players = playersOf(server)
+    for (var i = 0; i < players.length; i++) {
+      try { syncEvadeEfSkill(players[i]) } catch (eEs) {}
+    }
+  }
+  function evadeBlockCast(ev, p, key, msg, ms) {
+    try { ev.setSkillExecutable(false) } catch (eB0) {}
+    try { ev.cancel() } catch (eB1) {}
+    sayThrottle(p, key, msg, ms || 700)
+  }
+  // EF 가 회피기(epicfight:roll · epicfight:step)를 발동하려는 순간(서버 · CAST_SKILL · EF 스태미나 차감 전)에
+  //   마나·쿨타임·기력을 검사해 통과하면 차감·쿨타임·무적 프레임·Lv.1~5 거리 배율을 얹고, 실패하면 이벤트를 취소한다.
+  function onEfDodgeCast(ev) {
+    if (!ev) return
+    var patch = null
+    try { patch = ev.getEntityPatch() } catch (e0) {}
+    if (!patch) return
+    try { if (patch.isLogicalClient()) return } catch (e1) {}     // 서버 실행만
+    var reg = ''
+    try { reg = String(ev.getSkillContainer().getSkill().getRegistryName()) } catch (e2) {}
+    var baseId = ''
+    if (reg === 'epicfight:roll') baseId = 'evade_roll'
+    else if (reg === 'epicfight:step') baseId = 'evade_step'
+    else return
+    var p = null
+    try { p = patch.getOriginal() } catch (e3) {}
+    if (!p) return
+    if (!inRrpg(p)) return                                       // 생활 월드는 RpgEpicMode 가 따로 차단
+    if (ev.isCanceled() || !ev.isExecutable()) return            // EF 자체 조건(지상·상태 등) 미충족 → 그냥 실패
+    var skill = S.byId(baseId)
+    if (!skill) return
+    var lv = investedLevelOf(p, baseId)
+    if (lv < 1) { evadeBlockCast(ev, p, 'evade_nolearn_' + baseId, '§c[스킬] ' + String(skill.name || '회피') + ' — 스킬 탭에서 SP를 투자해 배워야 해요.', 1200); return }
+    var eff = skill
+    try { if (typeof S.atLevel === 'function') eff = S.atLevel(skill, lv) || skill } catch (eAt) { eff = skill }
+    var rem = cooldownLeft(p, eff)
+    if (rem > 0) {
+      var sec = Math.ceil(rem / 100) / 10
+      evadeBlockCast(ev, p, 'evade_cd_' + baseId, '§e[스킬] ' + String(skill.name || '회피') + ' — 쿨타임 ' + sec.toFixed(1) + '초 남았어요.', 450)
+      return
+    }
+    var cost = Number(eff.manaCost) || 0
+    var cur = manaOf(p)
+    if (cost > 0 && cur < cost) {
+      evadeBlockCast(ev, p, 'evade_mana_' + baseId, '§c[스킬] 마나가 부족해요 — 필요 마나 ' + cost + ' / 현재 마나 ' + Math.floor(cur), 700)
+      return
+    }
+    // EF 자체 기력(STAMINA) 소비(구르기 4 · 스텝 3)가 모자라면 EF 가 발동을 거절하므로 먼저 막는다(마나·쿨 차감 방지)
+    var needSt = 0, haveSt = 0
+    try { needSt = Number(ev.getSkillContainer().getSkill().getConsumption()) } catch (eSt0) {}
+    try { haveSt = Number(patch.getStamina()) } catch (eSt1) {}
+    if (needSt > 0 && haveSt < needSt) {
+      evadeBlockCast(ev, p, 'evade_stamina_' + baseId, '§c[스킬] ' + String(skill.name || '회피') + ' — 기력이 부족해요.', 700)
+      return
+    }
+    // 통과 — 마나 · 쿨타임 · 무적 프레임 · Lv.1~5 거리 배율(EF 루트 모션 수평 배율)만 얹는다. EF 가 나머지를 전부 한다.
+    if (cost > 0) setMana(p, cur - cost)
+    setCooldown(p, eff)
+    var ifr = Math.max(1, Math.round(num0(eff.iframeTicks, 8) * 50))
+    EVADE_IFRAME[uuidStr(p)] = Date.now() + ifr
+    var nativeDist = num0(EVADE_NATIVE_DIST[baseId], 3.52)
+    var targetDist = num0(eff.evadeDist, nativeDist)
+    if (!(targetDist > 0.1)) targetDist = nativeDist
+    var scale = Math.max(0.1, Math.min(2.5, targetDist / nativeDist))
+    sendEvadeScale(p, scale, 2600)
+  }
+  try {
+    var EFHooksEv = Java.loadClass('yesman.epicfight.api.event.EpicFightEventHooks$Player')
+    var EFSubEv = Java.loadClass('yesman.epicfight.api.event.subscription.DefaultEventSubscription')
+    var efDodgeSub = new JavaAdapter(EFSubEv, { fire: function (ev) { safe('ef_evade_cast', function () { onEfDodgeCast(ev) }) } })
+    EFHooksEv.CAST_SKILL.registerEvent(efDodgeSub, 'raks_rrpg_evade_cast', 10)
+    console.info(TAG + ' 회피 훅 등록 완료 — Epic Fight 정식 DodgeSkill(epicfight:roll · epicfight:step) CAST_SKILL 에서 마나·쿨·무적·거리 배율 처리')
+  } catch (eEvHook) { console.error(TAG + ' [회피] EF CAST_SKILL 훅 등록 실패: ' + eEvHook) }
 
   function executeSkill(p, jobId, skill, ctx, now) {
     var base = String(skill.baseId || skill.id || '')
@@ -1927,7 +1922,9 @@
     switch (base) {
       case 'evade_roll':
       case 'evade_step':
-        return castEvade(p, jobId, skill, ctx)
+        // 회피는 Epic Fight 정식 DodgeSkill(왼쪽 Alt)이 직접 실행한다 — 단축키 슬롯 발동 경로는 안내만.
+        sayThrottle(p, 'evade_use_efkey', '§e[스킬] ' + String(skill.name || '회피') + ' — 왼쪽 Alt(Epic Fight 회피 키)로 발동해요.', 900)
+        return false
       case 'shield_rush':
         if (style === 'greatsword') return castGreatswordLeap(p, jobId, skill)
         return castShieldRush(p, jobId, skill)
@@ -2111,7 +2108,11 @@
     if (S && S.fxSrv) { try { S.fxSrv.castSid = '' } catch (eSid1) {} }
     if (!ok) {
       // 2026-12-23: 발동 실패(예외·대상 없음·효과 미발생)는 절대 무음으로 넘기지 않는다 — 쿨타임·마나는 그대로 유지
-      sayThrottle(p, 'castfail_' + skill.id, '§c[스킬] ' + String(skill.name || skill.id) + ' — 발동하지 못했어요.', 900)
+      // 2027-01-02: 회피(구르기·스텝)는 executeSkill 이 이미 "왼쪽 Alt(Epic Fight 회피 키)" 안내를 띄운다 — 일반 실패 문구로 덮지 않는다.
+      var bfail = String(skill.baseId || skill.id || '')
+      if (bfail !== 'evade_roll' && bfail !== 'evade_step') {
+        sayThrottle(p, 'castfail_' + skill.id, '§c[스킬] ' + String(skill.name || skill.id) + ' — 발동하지 못했어요.', 900)
+      }
       return 'fail'
     }
     // 성공(ok === true)했을 때에만 쿨타임·마나를 차감한다
@@ -2514,7 +2515,7 @@
         cleanupExpired()
         var server = null
         try { server = event.server } catch (e0) {}
-        if (server) healZonesTick(server)
+        if (server) { healZonesTick(server); evadeEfSyncTick(server) }
       })
     })
   } catch (eReg8) { console.error(TAG + ' ServerEvents.tick 등록 실패: ' + eReg8) }

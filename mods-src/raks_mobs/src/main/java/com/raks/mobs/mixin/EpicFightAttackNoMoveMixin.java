@@ -1,7 +1,13 @@
 package com.raks.mobs.mixin;
 
 import com.raks.mobs.compat.EpicFightAttackNoMove;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.VoxelShape;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.injection.At;
@@ -63,11 +69,79 @@ public abstract class EpicFightAttackNoMoveMixin {
             Vec3 v = cir.getReturnValue();
             if (v == null) return;
             double[] adjusted = EpicFightAttackNoMove.adjustCoord(this, patch, v.x, v.y, v.z);
-            if (adjusted != null) {
-                cir.setReturnValue(new Vec3(adjusted[0], adjusted[1], adjusted[2]));
+            Vec3 out = (adjusted != null) ? new Vec3(adjusted[0], adjusted[1], adjusted[2]) : v;
+            boolean changed = (adjusted != null);
+            // 2027-01-02 (형락님 1.5.83 피드백 "구르면 공허아래로도 떨어진다") — 회피기(DodgeAnimation) 공허 낙하 방지.
+            //   EF 루트 모션은 매 틱 수평 좌표만큼 LivingEntity.move(SELF) 로 민다. 이동 목표 지점 아래에 발판이
+            //   전혀 없으면(공허·낙차 구멍) 이번 틱 수평 이동만 0 으로 막는다 — 모션·회전·y 는 그대로, 바닥을 뚫거나
+            //   공허로 떨어지지 않는다. 물/용암(유체) 위·벽·바닥이 있으면 정상 통과.
+            if (EpicFightAttackNoMove.isDodgeAnimation(this)) {
+                Vec3 safe = raks_mobs$guardVoidEdge(patch, out);
+                if (safe != out) {
+                    out = safe;
+                    changed = true;
+                }
+            }
+            if (changed) {
+                cir.setReturnValue(out);
             }
         } catch (Throwable ignored) {
             // 어떤 예외가 나도 원래 루트 모션 값을 그대로 둔다.
+        }
+    }
+
+    /** 회피기 루트 모션 공허 낙하 가드 — RRPG 모험 차원의 플레이어가 지면에 있을 때만, 목표 지점에 발판·벽·유체가 전혀 없으면 수평 이동 0. */
+    private static Vec3 raks_mobs$guardVoidEdge(LivingEntityPatch<?> patch, Vec3 v) {
+        try {
+            if (patch == null || v == null) return v;
+            if (v.x == 0.0D && v.z == 0.0D) return v;
+            Entity e = patch.getOriginal();
+            if (!(e instanceof Player)) return v;
+            Level level = e.level();
+            if (level == null) return v;
+            String dim = String.valueOf(level.dimension().location());
+            if (!"kubejs:rrpg".equals(dim) && !"kubejs:rrpg_boss".equals(dim)) return v;
+            // 지금 서 있는 자리에도 발판이 없으면(이미 공중·낙하 중) EF/바닐라 중력에 맡긴다.
+            //   (EF 루트 모션은 y=0 으로 LivingEntity.move 를 불러 onGround 가 false 로 바뀔 수 있어 위치로 판정한다)
+            if (!raks_mobs$supportedAt(level, e.getX(), e.getY(), e.getZ())) return v;
+            double px = e.getX() + v.x;
+            double pz = e.getZ() + v.z;
+            double py = e.getY();
+            if (raks_mobs$supportedAt(level, px, py, pz)) return v;
+            // 발밑에도, 발·머리 높이에도 충돌 블록이 없고 유체도 없으면 — 공허/구멍 위로 밀지 않는다.
+            return new Vec3(0.0D, v.y, 0.0D);
+        } catch (Throwable ignored) {
+            return v;
+        }
+    }
+
+    /**
+     * 그 지점(발 위치)에 설 수 있는 바닥·벽·유체가 있는지 — 아래로 1.1칸까지 발판(반칸·한칸 단차 포함) · 발·머리 높이의 벽 · 유체 검사.
+     *   반칸 슬라브에서 내려서는 것 같은 1칸 이하 단차는 정상 통과하고, 그보다 깊은 낙차(절벽·공허)만 막는다.
+     */
+    private static boolean raks_mobs$supportedAt(Level level, double px, double py, double pz) {
+        try {
+            if (raks_mobs$solidAt(level, BlockPos.containing(px, py - 0.1D, pz))) return true;   // 발밑 발판(바로 아래 칸)
+            if (raks_mobs$solidAt(level, BlockPos.containing(px, py - 0.6D, pz))) return true;   // 반칸 낮은 발판(슬라브·계단)
+            if (raks_mobs$solidAt(level, BlockPos.containing(px, py - 1.1D, pz))) return true;   // 1칸 낮은 발판
+            if (raks_mobs$solidAt(level, BlockPos.containing(px, py + 0.1D, pz))) return true;   // 벽/계단 등
+            if (raks_mobs$solidAt(level, BlockPos.containing(px, py + 1.0D, pz))) return true;   // 벽
+            BlockState feet = level.getBlockState(BlockPos.containing(px, py + 0.1D, pz));
+            if (feet != null && !feet.getFluidState().isEmpty()) return true;                     // 물·용암 위(공허 아님)
+            return false;
+        } catch (Throwable ignored) {
+            return true;   // 판정 실패 시 막지 않는다(안전 기본값)
+        }
+    }
+
+    private static boolean raks_mobs$solidAt(Level level, BlockPos pos) {
+        try {
+            BlockState st = level.getBlockState(pos);
+            if (st == null || st.isAir()) return false;
+            VoxelShape shape = st.getCollisionShape(level, pos);
+            return shape != null && !shape.isEmpty();
+        } catch (Throwable ignored) {
+            return false;
         }
     }
 }

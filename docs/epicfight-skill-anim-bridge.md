@@ -356,16 +356,20 @@ playSkillMotion(player, 'wom:biped/skill/staff_buster_windup', 0.0)
 - KubeJS 스킬 스크립트는 이번 작업에서 한 줄도 바꾸지 않았다. 다음 단계에서 안(A/B/C)을 고르면 각 스킬 시전 훅에 `playSkillAnimation(...)` 한 줄을 붙이는 식으로 매핑한다.
 
 
-## 7. 2027-01-02 회피기(구르기·스텝) 전용 — `playDodgeAnimation` + `raks_mobs:dodge_motion`
-
-> 형락님: "구르기가 구르는 모션도없고 그냥 순간이동방식임" · "Epic Fight 모드 회피기 처럼 굴러야함"
+## 7. 2027-01-02 회피기(구르기·스텝) 전용 — `playDodgeAnimation` + `raks_mobs:dodge_motion` → **§8 에서 삭제(EF 정식 DodgeSkill 전환)**
 
 | 메서드 | 반환 | 설명 |
 |---|---|---|
-| `playDodgeAnimation(ServerPlayer player, String animId, double modelYRotDeg, double scale)` | `boolean` | EF `DodgeSkill.executeOnServer` 재현: ① `raks_mobs:dodge_motion`(scale, 2600ms) 추적자+본인 ② `playAnimationSynchronized(acc, 0f)`(서버 재생+추적자 브로드캐스트) ③ 같은 `SPAnimatorControl(PLAY)` 을 본인에게 `PacketDistributor.sendToPlayer` ④ `ServerPlayerPatch.setModelYRot(rot, true)`(`SPModifyPlayerData.setPlayerYRot` 추적자+본인 — EF 처럼 애니메이션 뒤). 기본 브리지 리플렉션과 분리(`resolveDodge`) — 회피기 대상 해석 실패가 다른 스킬 모션을 막지 않는다. |
+| ~~`playDodgeAnimation(...)`~~ | — | **2027-01-02 1.5.83 피드백으로 삭제.** `EpicFightAnimBridge.java` 자체가 jar 에서 빠졌다(KubeJS 에서 회피를 EF 정식 `DodgeSkill` 로 돌리며 사용처가 없어짐). |
+| `EpicFightDodgeMotion.broadcastScale(ServerPlayer, double, int)` | `boolean` | 서버 `RpgSkill_Server_v1.js onEfDodgeCast` 가 호출 — `raks_mobs:dodge_motion` 을 추적자+본인에게 보낸다. |
+| `raks_mobs:dodge_motion` | S2C | `DodgeMotionPayload {entityId, scale, durationMs}` → 클라 `EpicFightDodgeMotion.applyOnClient` → `EpicFightAttackNoMove.applyDodgeScale` 가 `DodgeAnimation` 의 getCoordVector 수평(x, z)에만 곱한다(y 보존 · EF 원본 y=0). |
 
-- **왜 본인에게 따로 보내나**: `playAnimationSynchronized` → `handleAnimationPayload` → `sendToAllPlayersTrackingMe` → `ChunkMap$TrackedEntity.broadcast(seenBy)` 이고 `updatePlayer` 가 `player == entity` 를 제외하므로 본인 클라에 애니메이션 패킷이 원래 가지 않는다(2027-01-02 이전 1.5.82 에서 본인 화면 모션 0 · 보정 tp만 남아 순간이동처럼 보이던 원인).
-- **`raks_mobs:dodge_motion`** (`DodgeMotionPayload` · S2C): `{int entityId, float scale, int durationMs}`. 클라 `EpicFightDodgeMotion` 이 entityId 별 배율을 만료까지 보관. `EpicFightAttackNoMoveMixin`(`ActionAnimation.getCoordVector` RETURN) → `EpicFightAttackNoMove.adjustCoord` 가 `DodgeAnimation` 의 수평(x, z)에 곱한다(y 보존). 만료·부재 시 1.0(무변경).
-- **EF 원본 수평 거리**(animmodels/biped/skill/*.json Root 키프레임): `roll_forward` 3.52 · `roll_backward` 3.50 · `step_forward` 1.342 · `step_backward` 1.344칸. KubeJS `castEvade` 가 `scale = 성장표 목표 거리 ÷ 원본 거리` 를 넘긴다.
-- **방향**: EF `DodgeSkill` 처럼 앞/뒤 애니메이션 + 모델 yaw 회전(왼쪽 −90° · 오른쪽 +90°) — `roll_forward/backward` · `step_forward/backward` 만 사용.
-- **보존**: 기존 `playSkillAnimation` · `isAvailable` · `hasAnimation` 그대로. 새 믹신 없음(`EpicFightAttackNoMoveMixin` 핸들러만 `adjustCoord` 로 변경, descriptor 동일 → 27 믹신 감사 문제 0).
+- **왜 본인에게도 애니메이션이 가는가**: 1.5.82/1.5.83 문서의 "`playAnimationSynchronized` 브로드캐스트는 본인을 제외한다" 서술은 **틀렸다** — `ServerPlayerPatch.sendToAllPlayersTrackingMe` 가 `sendToAllPlayerTrackingThisEntityWithSelf`(= `PacketDistributor.sendToPlayersTrackingEntityAndSelf`)로 오버라이드되어 있어 EF 정식 `DodgeSkill` 은 **본인 포함 추적자 전원**에게 `SPAnimatorControl` 을 보낸다(EF 21.18.0 `ServerPlayerPatch` 소스 확인). 1.5.82/1.5.83 에서 본인 화면에 모션이 없었던 것은 `playDodgeAnimation` 이 `false` 를 돌려주어 **폴백 tp·파티클만 실행**됐기 때문이다.
+- **변경 이력 요약**: 1.5.83 의 자작 재생(`playDodgeAnimation` · `evadeTeleport` · `fxEvade`)은 전부 삭제되고, 구르기·스텝은 EF `epicfight:roll` · `epicfight:step` (`DodgeSkill`)이 그대로 실행한다. KubeJS 는 EF `CAST_SKILL` 이벤트에서 마나·쿨타임·무적 프레임·거리 배율만 얹고, EF DODGE 슬롯(`SkillSlots.DODGE`)에 플레이어 투자에 맞는 스킬을 장착/동기화한다(`syncEvadeEfSkill`).
+
+## 8. 2027-01-02 (1.5.83 피드백) `EpicFightAnimBridge` 삭제 · EF 정식 DodgeSkill 전환
+
+- **삭제**: `mods-src/raks_mobs/src/main/java/com/raks/mobs/bridge/EpicFightAnimBridge.java` (KubeJS 사용처 없음 · `playSkillAnimation` 데드 코드).
+- **유지/신설**: `compat/EpicFightDodgeMotion.broadcastScale` (위 표) · `EpicFightAttackNoMoveMixin` 의 `DodgeAnimation` 공허 낙하 가드(목표 지점 아래 1.1칸까지 발판·벽·유체가 없으면 그 틱 수평 루트 모션 0).
+- **공격 애니메이션 W 전진 규칙**(`EpicFightAttackNoMove.filterHorizontal`)은 변경 없음 — W 누르고 공격할 때만 전진, 아니면 제자리.
+- **검증**: `python3 /workspace/rollres_native_qa/server_qa.py` 155/155 · `audit_qa/run_all.py` 9/9 · `mixin_audit_work/audit.py` EpicFightAttackNoMoveMixin OK · `mods-src/raks_mobs/build.py` 통과(`6,482,579 B` · class 114).

@@ -514,9 +514,9 @@
   var ENTRIES = [
     // ── 모험 (kubejs:rrpg · kubejs:rrpg_boss) ──────────────────
     { id: 'adv_evade', tab: 'adventure', kind: 'global', group: 'combat', keys: ['LALT'], keyLabel: 'L-Alt',
-      title: '구르기 · 스텝 회피', cond: '전투 모드', src: 'SkillTab_Client_v1.js',
-      desc: '배운 회피 스킬을 바로 발동 — 누르고 있는 WASD 방향으로 · Lv.1 이상',
-      kw: '왼쪽 alt left alt 회피 구르기 스텝 evade roll step 닷지' },
+      title: '구르기 · 스텝 회피 (Epic Fight DodgeSkill)', cond: '전투 모드', src: 'CombatAddonKeys_Client_v1.js',
+      desc: 'Epic Fight 정식 회피기(epicfight:roll · epicfight:step) 발동 — 누르고 있는 WASD 방향으로 · Lv.1 이상',
+      kw: '왼쪽 alt left alt 회피 구르기 스텝 evade roll step 닷지 dodge' },
     { id: 'adv_attack', tab: 'adventure', kind: 'global', group: 'combat', keys: ['LMB'], keyLabel: '좌클릭',
       title: '공격 (Epic Fight)', cond: '전투 모드', src: 'CombatAddonKeys_Client_v1.js',
       desc: '전투 모드의 기본 공격 — 스킬도 좌클릭으로 시전',

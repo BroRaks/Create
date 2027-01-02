@@ -13,8 +13,8 @@ import net.minecraft.resources.ResourceLocation;
  *    ActionAnimation.getCoordVector → LivingEntity.move(SELF, rootCoord) 로 애니메이션 원본 거리만큼
  *    플레이어를 직접 민다(roll_forward ≈ 3.52칸 · step_forward ≈ 1.34칸).
  *  · 우리 구르기/스텝 스킬은 Lv.1~5 성장 거리(구르기 2.4~4.0칸 · 스텝 1.2~2.0칸)를 지켜야 하므로,
- *    서버 KubeJS(EpicFightAnimBridge.playDodgeAnimation)가 「목표 거리 ÷ EF 원본 거리」 배율을
- *    이 페이로드로 추적 중인 모든 플레이어 + 본인에게 보낸다.
+ *    서버 KubeJS(RpgSkill_Server_v1.js onEfDodgeCast → EpicFightDodgeMotion.broadcastScale)가
+ *    「목표 거리 ÷ EF 원본 거리」 배율을 이 페이로드로 추적 중인 모든 플레이어 + 본인에게 보낸다.
  *  · 클라(EpicFightDodgeMotion)는 entityId 별 배율을 만료 시각까지 보관하고,
  *    EpicFightAttackNoMoveMixin 이 ActionAnimation.getCoordVector RETURN 에서 수평(x, z)만 배율 적용한다.
  *  · durationMs = 만료까지의 시간(ms). 회피 애니메이션(최대 0.633초)보다 넉넉하게 보낸다.

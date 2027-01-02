@@ -396,8 +396,8 @@
     if (!isRrpgDim(dim)) {
       // 생활 월드: 전투 모드 강제 off + 토글 불가(켜져도 즉시 꺼짐)
       forceClientMode(false)
-      // 생활 월드 구르기 입력 차단 + 하단 회피/스킬 HUD 숨김
-      blockDodgeKeyForLiving()
+      // 생활 월드 — Epic Fight 모드 자체가 VANILLA 로 강제되므로 회피기(ControlEngine.maybeDodge 는 EPICFIGHT 모드일 때만)가
+      //   발동하지 않는다. (2027-01-02) key.epicfight.dodge 는 CombatAddonKeys 가 왼쪽 Alt 로 유지한다 — 키를 해제하지 않는다.
       hideEfBattleHudForLiving()
       if (dim !== lastDim) {
         // 진입 직후 서버 상태도 한 번 맞춘다
@@ -408,7 +408,7 @@
       return
     }
     lastDim = dim
-    // 모험 차원: EF 자체 회피 키는 해제 상태 그대로 둔다 — 왼쪽 Alt 는 SkillTab_Client 의 구르기/스텝 키다
+    // 모험 차원: 왼쪽 Alt = Epic Fight 회피 키(key.epicfight.dodge) — EF 정식 DodgeSkill(epicfight:roll/step)이 발동한다
     var mining = hotbarModeNow()
     // 모험 차원: 자체 ` 토글 상태(전투=핫바 닫힘 / 일반=핫바 열림)에 Epic 모드를 매 틱 직접 맞춘다
     forceClientMode(!mining)

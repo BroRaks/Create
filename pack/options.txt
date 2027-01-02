@@ -300,7 +300,7 @@ key_key.epicfight.show_tooltip:key.keyboard.unknown
 key_key.epicfight.skill_gui:key.keyboard.unknown
 key_key.epicfight.config:key.keyboard.unknown
 key_key.epicfight.emote:key.keyboard.unknown
-key_key.epicfight.dodge:key.keyboard.unknown
+key_key.epicfight.dodge:key.keyboard.left.alt
 key_key.epicfight.guard:key.mouse.right
 key_key.epicfight.attack:key.mouse.left
 key_key.epicfight.weapon_innate_skill:key.keyboard.unknown
