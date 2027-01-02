@@ -1,4 +1,4 @@
-생활(Life) LG «모노 다크 글래스» (life_glass) 텍스처 출처
+생활(Life) LG «G1 · 스모크 프로스트 다크 글래스» (life_glass) 텍스처 출처
 - 아이콘: Phosphor Icons — MIT License (https://phosphoricons.com)
   user-circle-fill · chart-bar-fill · sparkle-fill · plant-fill · storefront-fill ·
   fish-fill · users-three-fill · book-open-fill · squares-four-fill · shield-star-fill ·
@@ -9,9 +9,10 @@
   text-aa-fill · rows-fill · arrows-left-right-fill
 - 9-slice 유리 패널(win9 · panel · card/cardHi/cardSel/cardHov · slot/slotHot ·
   chipDark/chipMint · barTrack/barGold/barMint/barRed · tabOff/tabHov ·
-  closeC/closeCHov · tipBg · moneyPlate): 합성 제작 — RS-A/PF-C/AT-B v2/party_glass/
-  invsee_glass 모노 다크 글래스 디자인 언어 (반투명 옵시디언 유리 rgb(14,18,25) ·
-  1px 흰색 하이라이트 보더 · 상단 광택 / 하단 반사 · 에메랄드/골드/레드 포인트)
+  closeC/closeCHov · tipBg · moneyPlate): 합성 제작 — G1 «스모크 프로스트 다크 글래스»
+  (스모크 차콜 틴트 rgb(21,25,33)→rgb(9,12,18) a=0.50~0.62 · 미세 프로스트 그레인 ·
+   화이트 1px 림 + 내부 이너 글로우 · 얇은 대각 스펙큘러 2줄 · 슬롯 a=0.34~0.38 ·
+   캐릭터 프리뷰 «유리 속 유리» a=0.30~0.44 + 저대비 헤어라인 · 민트 #70E2BC 포인트)
 - 등급 노선 노드 3종(nodeOff/nodeOn/nodeDone · 36×36 px = 18×18 논리): 합성 제작
 - 글로우(glow · 128×128): 흰 방사형 (런타임 셰이더 색 틴트)
 - 전 파일 8-bit RGBA · 완전 검정(RGB 0,0,0 · A=255) 0픽셀 · rgb<4 0픽셀

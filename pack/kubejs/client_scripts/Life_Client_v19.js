@@ -2,6 +2,18 @@
 // 생활 수첩 + 인벤토리 확장 창 + 왼쪽 사이드 독 + 장신구(Curios) 칸 + 위치 공유 HUD
 // 필요: kubejs/startup_scripts/Life_Shared_v4.js + kubejs/server_scripts/Life_Server_v6.js
 //
+// v20.3 (2027-01-02) — G1 «스모크 프로스트 다크 글래스» 적용 (형락님 선택 시안 G1 · 그림만 · 좌표·기능 100% 그대로)
+//   · life_glass/ 25장 재제작: 매트한 옵시디언 유리(0.81+) → 진짜 반투명 스모크 유리(알파 0.50~0.62 ·
+//     미세 프로스트 그레인 · 상단/좌상단 화이트 1px 림 + 내부 이너 글로우 · 얇은 대각 스펙큘러 2줄 · 상단 광택/하단 반사).
+//   · 캐릭터 미리보기 = 유리 속 유리(cardHi 알파 0.30~0.44 · 1px 저대비 헤어라인). 슬롯(갑옷 5·장신구 12·
+//     인벤토리 36·제작 5)은 한 단계 더 얇은 유리(알파 0.34~0.38) + 상단 반사선 + 헤어라인.
+//   · 활성 「캐릭터」 탭: 민트 외곽선 테두리 대신 좌측 3px 민트 강조 바 + 11% 민트 틴트 유리(cardSel · 외곽선 없음).
+//     나머지 탭(tabOff/tabHov)은 무테두리 스모크 유리.
+//   · 장신구 12칸 빈 칸 글리프를 샛노란 골드 → 실버/프로스티드 화이트(#D6DEEA · TH.frost)로 통일(갑옷 5칸과 일관).
+//   · 바닐라 미리보기 가림은 Post 의 z=120 커버가 맡는다 — 카드 전체가 아니라 바닐라 모델 자리만
+//     3겹 페더로 부드럽게 덮어 카드 나머지의 유리 투과를 살린다.
+//   · 정렬 3종 세그먼트(기본정렬/등급순/레벨순)·지갑·정렬 4아이콘은 v20.2 그대로 소지품 카드 안(9×3 격자 바로 위) 툴바.
+//
 // v20.2 (2027-01-02) — 인벤토리 위쪽 정렬 버튼 완전 제거 · 정렬 세그먼트를 소지품 카드 안으로 (형락님 "아니 위에 저런버튼있으면안된다고")
 //   · v19.2 칩 3개 → v20.1 캡슐 세그먼트(기본정렬 | 등급순 | 레벨순)가 머리띠와 캐릭터 카드 «사이 위쪽»에 남아 있던 것을
 //     통째로 없앴다. 이제 헤더(문장·이름·프로필 > / 생활 Lv·게이지) 바로 아래에 갑옷·캐릭터·장신구 카드가 붙는다.
@@ -380,6 +392,8 @@
     cream: (0xFFF2F5FA | 0),
     creamDim: (0xFFAEB8C6 | 0),
     gold: (0xFFF0C878 | 0),
+    // G1 실버/프로스티드 화이트 — 장신구 12칸·갑옷 5칸 빈 칸 글리프 (샛노란 골드 대체)
+    frost: (0xFFD6DEEA | 0),
     // 상태
     emerald: (0xFF34D399 | 0),
     emeraldHi: (0xFF6EE7B7 | 0),
@@ -407,10 +421,10 @@
   // ══════════════════════════════════════════════════════════════
   var LG = 'textures/gui/life_glass/'
   var TEXDEF = {
-    win9:       { path: LG + 'win9.png', size: [56, 56], corner: 14 },
-    panel:      { path: LG + 'panel.png', size: [40, 40], corner: 10 },
-    card:       { path: LG + 'card.png', size: [28, 28], corner: 7 },
-    cardHi:     { path: LG + 'cardhi.png', size: [28, 28], corner: 7 },
+    win9:       { path: LG + 'win9.png', size: [112, 112], corner: 28 },
+    panel:      { path: LG + 'panel.png', size: [80, 80], corner: 20 },
+    card:       { path: LG + 'card.png', size: [40, 40], corner: 10 },
+    cardHi:     { path: LG + 'cardhi.png', size: [40, 40], corner: 10 },
     cardSel:    { path: LG + 'cardsel.png', size: [28, 28], corner: 7 },
     cardHov:    { path: LG + 'cardhov.png', size: [28, 28], corner: 7 },
     slot:       { path: LG + 'slot.png', size: [20, 20], corner: 5 },
@@ -1575,7 +1589,7 @@
         fillRect(g, jl.x, jl.y, jl.w, jl.h, TH.paper)
         boxBorder(g, jl.x, jl.y, jl.w, jl.h, TH.paperEdge)
       }
-      txIcon(g, 'gear', jl.x + 14, jl.y + 13, 16, TH.gold, 1)
+      txIcon(g, 'gear', jl.x + 14, jl.y + 13, 16, TH.frost, 1)
       drawStr(g, font, '장신구', jl.x + 26, jl.y + 9, TH.ink, false)
     }
     for (r0 = 0; r0 < jl.rows; r0++) {
@@ -1598,7 +1612,8 @@
       if (has) {
         drawStackAt(g, item.stack, sx + iconOff, sy + iconOff)
       } else {
-        txIcon(g, curioGlyph(item.type), sx + jl.cell / 2, sy + jl.cell / 2, 15, TH.gold, 0.58)
+        // v20.3 G1 — 빈 장신구 칸 글리프는 실버/프로스티드 화이트(#D6DEEA) · 갑옷 5칸과 같은 톤
+        txIcon(g, curioGlyph(item.type), sx + jl.cell / 2, sy + jl.cell / 2, 15, TH.frost, 0.62)
       }
       // 커서에 맞는 장신구를 들었으면 그 칸이 은은하게 빛난다 (에메랄드)
       if (!item.locked && curioAccepts(item.type, held)) {
@@ -1609,7 +1624,7 @@
         fillRect(g, sx, sy, jl.cell, jl.cell, (0x66040608 | 0))
       }
       if (hov) {
-        boxBorder(g, sx - 1, sy - 1, jl.cell + 2, jl.cell + 2, TH.gold)
+        boxBorder(g, sx - 1, sy - 1, jl.cell + 2, jl.cell + 2, TH.frost)
         fillRect(g, sx, sy, jl.cell, 1, (0x33FFFFFF | 0))
       }
       if (areas) {
@@ -1777,11 +1792,13 @@
     var icy = y + (th >= 26 ? 9 : Math.max(5, Math.round(th / 2) - 4))
     var label = fitText(font, tab.label, ow - 4)
     if (sel) {
-      txGlow(g, cx, y + th / 2, ow + 12, 52, 211, 153, 0.30)
+      // v20.3 G1 — 민트 외곽선 테두리 없이 좌측 3px 민트 강조 바 + 11% 민트 틴트 유리(cardSel)
+      txGlow(g, bx + 3, y + th / 2, 20, 150, 240, 212, 0.24)
       if (!txNine(g, 'cardSel', bx, y, ow, th)) {
-        fillRect(g, bx, y, ow, th, (0xD9122A24 | 0))
-        boxBorder(g, bx, y, ow, th, TH.emeraldHi)
+        fillRect(g, bx, y, ow, th, (0xCC17261F | 0))
       }
+      fillRect(g, bx + 2, y + 5, 3, th - 10, TH.emeraldHi)
+      fillRect(g, bx + 2, y + 5, 1, th - 10, (0x66FFFFFF | 0))
       txIcon(g, glyph, cx, icy, isz, TH.emeraldHi, 1)
       drawCenterStr(g, font, label, cx, y + th - 10, TH.ink, false)
       return
@@ -2579,7 +2596,7 @@
           } catch (eS) { empty = false }
         }
       }
-      if (empty) txIcon(g, ac.glyph, lx + 16, ty + ac.y + 8, 16, TH.ink, 0.42)
+      if (empty) txIcon(g, ac.glyph, lx + 16, ty + ac.y + 8, 16, TH.frost, 0.55)
     }
 
     // 캐릭터 미리보기는 Post 에서 그린다 — 바닐라 미리보기가 Background 뒤에 그려지고
@@ -2641,9 +2658,17 @@
       pushed = false
     }
     try {
-      fillRect(g, lx + 25, ty + CARD_CHAR.y, CARD_CHAR.x + CARD_CHAR.w - 25, CARD_CHAR.h, (0xFF0B0D12 | 0))
-      txNine(g, 'cardHi', lx + CARD_CHAR.x, ty + CARD_CHAR.y, CARD_CHAR.w, CARD_CHAR.h)
-      fillRect(g, lx + CARD_CHAR.x + 3, ty + CARD_CHAR.y + 3, CARD_CHAR.w - 6, CARD_CHAR.h - 6, (0xFF0B0D12 | 0))
+      // v20.3 G1 «유리 속 유리» — 바닐라 미리보기(이미 그려진 작은 3D 캐릭터 · 깊이 z≈50~90 · 스시저 x26..75,y8..78)를
+      //   가리는 스모크 커버. 카드 전체를 불투명으로 덮던 v20 과 달리, 바닐라 모델 자리만
+      //   7겹 페더(옅음→짙음 · 1px 씩 안쪽)로 부드럽게 덮어 카드 오른쪽·아래의 유리 투과를 살린다.
+      //   (cardHi 유리 텍스처는 Background 에서 이미 깔려 있다 — 여기서 다시 그리지 않는다)
+      fillRect(g, lx + 35, ty + 6, 46, 87, (0x240A0D13 | 0))
+      fillRect(g, lx + 36, ty + 7, 44, 85, (0x330A0D13 | 0))
+      fillRect(g, lx + 37, ty + 8, 42, 83, (0x470A0D13 | 0))
+      fillRect(g, lx + 38, ty + 9, 40, 81, (0x610A0D13 | 0))
+      fillRect(g, lx + 39, ty + 10, 38, 79, (0x800A0D13 | 0))
+      fillRect(g, lx + 40, ty + 11, 36, 77, (0xA30E121A | 0))
+      fillRect(g, lx + 41, ty + 12, 34, 75, (0xCC0E121A | 0))
     } finally {
       if (pushed) { try { g.pose().popPose() } catch (eP) {} }
     }
@@ -2658,7 +2683,7 @@
     }
     try {
       InvScreenCls.renderEntityInInventoryFollowsMouse(g,
-        lx + 44, ty + 10, lx + 106, ty + 110, 36, 0.0625, mx, my, mc.player)
+        lx + 37, ty + 8, lx + 89, ty + 100, 36, 0.0625, mx, my, mc.player)
     } catch (eEnt) {
     } finally {
       if (pushed) { try { g.pose().popPose() } catch (eP2) {} }
@@ -2901,7 +2926,8 @@
         boxBorder(g, x, y, w, h, on ? TH.emeraldHi : (hov ? TH.brassHi : TH.paperEdge))
       }
       if (on) {
-        fillRect(g, x + 3, y + 5, 2, h - 10, TH.emeraldHi)
+        // v20.3 G1 — 선택 카드도 좌측 3px 민트 강조 바(외곽선 테두리 없음)
+        fillRect(g, x + 3, y + 5, 3, h - 10, TH.emeraldHi)
         fillRect(g, x + 3, y + 5, 1, h - 10, (0x66FFFFFF | 0))
       }
     }
