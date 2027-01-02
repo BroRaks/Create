@@ -213,14 +213,28 @@
     return comp
   }
   // 보이지 않는 분류 표식 — Style.insertion 은 화면에 그려지지 않는다 (Chat_Server_v1 과 같은 방식)
+  // KubeJS Rhino 는 MutableComponent.withStyle(Style) 를 오버로드 모호로 던진다 → 시그니처를 명시한다
+  var STYLE_SET_SIG = 'withStyle(net.minecraft.network.chat.Style)'
   function withMark(comp, mark) {
     if (!McStyle || !comp || !mark) return comp
+    var st = null
     try {
-      var st = null
-      try { st = comp.getStyle() } catch (e1) { st = null }
-      if (st && typeof st.withInsertion === 'function') return comp.withStyle(st.withInsertion(String(mark)))
-      return comp.withStyle(McStyle.EMPTY.withInsertion(String(mark)))
-    } catch (e) { return comp }
+      var cur = null
+      try { cur = comp.getStyle() } catch (e1) { cur = null }
+      if (cur && typeof cur.withInsertion === 'function') st = cur.withInsertion(String(mark))
+      if (!st) st = McStyle.EMPTY.withInsertion(String(mark))
+    } catch (e2) { st = null }
+    if (!st) return comp
+    try {
+      var f = comp[STYLE_SET_SIG]
+      if (typeof f === 'function') return comp[STYLE_SET_SIG](st)
+    } catch (e3) {}
+    try {
+      var merged = st.applyTo(comp.getStyle())
+      if (typeof comp.setStyle === 'function') return comp.setStyle(merged)
+    } catch (e4) {}
+    try { return comp.withStyle(st) } catch (e5) {}
+    return comp
   }
   function broadcastComp(server, comp, mark) {
     if (!server || !comp) return false

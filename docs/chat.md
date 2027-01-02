@@ -15,7 +15,7 @@
 | `client_scripts/Chat_Client_v1.js` | **재작성** — 자체 줄 모델 렌더러(바닐라 ChatComponent 미사용) · CH-B 열림 · 슬라이더/핸들 · 우클릭 메뉴(기존 유지) · 콘 팝업 · 닫힘 오버레이 · `HudEdit.register('chat_overlay')` |
 | `server_scripts/Chat_Server_v1.js` | **확장** — `chat:title_defs→chat:title_grades`(`{칭호:"color1|color2"}`), `chat:con_sync→chat:con_owned_res`, `chat:con`(보유 검증 후 토큰 발행 · `tab` = 전체/파티/귓속말), `chat:con_buy`(RaksWallet 차감) · `chat:who_res` 에 `titleColor2` 추가(`grade` 제거) · 칭호 색은 관리자 정의 color1·color2만 |
 | `server_scripts/Profile_Server_v18.js` | `profile_titles` **8번째 칸 `color2`**(보조 색 · 선택): 빈 값·없음·예전 등급 문자열(common/rare/legendary/legend/mythic/event)은 `''` 폴백 = 단색 기본 · `profile:add_title/edit_title` `color` + `color2` 저장·검증 · `buildManagePayload` 8번째 칸 = color2 |
-| `assets/.../gui/chat_chb/{scrim,panel,icons}.png` | 좌하단 소프트 스크림 256×256 · 콘 팝업 9-slice 48×48 · 아이콘 아틀라스 48×48×19칸 (Phosphor MIT, `CREDITS.txt`) |
+| `assets/.../gui/chat_chb/{scrim,panel,icons}.png` | 소프트 스크림 256×256(2027-01-02 전체 영역 페더 스크림으로 교체) · 콘 팝업 9-slice 48×48 · 아이콘 아틀라스 48×48×19칸 (Phosphor MIT, `CREDITS.txt`) |
 | `assets/.../gui/chat_con/<pack>/*.png` | 콘 48×48 또는 48×48×N 세로 스프라이트시트. **팩 1종 6종(모두 움직이는 세로 시트)**: `우사기콘` **유료 300,000원** (`usagi_con` · `price: 300000` · `free: false` — 01_arms 29f/15fps · 02_wiggle 50f/30fps · 03_earflap 42f/12fps · 04_walk 50f/30fps · 05_shades 25f/30fps · 06_eat 47f/16fps, 형락님 제공 GIF 6종 · `CREDITS.txt` · 2페이지 4+2). 예전 정적 3팩(달빛 냥냥콘·기본 반응콘·판타지 모험콘)은 2026-12-30 삭제 |
 | `assets/.../gui/chat_v1/*` · `chat_slate/*` | 우클릭 메뉴·프로필 카드 전용(기존 그대로) |
 
@@ -40,6 +40,9 @@
 
 ### 투명도 · 크기 · 설정
 - 상단 슬림 슬라이더(0~100% · 기본 35%): 스크림 blit 알파 = `opacityOpen/100` (글자·얼굴은 불투명 유지).
+- **2027-01-02 수정 — 투명도가 안 보이던 문제**: 예전 `scrim.png` 는 좌하단 모서리만 최대 205 알파이고 나머지 영역이 0~60 이라 35% 기본값에서 패널 평균 알파가 8%(최대 72)에 불과해 슬라이더를 움직여도 배경 변화가 거의 없었다. → `scrim.png` 를 채팅 영역 전체를 덮는 소프트 사각 스크림(가장자리 페더 · 안쪽 200~230 알파, 아래·왼쪽이 약간 더 진함)으로 교체. 패널 평균 유효 알파 = 0% 0 · 35% 28% · 51% 40% · 70% 55% · 100% 79%(안쪽 최대 91%). 텍스처가 없을 때의 `fillRect` 폴백도 최대 235×strength 로 맞췄다.
+- **2027-01-02 수정 — 슬라이더 %숫자·핸들 잘림 방지**: `sliderGeom` 이 오른쪽부터 `[투명도] [트랙 64] [XX%] [크기 핸들 10]` 순으로 패널 안쪽(오른쪽 여백 24px)에 고정하고, 좁은 패널에서는 트랙만 줄어든다. `panelRect` 도 아주 작은 GUI(480×270 · 배율 2 = 240×135 등)에서 패널 최소 크기를 화면에 맞춰 화면 밖으로 넘치지 않는다. 480×270~3840×2160 · GUI 배율 1~4 · 765케이스 잘림 0.
+- **2027-01-02 수정 — 채팅 얼굴 미표시**: 이름 컴포넌트에 심는 `Style.insertion`(플레이어 아이디)이 서버에서 조용히 빠지고 있었다. KubeJS Rhino 에서 `MutableComponent.withStyle(Style)` 는 오버로드 모호(`ChatFormatting`·`ChatFormatting[]`·`Style`)로 예외를 던지는데 `withMark`/`withInsertion` 의 `catch` 가 이를 삼켜 표식이 하나도 붙지 않았고, 클라이언트는 글자 폴백(`speaker.name = ''`)으로 이름을 그려 `skinOf('')` → 빈 네모가 됐다(우클릭 이름 메뉴도 같은 원인). → `Profile_Server_v18.js`(`withInsertion`) · `Chat_Server_v1.js`·`ProfileNick_Server_v1.js`(`withMark`)가 시그니처를 명시한 `comp['withStyle(net.minecraft.network.chat.Style)'](st)` 를 먼저 쓰고 `setStyle(합친 스타일)` 폴백을 둔다. 클라이언트 `nameFromNode` 는 `Component.getString()`(자기 글자+자식) 전체에서 `[칭호] 닉네임` 을 읽어 루트에 칭호가 있어도 잃지 않는다. `skinOf` 는 `textureUrl()` 이 있는 실제 스킨만 60초 캐시 · 기본 스킨은 3초마다 재조회하고, 접속자 목록에 없거나 스킨을 못 받으면 `DefaultPlayerSkin.getDefaultTexture()`(기본 스티브/알렉스)로 폴백한다.
 - 우상단 `frame-corners` 핸들 드래그 = 패널 폭·높이(최소 260×140 · 화면-여백 상한), 더블클릭 = 기본 420×230.
 - 저장: 게임 폴더 루트 **`raks_chat_prefs.json`** (`commons-io FileUtils` · `{ver,opacityOpen,panelW,panelH,tab,pack}`), 슬라이더/핸들 드래그 끝·채팅창 닫을 때 저장, 첫 렌더에 복원.
 

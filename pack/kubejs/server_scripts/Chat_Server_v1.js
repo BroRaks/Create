@@ -176,12 +176,26 @@
   // 기존 색·서식은 유지한 채 insertion 만 얹는다 (EMPTY 로 갈면 색이 날아간다)
   function withMark(comp, mark) {
     if (!StyleCls || !comp) return comp
+    // KubeJS Rhino 는 MutableComponent.withStyle(Style) 를 오버로드 모호로 던진다 → 시그니처를 명시한다
+    //   (comp.withStyle(st) 만 부르면 catch 로 삼켜져 표식이 조용히 사라졌다 — 파티·귓속말 탭 분류·채팅 얼굴·우클릭 메뉴)
+    var st = null
     try {
-      var st = null
-      try { st = comp.getStyle() } catch (e1) { st = null }
-      if (st && typeof st.withInsertion === 'function') return comp.withStyle(st.withInsertion(String(mark)))
-      return comp.withStyle(StyleCls.EMPTY.withInsertion(String(mark)))
-    } catch (e) { return comp }
+      var cur = null
+      try { cur = comp.getStyle() } catch (e1) { cur = null }
+      if (cur && typeof cur.withInsertion === 'function') st = cur.withInsertion(String(mark))
+      if (!st) st = StyleCls.EMPTY.withInsertion(String(mark))
+    } catch (e2) { st = null }
+    if (!st) return comp
+    try {
+      var f = comp['withStyle(net.minecraft.network.chat.Style)']
+      if (typeof f === 'function') return comp['withStyle(net.minecraft.network.chat.Style)'](st)
+    } catch (e3) {}
+    try {
+      var merged = st.applyTo(comp.getStyle())
+      if (typeof comp.setStyle === 'function') return comp.setStyle(merged)
+    } catch (e4) {}
+    try { return comp.withStyle(st) } catch (e5) {}
+    return comp
   }
 
   // 채팅에 쓰는 이름 — [칭호] 닉네임 (아이디 삽입 = 우클릭 대상 식별)

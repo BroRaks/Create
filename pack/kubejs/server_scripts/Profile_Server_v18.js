@@ -229,9 +229,28 @@
   }
 
   // 보이지 않는 표식 — 채팅 확장(Chat_Client_v1)이 우클릭 대상·탭 분류를 알아보는 데만 쓴다
+  // KubeJS Rhino 는 MutableComponent.withStyle(Style) 를 오버로드 모호(ChatFormatting·ChatFormatting[]·Style)로 던진다.
+  //   → 예전처럼 comp.withStyle(st) 만 부르면 catch 로 삼켜져 표식이 하나도 붙지 않는다(채팅 얼굴·우클릭 메뉴 먹통).
+  //   시그니처를 명시한 메서드를 먼저 부르고, 안 되면 setStyle 로 합친 스타일을 직접 넣는다.
+  var STYLE_SET_SIG = 'withStyle(net.minecraft.network.chat.Style)'
   function withInsertion(comp, mark) {
     if (!comp || !McStyle) return comp
-    try { return comp.withStyle(McStyle.EMPTY.withInsertion(String(mark))) } catch (e) { return comp }
+    var st = null
+    try {
+      st = comp.getStyle().withInsertion(String(mark))
+    } catch (eS) { st = null }
+    if (!st) { try { st = McStyle.EMPTY.withInsertion(String(mark)) } catch (eS2) { st = null } }
+    if (!st) return comp
+    try {
+      var f = comp[STYLE_SET_SIG]
+      if (typeof f === 'function') return comp[STYLE_SET_SIG](st)
+    } catch (e1) {}
+    try {
+      var merged = st.applyTo(comp.getStyle())
+      if (typeof comp.setStyle === 'function') return comp.setStyle(merged)
+    } catch (e2) {}
+    try { return comp.withStyle(st) } catch (e3) {}
+    return comp
   }
 
   // ───────────────────────── 캐시 ─────────────────────────

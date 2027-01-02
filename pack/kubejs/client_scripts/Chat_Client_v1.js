@@ -57,6 +57,8 @@
   try { HoverActionCls = Java.loadClass('net.minecraft.network.chat.HoverEvent$Action') } catch (e4) { HoverActionCls = null }
   var FileUtilsCls = null
   try { FileUtilsCls = Java.loadClass('org.apache.commons.io.FileUtils') } catch (eFU) { FileUtilsCls = null }
+  var DefaultSkinCls = null
+  try { DefaultSkinCls = Java.loadClass('net.minecraft.client.resources.DefaultPlayerSkin') } catch (eDS) { DefaultSkinCls = null }
   var HudEditApi = (typeof global !== 'undefined' && global && global.HudEdit) ? global.HudEdit : null
   var SHARED = global.ProfileShared
 
@@ -913,10 +915,20 @@
   }
   function nameFromNode(node) {
     var id = compInsertion(node)
-    var kids = sibsOf(node)
     var title = ''
     var nick = ''
-    if (kids.length > 0) {
+    // 1.21.1 Component.getString() 은 자기 글자 + 자식(형제) 글자를 모두 이어 준다
+    //   — 루트에 '[칭호] ' 가 들어 있는 이름 컴포넌트(Profile_Server buildProfileName)도 칭호를 잃지 않게 전체 글자를 읽는다
+    var full = plainOf(node)
+    if (full) {
+      var t0 = String(full).replace(/^\s+|\s+$/g, '')
+      if (t0.charAt(0) === '[') {
+        var cl0 = t0.indexOf('] ')
+        if (cl0 > 1) { title = t0.substring(1, cl0); nick = t0.substring(cl0 + 2) }
+        else nick = t0
+      } else nick = t0
+    } else {
+      var kids = sibsOf(node)
       for (var i = 0; i < kids.length; i++) {
         var t = plainOf(kids[i])
         if (!t) continue
@@ -926,15 +938,9 @@
           else nick += t
         } else nick += t
       }
-    } else {
-      var t2 = plainOf(node)
-      if (t2.charAt(0) === '[') {
-        var cl2 = t2.indexOf('] ')
-        if (cl2 > 1) { title = t2.substring(1, cl2); nick = t2.substring(cl2 + 2) }
-        else nick = t2
-      } else nick = t2
     }
     nick = String(nick).replace(/^\s+|\s+$/g, '')
+    title = String(title).replace(/^\s+|\s+$/g, '')
     return newSpeaker(id, nick || id, title, 0)
   }
   function parseHeadText(head) {
@@ -1173,15 +1179,19 @@
     var sw = num(s && s.width, 320)
     var sh = num(s && s.height, 240)
     if (sw <= 0 || sh <= 0) { sw = 320; sh = 240 }
-    var maxW = Math.max(MIN_W, sw - PANEL_X * 2)
-    var maxH = Math.max(MIN_H, sh - 56)
-    var w = clamp(Math.round(num(prefs.panelW, DEF.panelW)), MIN_W, maxW)
-    var h = clamp(Math.round(num(prefs.panelH, DEF.panelH)), MIN_H, maxH)
+    // 아주 작은 GUI(480x270 · GUI 배율 2 = 240x135 등)에서도 패널이 화면 밖으로 넘치지 않게 최소 크기를 화면에 맞춘다
+    var minW = Math.min(MIN_W, Math.max(80, sw - 4))
+    var minH = Math.min(MIN_H, Math.max(40, sh - 22))
+    var maxW = Math.max(minW, sw - PANEL_X * 2)
+    var maxH = Math.max(minH, sh - 56)
+    var w = clamp(Math.round(num(prefs.panelW, DEF.panelW)), minW, maxW)
+    var h = clamp(Math.round(num(prefs.panelH, DEF.panelH)), minH, maxH)
     var x = PANEL_X
     if (x + w > sw - 2) x = Math.max(2, sw - 2 - w)
     var bottom = sh - 18
     var y = bottom - h
     if (y < 4) y = 4
+    if (y + h > sh - 2) y = Math.max(2, sh - 2 - h)
     return { x: x, y: y, w: w, h: h, bottom: bottom, sw: sw, sh: sh }
   }
   function inputGeom(s) {
@@ -1208,19 +1218,27 @@
     var p = panelRect(s)
     var valTxt = String(Math.round(prefs.opacityOpen)) + '%'
     var vw = Math.max(16, tw(font, valTxt, false))
-    var valX = p.x + p.w - 24 - vw
-    var tx1 = valX - 6
-    var tx0 = tx1 - 64
     var labelW = tw(font, '투명도', false)
-    var labelX = tx0 - 8 - labelW
-    var ty = p.y + 9
-    var knobX = tx0 + Math.round((tx1 - tx0) * clamp(prefs.opacityOpen, 0, 100) / 100)
     var hx = p.x + p.w - 16
     var hy = p.y + 3
+    // 오른쪽부터 쌓는다: [투명도] [트랙 64] [XX%] [크기 핸들 10] — 모두 패널 안쪽(오른쪽 여백 24px)에 고정
+    var valRight = p.x + p.w - 24
+    var valX = valRight - vw
+    var minValX = p.x + 8 + labelW + 8 + 16 + 6
+    if (valX < minValX) valX = minValX
+    var tx1 = valX - 6
+    var trackW = 64
+    var minTx0 = p.x + 8 + labelW + 8
+    if (tx1 - trackW < minTx0) trackW = Math.max(12, tx1 - minTx0)
+    var tx0 = tx1 - trackW
+    var labelX = tx0 - 8 - labelW
+    if (labelX < p.x + 8) labelX = p.x + 8
+    var ty = p.y + 9
+    var knobX = tx0 + Math.round((tx1 - tx0) * clamp(prefs.opacityOpen, 0, 100) / 100)
     return {
       labelX: labelX, labelW: labelW, tx0: tx0, tx1: tx1, ty: ty, knobX: knobX,
       valX: valX, valTxt: valTxt, valW: vw, hx: hx, hy: hy,
-      hitSlider: { x: tx0 - 4, y: p.y + 2, w: 64 + 8, h: 14 },
+      hitSlider: { x: tx0 - 4, y: p.y + 2, w: trackW + 8, h: 14 },
       hitHandle: { x: hx - 1, y: hy - 1, w: 12, h: 12 }
     }
   }
@@ -1527,16 +1545,30 @@
   var FACE_TEX = {}
   var FACE_TTL = 60000
   var FACE_NULL_TTL = 3000
+  var DEFAULT_FACE_TEX = null
+  function defaultFaceTex() {
+    if (DEFAULT_FACE_TEX) return DEFAULT_FACE_TEX
+    try {
+      if (DefaultSkinCls && typeof DefaultSkinCls.getDefaultTexture === 'function') {
+        var rl = DefaultSkinCls.getDefaultTexture()
+        if (rl) DEFAULT_FACE_TEX = rl
+      }
+    } catch (eD) {}
+    return DEFAULT_FACE_TEX
+  }
   function skinOf(name) {
     var nm = String(name === undefined || name === null ? '' : name)
-    if (!nm) return null
+    // 이름을 못 읽어도 빈 네모 대신 기본(스티브) 얼굴을 그린다
+    if (!nm) return defaultFaceTex()
     var c = FACE_TEX[nm]
     var now = tNow()
     if (c) {
-      var ttl = c.tex ? FACE_TTL : FACE_NULL_TTL
+      // 실제 스킨(textureUrl 있음)만 60초 캐시 · 기본 스킨/실패는 3초 뒤 다시 조회해 스킨이 늦게 붙어도 곧 바뀐다
+      var ttl = c.real ? FACE_TTL : FACE_NULL_TTL
       if (now - c.at < ttl) return c.tex || null
     }
     var tex = null
+    var real = false
     try {
       var conn = mc.getConnection()
       if (conn) {
@@ -1545,11 +1577,16 @@
         if (info) {
           var skin = null
           try { skin = info.getSkin() } catch (e2) { skin = null }
-          if (skin) { try { tex = skin.texture() } catch (e3) { tex = null } }
+          if (skin) {
+            try { real = !!skin.textureUrl() } catch (eU) { real = false }
+            try { tex = skin.texture() } catch (e3) { tex = null }
+          }
         }
       }
     } catch (e) { tex = null }
-    FACE_TEX[nm] = { tex: tex || null, at: now }
+    // 접속자 목록에 없거나 스킨을 못 받은 극단적인 경우에도 기본 스티브/알렉스 얼굴로 폴백
+    if (!tex) { tex = defaultFaceTex(); real = false }
+    FACE_TEX[nm] = { tex: tex || null, real: real, at: now }
     return tex || null
   }
   function tNow() { return nowMs() }
@@ -2726,8 +2763,8 @@
       if (sx < 0) sx = 0
       if (shh > 0) rawBlit(g, rl, sx, sy, sw, shh, 0, 0, 256, 256, 256, 256, 1, 1, 1, strength)
     } else {
-      // 텍스처가 없으면 반투명 사각형 폴백
-      fillRect(g, p.x, p.y, p.w, p.h, withAlpha((0xFF06090E | 0), Math.round(160 * strength)))
+      // 텍스처가 없으면 반투명 사각형 폴백 (100% 에서 스크림과 같은 최대 진하기)
+      fillRect(g, p.x, p.y, p.w, p.h, withAlpha((0xFF06090E | 0), Math.round(235 * strength)))
     }
   }
 
