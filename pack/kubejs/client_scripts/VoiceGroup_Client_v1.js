@@ -151,11 +151,12 @@
   var CLOSE_CX = 1552
   var CLOSE_CY = 34
   var CLOSE_R = 19
-  var HDR_ICON_X = 184
-  var HDR_CY = 111
-  var HDR_TITLE_X = 202
-  var HDR_TITLE_EM = 27
-  var HDR_SUB_CY = 136
+  // 헤더 — 공용 셸 기준선 (아이콘 190,114 · 제목 210,114 28em · 부제 210,138)
+  var HDR_ICON_X = 190
+  var HDR_CY = 114
+  var HDR_TITLE_X = 210
+  var HDR_TITLE_EM = 28
+  var HDR_SUB_CY = 138
   var STATUS_X = 1206
   var STATUS_Y = 96
   var STATUS_W = 300
@@ -232,7 +233,7 @@
   var VCE_SHORT_H = 34
   var TGL_W = 52
   var TGL_H = 26
-  var FOOT_CY = 881
+  var FOOT_CY = 880
   var CONFIRM = { w: 560, h: 236, btnW: 150, btnH: 42 }
   var CREATE_FIELD = { x: 192, y: 352, w: 652, h: 34 }
   var CREATE_TGL = { x: 792, y: 397, w: 52, h: 26 }
@@ -242,9 +243,9 @@
   // 2. 텍스처 — assets/kubejs/textures/gui/voicegroup_glass/
   //    모든 blit 은 rawBlit 하나를 거친다 (블렌드·셰이더 색 강제 → finally 복원)
   // ══════════════════════════════════════════════════════════════
+  // 셸 텍스처(뒤로가기·브랜드 필·독)는 Shell_Client_v1.js 의 textures/gui/shell/ 이 그린다 (win9 는 확인 모달이 계속 사용)
   var SH = 'textures/gui/voicegroup_glass/'
   var TEXDEF = {
-    backdrop: { path: SH + 'backdrop.png', size: [800, 450] },
     glow: { path: SH + 'glow.png', size: [128, 128] },
     icons: { path: SH + 'icons.png', size: [3968, 128] },
     win9: { path: SH + 'win9.png', size: [136, 136], corner: 34 },
@@ -255,8 +256,6 @@
     cardNormal: { path: SH + 'cardnormal.png', size: [64, 64], corner: 16 },
     cardHov: { path: SH + 'cardhov.png', size: [64, 64], corner: 16 },
     cardLead: { path: SH + 'cardlead.png', size: [64, 64], corner: 16 },
-    dockOn: { path: SH + 'dockon.png', size: [64, 64], corner: 16 },
-    dockOff: { path: SH + 'dockoff.png', size: [64, 64], corner: 16 },
     tabOn: { path: SH + 'tabon.png', size: [88, 88], corner: 22 },
     tabOff: { path: SH + 'taboff.png', size: [88, 88], corner: 22 },
     tabHov: { path: SH + 'tabhov.png', size: [88, 88], corner: 22 },
@@ -275,8 +274,6 @@
     pillOk: { path: SH + 'pillok.png', size: [64, 64], corner: 16 },
     pillWarn: { path: SH + 'pillwarn.png', size: [64, 64], corner: 16 },
     pillErr: { path: SH + 'pillerr.png', size: [64, 64], corner: 16 },
-    brand: { path: SH + 'brand.png', size: [72, 72], corner: 18 },
-    closeC: { path: SH + 'closec.png', size: [76, 76], corner: 19 },
     scroll: { path: SH + 'scroll.png', size: [32, 32], corner: 8 },
     toggleOn: { path: SH + 'toggleon.png', size: [52, 26] },
     toggleOnHov: { path: SH + 'toggleonhov.png', size: [52, 26] },
@@ -301,6 +298,21 @@
     if (errOnce[key]) return
     errOnce[key] = true
     try { console.error(logTag + key + ' 오류: ' + err) } catch (e) {}
+  }
+
+  // 공용 셸(Shell_Client_v1.js) — client 스크립트는 global 새 키를 못 만들어
+  //   기존 startup 그릇(MenuCore 등)의 속성 .UiShell 로 붙는다. 렌더 때 찾는다.
+  function uiShell() {
+    try {
+      var g0 = (typeof global !== 'undefined' && global) ? global : null
+      if (!g0) return null
+      var names = ['MenuCore', 'UiLoading', 'MapCore', 'Mail', 'VoiceGroupShared', 'RankingShared', 'CodexCore', 'RpgShop']
+      for (var i = 0; i < names.length; i++) {
+        var h = g0[names[i]]
+        if (h && h.UiShell) return h.UiShell
+      }
+    } catch (e) {}
+    return null
   }
 
   var TX = { tried: false, map: {} }
@@ -1033,6 +1045,10 @@
     try { mc.setScreen(null) } catch (e1) {}
     currentScreen = null
     pendingOpen = false
+    var US = uiShell()
+    if (US && typeof US.openTab === 'function') {
+      try { if (US.openTab(id)) return true } catch (eS) {}
+    }
     if (id === 'stats' || id === 'skill' || id === 'codex' || id === 'menu' || id === 'adventureshop') {
       try {
         var mc0 = global.MenuCore
@@ -1327,7 +1343,7 @@
     pendingInvite: '', pendingInviteUuid: '', pendingInviteAt: 0,
     voiceType: '', voiceTypeAt: 0
   }
-  var LAY = { k: 1, ox: 0, oy: 0 }
+  var LAY = { k: 1, ox: 0, oy: 0 , mode: 'M1' }
   var currentScreen = null
   var pendingOpen = false
   var pendingAt = 0
@@ -1540,14 +1556,25 @@
   // ══════════════════════════════════════════════════════════════
   // 4. 배치 — 1600×900 논리 캔버스를 화면에 맞춘 배율로 가운데 (RS-A · mail_glass 와 같은 방식)
   // ══════════════════════════════════════════════════════════════
+  // 공용 셸(Shell_Client_v1.js · SHELL-1600) 레이아웃 위임 — M1(sh>=330) · M2(sh<330)
   function layout(sw, sh) {
     var w = Number(sw) || GW
     var h = Number(sh) || GH
+    var US = uiShell()
+    if (US && typeof US.layout === 'function') {
+      var LS = US.layout(w, h)
+      LAY.k = LS.k
+      LAY.ox = LS.ox
+      LAY.oy = LS.oy
+      LAY.mode = LS.mode
+      return LAY
+    }
     var k = Math.min(w / GW, h / GH)
     if (!(k > 0.01)) k = 0.01
     LAY.k = k
     LAY.ox = Math.round((w - GW * k) / 2)
     LAY.oy = Math.round((h - GH * k) / 2)
+    LAY.mode = 'M1'
     return LAY
   }
 
@@ -1673,86 +1700,7 @@
   // ══════════════════════════════════════════════════════════════
   // 6. 창 틀 — 배경 · 창 · 브랜드 필 · 닫기 · 독 · 헤더 · 탭
   // ══════════════════════════════════════════════════════════════
-  function drawGlowBackground(g) {
-    if (txFull(g, 'backdrop', 0, 0, GW, GH, 1, 1, 1, 1)) return
-    fillRect(g, 0, 0, GW, GH, argb(255, 11, 12, 16))
-  }
-  function drawWindow(g) {
-    box(g, 'win9', WIN_X, WIN_Y, WIN_W, WIN_H, argb(220, 14, 15, 18), argb(51, 255, 255, 255))
-    fillRect(g, RAIL_X, RAIL_Y0, 1, RAIL_Y1 - RAIL_Y0, T(255, 255, 255, 0.08))
-  }
-  function drawBrandPill(g, font) {
-    var word = '그룹 보이스'
-    var wBrand = twOf(font, 'RAKS CREATE', 14)
-    var wWord = twOf(font, word, 14)
-    var w = 16 + 9 + 9 + wBrand + 14 + 1 + 14 + wWord + 16
-    box(g, 'brand', BRAND_X, BRAND_Y, w, BRAND_H, argb(190, 14, 16, 20), argb(77, 255, 255, 255))
-    var cx = BRAND_X + 16
-    var cy = BRAND_Y + 18
-    txGlow(g, cx, cy, 18, 18, 52, 211, 153, 0.55)
-    boxTint(g, 'fillTint', cx - 3.5, cy - 3.5, 7, 7, 110 / 255, 231 / 255, 183 / 255, 1.0)
-    var tx0 = BRAND_X + 16 + 9 + 9
-    textL(g, font, 'RAKS CREATE', tx0, BRAND_Y + 17.5, 14, WHITE, false)
-    var dx = tx0 + wBrand + 14
-    fillRect(g, Math.round(dx), BRAND_Y + 10, 1, 16, T(255, 255, 255, 0.28))
-    textL(g, font, word, dx + 14, BRAND_Y + 17.5, 14, T(245, 247, 250, 0.80), false)
-  }
-  function drawCloseBtn(g, font, mx, my, clicks) {
-    var bx = CLOSE_CX - CLOSE_R
-    var by = CLOSE_CY - CLOSE_R
-    var hov = hit(mx, my, bx, by, CLOSE_R * 2, CLOSE_R * 2)
-    if (hov) txGlow(g, CLOSE_CX, CLOSE_CY, 56, 56, 255, 255, 255, 0.16)
-    box(g, 'closeC', bx, by, CLOSE_R * 2, CLOSE_R * 2, argb(184, 14, 16, 20), argb(87, 255, 255, 255))
-    txIcon(g, 'x', CLOSE_CX, CLOSE_CY, 15, T(255, 255, 255, 0.92), 1.0)
-    clicks.push({ x: bx, y: by, w: CLOSE_R * 2, h: CLOSE_R * 2, kind: 'close' })
-  }
-  function dockGlyphOf(id) {
-    var k = String(id || '')
-    if (k === 'character') return 'user'
-    if (k === 'stats') return 'chart'
-    if (k === 'skill') return 'sparkle'
-    if (k === 'life') return 'plant'
-    if (k === 'adventureshop' || k === 'shop') return 'storefront'
-    if (k === 'fishing') return 'fish'
-    if (k === 'party') return 'users'
-    if (k === 'codex') return 'book'
-    if (k === 'menu') return 'gear'
-    if (k === 'ranking') return 'trophy'
-    if (k === 'trade') return 'coins'
-    if (k === 'attendance') return 'calendar'
-    if (k === 'map') return 'compass'
-    return 'gear'
-  }
-  // 왼쪽 다크 독 56×56 — 메뉴 탭만 선택 상태(강조) · 누르면 그 화면으로 이동
-  function drawDock(g, font, mx, my, clicks) {
-    var tabs = sideTabsNow()
-    var n = tabs.length
-    var i, ty
-    var topIdx = 0
-    for (i = 0; i < n; i++) {
-      var tb = tabs[i]
-      var id = String(tb.id)
-      var label = String(tb.label || id)
-      var isMenu = (id === 'menu')
-      if (isMenu) ty = DOCK_MENU_Y
-      else { ty = DOCK_TOP_Y + topIdx * DOCK_STEP; topIdx++ }
-      var r = { x: DOCK_X, y: ty, w: DOCK_W, h: DOCK_W }
-      var cx = r.x + DOCK_W / 2
-      var hov = !isMenu && hit(mx, my, r.x, r.y, r.w, r.h)
-      if (isMenu) {
-        txGlow(g, cx, ty + DOCK_W / 2, 84, 84, 52, 211, 153, 0.30)
-        box(g, 'dockOn', r.x, r.y, DOCK_W, DOCK_W, argb(225, 18, 52, 42), argb(184, 110, 231, 183))
-        txIcon(g, dockGlyphOf(id), cx, ty + 22, 22, IC_EMERALD, 1.0)
-        textC(g, font, label, cx, ty + 44, 9.6, WHITE, false)
-      } else {
-        box(g, 'dockOff', r.x, r.y, DOCK_W, DOCK_W, argb(12, 255, 255, 255), null)
-        if (hov) boxTint(g, 'fillTint', r.x, r.y, DOCK_W, DOCK_W, 1, 1, 1, 0.05)
-        txIcon(g, dockGlyphOf(id), cx, ty + 22, 21, hov ? T(255, 255, 255, 0.78) : T(255, 255, 255, 0.58), 1.0)
-        textC(g, font, label, cx, ty + 44, 9.6, hov ? T(176, 184, 197, 0.95) : T(176, 184, 197, 0.80), false)
-      }
-      if (!isMenu) clicks.push({ x: r.x, y: r.y, w: r.w, h: r.h, kind: 'sideTab', id: id })
-    }
-  }
+  // 배경·창·브랜드 필·닫기·독은 공용 셸(Shell_Client_v1.js)이 그린다
   function tabLabelOf(id) {
     var tabs = tabsFor()
     for (var i = 0; i < tabs.length; i++) if (tabs[i].id === id) return String(tabs[i].label || id)
@@ -1770,14 +1718,19 @@
     if (id === 'manage' && st.hasGroup) return st.requests.length
     return 0
   }
+  // 헤더 — 공용 셸 기준선 (아이콘 190,114 · 제목 210,114 28em · 부제 210,138 11.5em)
   function drawHeader(g, font) {
-    txIcon(g, 'wave', HDR_ICON_X, HDR_CY, 24, IC_EMERALD, 1.0)
-    textL(g, font, '그룹 보이스', HDR_TITLE_X, HDR_CY, HDR_TITLE_EM, WHITE, false)
-    var titleW = twOf(font, '그룹 보이스', HDR_TITLE_EM)
+    var US = uiShell()
     var subLabel = tabLabelOf(st.tab) || '그룹 보이스'
-    textL(g, font, '· ' + subLabel, HDR_TITLE_X, HDR_SUB_CY, 11.5, MUTED, false)
+    var m = { titleW: twOf(font, '그룹 보이스', HDR_TITLE_EM), badgeX: 0 }
+    if (US && typeof US.drawHeader === 'function') {
+      m = US.drawHeader(g, font, {
+        icon: 'wave', title: '그룹 보이스', sub: '· ' + subLabel,
+        iconFn: function (nm, cx, cy, sz, col, am) { txIcon(g, nm, cx, cy, sz, col, am) }
+      })
+    }
     // 그룹 배지 — 공개 = 에메랄드 · 비공개 = 골드 · 그룹 없음 = 유리
-    var bx = Math.round(HDR_TITLE_X + titleW + 16)
+    var bx = m.badgeX
     var by = 99
     var bh = 24
     var badgeText = st.hasGroup ? st.gName : '그룹 없음'
@@ -1881,6 +1834,7 @@
   // 7. 창 아래줄 — 결과 알약 · 키 안내 · 확인 창
   // ══════════════════════════════════════════════════════════════
   function drawFooterBar(g, font) {
+    var US = uiShell()
     var now = Date.now()
     var on = st.msg && (now - st.msgAt) < 4000
     if (on) {
@@ -1896,29 +1850,20 @@
       textFitC(g, font, st.msg, tx0 + tw / 2, ty0 + th / 2, 12.5, tw - 28, col, false, 0.78)
       return
     }
-    var hints = [['ESC', '닫기'], ['TAB', '탭 전환'], ['Enter', '적용'], ['휠', '스크롤']]
-    var cur = 24
-    var i
-    var dw0 = twOf(font, '·', 13)
-    for (i = 0; i < hints.length; i++) {
-      if (i > 0) {
-        textL(g, font, '·', cur, FOOT_CY - 1, 13, FAINT, false)
-        cur += dw0 + 10
-      }
-      var kw = twOf(font, hints[i][0], 10.5) + 18
-      if (cur + kw > GW - 24) break
-      box(g, 'chipOff', cur, FOOT_CY - 11, kw, 22, argb(31, 255, 255, 255), argb(61, 255, 255, 255))
-      textC(g, font, hints[i][0], cur + kw / 2, FOOT_CY - 0.5, 10.5, WHITE, false)
-      cur += kw + 8
-      var wT = textFitL(g, font, hints[i][1], cur, FOOT_CY - 1, 12.5, GW - 24 - cur, MUTED, false, 0.80)
-      cur += (wT || twOf(font, hints[i][1], 12.5)) + 14
+    if (US && typeof US.drawFooter === 'function') {
+      US.drawFooter(g, font, {
+        hints: ['닫기', 'TAB 탭 전환', 'Enter 적용', '휠 스크롤'],
+        rightTag: 'RAKS CREATE · 그룹 보이스'
+      })
     }
   }
   function drawConfirm(g, font, mx, my, clicks) {
     if (!st.confirm) return
     var layer = beginTopLayer(g, 400)
     try {
-      fillRect(g, 0, 0, GW, GH, C.dim)
+      var USd = uiShell()
+      var dr = (USd && typeof USd.dimRect === 'function') ? USd.dimRect() : { x: 0, y: 0, w: GW, h: GH }
+      fillRect(g, dr.x, dr.y, dr.w, dr.h, C.dim)
       var r = confirmRects()
       box(g, 'win9', r.cx, r.cy, r.w, r.h, argb(238, 14, 15, 18), argb(70, 255, 255, 255))
       textFitL(g, font, st.confirm.title, r.cx + 28, r.cy + 36, 19, r.w - 56, WHITE, false, 0.78)
@@ -2647,26 +2592,34 @@
       },
 
       render(g, mx, my, pt) {
+        var depth = 0
+        var US = uiShell()
         try {
           var font = this.font
           var L = layout(this.width, this.height)
           var k = L.k
           var vmx = (mx - L.ox) / k
           var vmy = (my - L.oy) / k
+          var m2 = (L.mode === 'M2')
+          var smx = m2 ? mx : vmx
+          var smy = m2 ? my : vmy
           syncBoxes(this)
           syncBoxValues()
           pvRefreshType(false)
-          try {
-            g.pose().pushPose()
-            g.pose().translate(L.ox, L.oy, 0)
-            if (k !== 1) g.pose().scale(k, k, 1)
-          } catch (eP) {}
           clickPool = []
-          drawGlowBackground(g)
-          drawWindow(g)
-          drawBrandPill(g, font)
-          drawCloseBtn(g, font, vmx, vmy, clickPool)
-          drawDock(g, font, vmx, vmy, clickPool)
+          if (US) {
+            US.beginShell(g, L); depth++
+            US.drawBackdrop(g)
+            var fr = US.drawFrame(g, font, { title: '그룹 보이스', mx: smx, my: smy, activeId: 'menu' })
+            if (fr.close) clickPool.push({ x: fr.close.x, y: fr.close.y, w: fr.close.w, h: fr.close.h, kind: 'close' })
+            for (var di = 0; di < fr.dock.length; di++) {
+              var dr = fr.dock[di]
+              if (dr.id === 'menu') continue
+              clickPool.push({ x: dr.x, y: dr.y, w: dr.w, h: dr.h, kind: 'sideTab', id: dr.id })
+            }
+            US.popPose(g); depth--
+            US.beginContent(g, L); depth++
+          }
           drawHeader(g, font)
           drawTabs(g, font, vmx, vmy, clickPool)
           if (st.hasGroup) {
@@ -2683,14 +2636,21 @@
           drawFooter(g, font, vmx, vmy, clickPool)
           drawFooterBar(g, font)
           drawConfirm(g, font, vmx, vmy, clickPool)
-          try { g.pose().popPose() } catch (ePop) {}
-          // 입력칸은 화면 좌표에 직접 그린다 (글자 크기는 게임 폰트 그대로)
+        } catch (e) {
+          console.error(logTag + '그리기 오류: ' + e)
+        } finally {
+          while (depth > 0) {
+            depth--
+            if (US) US.popPose(g)
+            else { try { g.pose().popPose() } catch (ePop) {} }
+          }
+        }
+        // 입력칸은 화면 좌표에 직접 그린다 (글자 크기는 게임 폰트 그대로)
+        try {
           drawBox(g, createBox, this, mx, my)
           drawBox(g, searchBox, this, mx, my)
           drawBox(g, nameBox, this, mx, my)
-        } catch (e) {
-          console.error(logTag + '그리기 오류: ' + e)
-        }
+        } catch (eBox) {}
       },
 
       mouseClicked(mx, my, button) {

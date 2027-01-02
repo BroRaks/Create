@@ -60,6 +60,21 @@
     try { console.error(TAG + key + ' 오류: ' + err) } catch (e) {}
   }
 
+  // 공용 셸(Shell_Client_v1.js) — client 스크립트는 global 새 키를 못 만들어
+  //   기존 startup 그릇(MenuCore 등)의 속성 .UiShell 로 붙는다. 로드 순서상 이 파일이 먼저라 렌더 때 찾는다.
+  function uiShell() {
+    try {
+      var g0 = (typeof global !== 'undefined' && global) ? global : null
+      if (!g0) return null
+      var names = ['MenuCore', 'UiLoading', 'MapCore', 'Mail', 'VoiceGroupShared', 'RankingShared', 'CodexCore', 'RpgShop']
+      for (var i = 0; i < names.length; i++) {
+        var h = g0[names[i]]
+        if (h && h.UiShell) return h.UiShell
+      }
+    } catch (e) {}
+    return null
+  }
+
   // ══════════════════════════════════════════════════════════════
   // 1. 색 · 치수 — 확정 시안 RS-A (1600×900 논리)
   // ══════════════════════════════════════════════════════════════
@@ -178,12 +193,11 @@
   // 2. 텍스처 — assets/kubejs/textures/gui/shop_rsa/
   // ══════════════════════════════════════════════════════════════
   var SH = 'textures/gui/shop_rsa/'
+  // 셸 텍스처(뒤로가기·창·브랜드 필·닫기·독)는 Shell_Client_v1.js 의 textures/gui/shell/ 이 그린다
   var TEXDEF = {
-    backdrop: { path: SH + 'backdrop.png', size: [800, 450] },
     glow: { path: SH + 'glow.png', size: [128, 128] },
     icons: { path: SH + 'icons.png', size: [2560, 128] },
     money: { path: 'textures/gui/money_won.png', size: [32, 32] },
-    win9: { path: SH + 'win9.png', size: [136, 136], corner: 34 },
     panel: { path: SH + 'panel.png', size: [88, 88], corner: 22 },
     glassSoft: { path: SH + 'glasssoft.png', size: [64, 64], corner: 16 },
     ringRar: { path: SH + 'ringrar.png', size: [64, 64], corner: 16 },
@@ -191,8 +205,6 @@
     cardNormal: { path: SH + 'cardnormal.png', size: [64, 64], corner: 16 },
     cardSel: { path: SH + 'cardsel.png', size: [64, 64], corner: 16 },
     cardHov: { path: SH + 'cardhov.png', size: [64, 64], corner: 16 },
-    dockOn: { path: SH + 'dockon.png', size: [64, 64], corner: 16 },
-    dockOff: { path: SH + 'dockoff.png', size: [64, 64], corner: 16 },
     tabOn: { path: SH + 'tabon.png', size: [88, 88], corner: 22 },
     tabOff: { path: SH + 'taboff.png', size: [88, 88], corner: 22 },
     chipOn: { path: SH + 'chipon.png', size: [60, 60], corner: 15 },
@@ -208,9 +220,7 @@
     medOff: { path: SH + 'medoff.png', size: [60, 60], corner: 15 },
     medMuted: { path: SH + 'medmuted.png', size: [60, 60], corner: 15 },
     well11: { path: SH + 'well11.png', size: [44, 44], corner: 11 },
-    well13: { path: SH + 'well13.png', size: [52, 52], corner: 13 },
-    brand: { path: SH + 'brand.png', size: [72, 72], corner: 18 },
-    closeC: { path: SH + 'closec.png', size: [76, 76], corner: 19 }
+    well13: { path: SH + 'well13.png', size: [52, 52], corner: 13 }
   }
   // icons.png 칸 순서 — rpgshop_rsa_art/build_textures.py ICONS 와 같아야 한다
   var ICON_IDX = {
@@ -621,16 +631,27 @@
   var currentScreen = null
   var clickPool = []
   var detailCache = {}
-  var LAY = { k: 1, ox: 0, oy: 0 }
+  var LAY = { k: 1, ox: 0, oy: 0, mode: 'M1' }
 
+  // 공용 셸(Shell_Client_v1.js · SHELL-1600) 레이아웃 위임 — M1(sh>=330) · M2(sh<330)
   function layout(sw, sh) {
-    var w = Number(sw) || 1600
-    var h = Number(sh) || 900
+    var w = Number(sw) || GW
+    var h = Number(sh) || GH
+    var S = uiShell()
+    if (S && typeof S.layout === 'function') {
+      var LS = S.layout(w, h)
+      LAY.k = LS.k
+      LAY.ox = LS.ox
+      LAY.oy = LS.oy
+      LAY.mode = LS.mode
+      return LAY
+    }
     var k = Math.min(w / GW, h / GH)
     if (!(k > 0.01)) k = 0.01
     LAY.k = k
     LAY.ox = Math.round((w - GW * k) / 2)
     LAY.oy = Math.round((h - GH * k) / 2)
+    LAY.mode = 'M1'
     return LAY
   }
   function dimNorm(raw) {
@@ -681,33 +702,6 @@
     var d = dimIdNow()
     try { if (typeof CORE.isAdventureDim === 'function') return !!CORE.isAdventureDim(d) } catch (e0) {}
     return d === CORE.DIM || d === 'kubejs:rrpg_boss'
-  }
-  var DOCK_FALLBACK = [
-    { id: 'character', label: '캐릭터' }, { id: 'stats', label: '능력치' }, { id: 'skill', label: '스킬' },
-    { id: 'life', label: '생활' }, { id: 'adventureshop', label: '모험상점' }, { id: 'party', label: '파티' },
-    { id: 'codex', label: '도감' }, { id: 'menu', label: '메뉴' }
-  ]
-  function sideTabsNow() {
-    try {
-      var mc0 = (typeof global !== 'undefined' && global) ? global.MenuCore : null
-      if (mc0 && typeof mc0.tabsForDim === 'function') {
-        var t0 = mc0.tabsForDim(dimIdNow())
-        if (t0 && t0.length) return t0
-      }
-    } catch (eT) {}
-    return DOCK_FALLBACK
-  }
-  function dockGlyphOf(id) {
-    var k = String(id || '')
-    if (k === 'character') return 'user'
-    if (k === 'stats') return 'chart'
-    if (k === 'skill') return 'sparkle'
-    if (k === 'life') return 'plant'
-    if (k === 'adventureshop' || k === 'shop') return 'storefront'
-    if (k === 'party') return 'users'
-    if (k === 'codex') return 'book'
-    if (k === 'menu') return 'gear'
-    return 'gear'
   }
   function jobIconOf(job) {
     var k = String(job || '')
@@ -877,6 +871,10 @@
   function switchDockTab(id) {
     var t = String(id || '')
     if (!t || t === 'adventureshop') return true
+    var S = uiShell()
+    if (S && typeof S.openTab === 'function') {
+      try { if (S.openTab(t)) return true } catch (eS) {}
+    }
     try {
       var mcore = (typeof global !== 'undefined' && global) ? global.MapCore : null
       var cli = mcore ? mcore.cli : null
@@ -1012,78 +1010,17 @@
   }
 
   // ══════════════════════════════════════════════════════════════
-  // 7. 그리기 — 껍데기(배경·창·브랜드·닫기) · 독 · 헤더 · 탭
+  // 7. 그리기 — 헤더(공용 셸 기준선) · 탭 (배경·창·브랜드 필·닫기·독·푸터는 Shell_Client_v1.js)
   // ══════════════════════════════════════════════════════════════
-  function drawBackdrop(g) {
-    if (txFull(g, 'backdrop', 0, 0, GW, GH, 1, 1, 1, 1)) return
-    fillRect(g, 0, 0, GW, GH, argb(255, 11, 12, 16))
-  }
-  function drawBrandPill(g, font) {
-    var word = '모험 상점'
-    var wBrand = twOf(font, 'RAKS CREATE', 14)
-    var wWord = twOf(font, word, 14)
-    var w = 16 + 9 + 9 + wBrand + 14 + 1 + 14 + wWord + 16
-    box(g, 'brand', BRAND_X, BRAND_Y, w, BRAND_H, argb(190, 14, 16, 20), argb(77, 255, 255, 255))
-    var cx = BRAND_X + 16
-    var cy = BRAND_Y + 18
-    txGlow(g, cx, cy, 18, 18, 52, 211, 153, 0.55)
-    txNine(g, 'fillTint', cx - 3.5, cy - 3.5, 7, 7, 110 / 255, 231 / 255, 183 / 255, 1.0)
-    var tx0 = BRAND_X + 16 + 9 + 9
-    textL(g, font, 'RAKS CREATE', tx0, BRAND_Y + 17.5, 14, WHITE, false)
-    var dx = tx0 + wBrand + 14
-    fillRect(g, Math.round(dx), BRAND_Y + 10, 1, 16, T(255, 255, 255, 0.28))
-    textL(g, font, word, dx + 14, BRAND_Y + 17.5, 14, T(245, 247, 250, 0.80), false)
-  }
-  function drawCloseBtn(g, font, mx, my) {
-    var bx = CLOSE_CX - CLOSE_R
-    var by = CLOSE_CY - CLOSE_R
-    var hov = hit(mx, my, bx, by, CLOSE_R * 2, CLOSE_R * 2)
-    st.hoverClose = hov
-    if (hov) txGlow(g, CLOSE_CX, CLOSE_CY, 56, 56, 255, 255, 255, 0.16)
-    box(g, 'closeC', bx, by, CLOSE_R * 2, CLOSE_R * 2, argb(184, 14, 16, 20), argb(87, 255, 255, 255))
-    txIcon(g, 'x', CLOSE_CX, CLOSE_CY, 15, T(255, 255, 255, 0.92), 1.0)
-    clickPool.push({ x: bx, y: by, w: CLOSE_R * 2, h: CLOSE_R * 2, kind: 'close', arg: '' })
-  }
-  function drawWindow(g) {
-    box(g, 'win9', WIN_X, WIN_Y, WIN_W, WIN_H, argb(220, 14, 15, 18), argb(51, 255, 255, 255))
-  }
-  function drawDock(g, font, mx, my) {
-    var tabs = sideTabsNow()
-    var n = tabs.length
-    var i, ty
-    fillRect(g, RAIL_X, RAIL_Y0, 1, RAIL_Y1 - RAIL_Y0, T(255, 255, 255, 0.08))
-    var topCount = 0
-    for (i = 0; i < n; i++) if (String(tabs[i].id) !== 'menu') topCount++
-    var topIdx = 0
-    for (i = 0; i < n; i++) {
-      var tb = tabs[i]
-      var id = String(tb.id)
-      var label = String(tb.label || id)
-      if (id === 'menu') ty = DOCK_MENU_Y
-      else { ty = DOCK_TOP_Y + topIdx * DOCK_STEP; topIdx++ }
-      var x = DOCK_TAB_X
-      var cx = x + DOCK_TAB_W / 2
-      var on = (id === 'adventureshop')
-      var hov = !on && hit(mx, my, x, ty, DOCK_TAB_W, DOCK_TAB_W)
-      if (on) {
-        txGlow(g, cx, ty + DOCK_TAB_W / 2, 84, 84, 52, 211, 153, 0.30)
-        box(g, 'dockOn', x, ty, DOCK_TAB_W, DOCK_TAB_W, argb(225, 18, 52, 42), argb(184, 110, 231, 183))
-        txIcon(g, dockGlyphOf(id), cx, ty + 22, 22, EMERALD_HI, 1.0)
-        textC(g, font, label, cx, ty + 44, 9.6, WHITE, false)
-      } else {
-        box(g, 'dockOff', x, ty, DOCK_TAB_W, DOCK_TAB_W, argb(12, 255, 255, 255), null)
-        if (hov) txNine(g, 'fillTint', x, ty, DOCK_TAB_W, DOCK_TAB_W, 1, 1, 1, 0.05)
-        txIcon(g, dockGlyphOf(id), cx, ty + 22, 21, T(255, 255, 255, hov ? 0.78 : 0.58), 1.0)
-        textC(g, font, label, cx, ty + 44, 9.6, T(176, 184, 197, hov ? 0.95 : 0.80), false)
-      }
-      clickPool.push({ x: x, y: ty, w: DOCK_TAB_W, h: DOCK_TAB_W, kind: 'dock', arg: id })
-    }
-  }
   function drawHeader(g, font) {
-    txIcon(g, 'storefront', 184, 112, 22, EMERALD_HI, 1.0)
-    textL(g, font, '모험 상점', 202, 111, 27, T(245, 247, 250, 0.98), false)
-    textFitL(g, font, String(meta().sub || CORE.summary()), 202, 134, 11.5, 1000, T(176, 184, 197, 0.9), false, 0.82)
-    // 지갑 잔액 판
+    var S = uiShell()
+    if (S && typeof S.drawHeader === 'function') {
+      S.drawHeader(g, font, {
+        icon: 'storefront', title: '모험 상점', sub: String(meta().sub || CORE.summary()), subMaxW: 1000,
+        iconFn: function (nm, cx, cy, sz, col, am) { txIcon(g, nm, cx, cy, sz, col, am) }
+      })
+    }
+    // 지갑 잔액 판 — 우측 끝 1506 (1238, 92, 268×48)
     box(g, 'wallet', WALLET_X, WALLET_Y, WALLET_W, WALLET_H, argb(204, 20, 22, 27), argb(87, 240, 200, 120))
     drawMoneyIcon(g, 1266, 116, 24)
     textL(g, font, '지갑 잔액', 1288, 106, 10, T(255, 228, 165, 0.92), false)
@@ -1767,54 +1704,58 @@
     if (e.shop === 'general') drawDetailGeneral(g, font, e)
     else drawDetailEquipment(g, font, e)
   }
-  // 하단 — ESC 키캡 + 안내 (서버 sync 결과가 있으면 그 메시지)
-  function drawFooter(g, font) {
-    if (st.hasStatus && st.status) {
-      var scol = st.statusOk ? EMERALD_HI : RED
-      txNine(g, 'fillTint', 24, FOOT_Y - 9, 7, 7, ((scol >> 16) & 255) / 255, ((scol >> 8) & 255) / 255, (scol & 255) / 255, 0.95)
-      textFitL(g, font, String(st.status), 24, FOOT_Y, 12.5, GW - 48, scol, false, 0.78)
-      return
-    }
-    var parts
+  // 하단 — 공용 셸 푸터 옵션 (ESC 키캡 + 안내 · 서버 sync 결과가 있으면 그 메시지)
+  function footerOpts() {
+    var o = { rightTag: 'RAKS CREATE · 모험 상점', statusOk: st.statusOk }
+    if (st.hasStatus && st.status) { o.status = String(st.status); return o }
     if (isGeneral()) {
-      parts = ['ESC', '닫기', '좌클릭 = 상품 선택', '수량 ×1 / ×5 / ×10 · 최대 10개', '인벤이 가득 차면 초과분은 우편함으로 발송']
+      o.hints = ['닫기', '좌클릭 = 상품 선택', '수량 ×1 / ×5 / ×10 · 최대 10개', '인벤이 가득 차면 초과분은 우편함으로 발송']
     } else {
-      parts = ['ESC', '닫기', '좌클릭 = 상품 선택', '상단 직업 탭으로 전사·도적·궁수·법사·잡화 전환', '같은 부위 장착 장비와 자동 비교 · 우측 [구매하기]로 결제']
+      o.hints = ['닫기', '좌클릭 = 상품 선택', '상단 직업 탭으로 전사·도적·궁수·법사·잡화 전환', '같은 부위 장착 장비와 자동 비교 · 우측 [구매하기]로 결제']
     }
-    var cur = 24
-    var i
-    for (i = 0; i < parts.length; i++) {
-      var t = String(parts[i])
-      if (i === 0) {
-        var kw = twOf(font, t, 10.5) + 20
-        box(g, 'chipOff', cur, FOOT_Y - 11, kw, 22, argb(31, 255, 255, 255), argb(61, 255, 255, 255))
-        textC(g, font, t, cur + kw / 2, FOOT_Y - 0.5, 10.5, T(240, 244, 250, 0.95), false)
-        cur += kw + 8
-      } else {
-        var dw0 = twOf(font, '·', 13)
-        textL(g, font, '·', cur, FOOT_Y - 1, 13, T(146, 155, 170, 0.9), false)
-        cur += dw0 + 6
-        var wT = textFitL(g, font, t, cur, FOOT_Y - 1, 12.5, GW - 24 - cur, T(176, 184, 197, 0.92), false, 0.8)
-        cur += (wT || twOf(font, t, 12.5)) + 12
-      }
-    }
+    return o
   }
 
-  function renderAll(g, font, L, mx, my) {
+  // 렌더 — 셸은 Shell_Client_v1.js(M1 논리 pose / M2 화면 px), 콘텐츠는 콘텐츠 pose(논리 1600×900 디자인)
+  function renderAll(g, font, L, rawMx, rawMy) {
+    var S = uiShell()
     clickPool = []
     syncSelection()
-    drawBackdrop(g)
-    drawWindow(g)
-    drawBrandPill(g, font)
-    drawCloseBtn(g, font, mx, my)
-    drawDock(g, font, mx, my)
-    drawHeader(g, font)
-    drawJobTabs(g, font, mx, my)
-    drawSubbar(g, font, mx, my)
-    if (isGeneral()) drawGeneralGrid(g, font, mx, my)
-    else drawJobGrid(g, font, mx, my)
-    drawDetailPanel(g, font, mx, my)
-    drawFooter(g, font)
+    var k = L.k
+    var vmx = (rawMx - L.ox) / k
+    var vmy = (rawMy - L.oy) / k
+    var m2 = (L.mode === 'M2')
+    var smx = m2 ? rawMx : vmx
+    var smy = m2 ? rawMy : vmy
+    var depth = 0
+    try {
+      if (S) { S.beginShell(g, L); depth++ }
+      if (S) {
+        S.drawBackdrop(g)
+        var fr = S.drawFrame(g, font, { title: '모험 상점', mx: smx, my: smy, activeId: 'adventureshop' })
+        st.hoverClose = !!fr.hoverClose
+        if (fr.close) clickPool.push({ x: fr.close.x, y: fr.close.y, w: fr.close.w, h: fr.close.h, kind: 'close', arg: '' })
+        for (var di = 0; di < fr.dock.length; di++) {
+          var dr = fr.dock[di]
+          clickPool.push({ x: dr.x, y: dr.y, w: dr.w, h: dr.h, kind: 'dock', arg: dr.id })
+        }
+        S.popPose(g); depth--
+        S.beginContent(g, L); depth++
+      }
+      drawHeader(g, font)
+      drawJobTabs(g, font, vmx, vmy)
+      drawSubbar(g, font, vmx, vmy)
+      if (isGeneral()) drawGeneralGrid(g, font, vmx, vmy)
+      else drawJobGrid(g, font, vmx, vmy)
+      drawDetailPanel(g, font, vmx, vmy)
+      if (S) S.drawFooter(g, font, footerOpts())
+    } finally {
+      while (depth > 0) {
+        depth--
+        if (S) S.popPose(g)
+        else { try { g.pose().popPose() } catch (eP2) {} }
+      }
+    }
   }
 
   // ══════════════════════════════════════════════════════════════
@@ -1838,20 +1779,10 @@
         }
         if (!sw || !sh) return
         var L = layout(sw, sh)
-        var k = L.k
-        var vmx = (mx - L.ox) / k
-        var vmy = (my - L.oy) / k
-        var pushed = false
         try {
-          g.pose().pushPose()
-          pushed = true
-          g.pose().translate(L.ox, L.oy, 0)
-          if (k !== 1) g.pose().scale(k, k, 1)
-          renderAll(g, font, L, vmx, vmy)
+          renderAll(g, font, L, mx, my)
         } catch (eP) {
           try { console.error(TAG + ' 그리기 오류: ' + eP) } catch (eP0) {}
-        } finally {
-          if (pushed) { try { g.pose().popPose() } catch (eP2) {} }
         }
       },
       mouseClicked(mx, my, button) {

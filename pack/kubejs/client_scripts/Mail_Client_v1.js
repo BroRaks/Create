@@ -156,16 +156,16 @@
   var BODY_Y = 252
   var BODY_H = 586
   var BODY_Y1 = 838
-  var FOOT_Y = 881
-  var FOOT_CY = 881
+  var FOOT_Y = 880
+  var FOOT_CY = 880
 
   // ══════════════════════════════════════════════════════════════
   // 2. 텍스처 — assets/kubejs/textures/gui/mail_glass/
   //    모든 blit 은 rawBlit 하나를 거친다 (블렌드·셰이더 색 강제 → finally 복원)
   // ══════════════════════════════════════════════════════════════
+  // 셸 텍스처(뒤로가기·브랜드 필·독)는 Shell_Client_v1.js 의 textures/gui/shell/ 이 그린다 (win9·closeC 는 모달이 계속 사용)
   var SH = 'textures/gui/mail_glass/'
   var TEXDEF = {
-    backdrop: { path: SH + 'backdrop.png', size: [800, 450] },
     glow: { path: SH + 'glow.png', size: [128, 128] },
     icons: { path: SH + 'icons.png', size: [5504, 128] },
     money: { path: 'textures/gui/money_won.png', size: [32, 32] },
@@ -175,8 +175,6 @@
     fillTint: { path: SH + 'filltint.png', size: [64, 64], corner: 16 },
     ringSel: { path: SH + 'ringsel.png', size: [64, 64], corner: 16 },
     cardSel: { path: SH + 'cardsel.png', size: [64, 64], corner: 16 },
-    dockOn: { path: SH + 'dockon.png', size: [64, 64], corner: 16 },
-    dockOff: { path: SH + 'dockoff.png', size: [64, 64], corner: 16 },
     tabOn: { path: SH + 'tabon.png', size: [88, 88], corner: 22 },
     tabOff: { path: SH + 'taboff.png', size: [88, 88], corner: 22 },
     chipOn: { path: SH + 'chipon.png', size: [60, 60], corner: 15 },
@@ -195,7 +193,6 @@
     rowSel: { path: SH + 'rowsel.png', size: [60, 60], corner: 15 },
     rowHov: { path: SH + 'rowhov.png', size: [60, 60], corner: 15 },
     wallet: { path: SH + 'wallet.png', size: [96, 96], corner: 24 },
-    brand: { path: SH + 'brand.png', size: [72, 72], corner: 18 },
     closeC: { path: SH + 'closec.png', size: [76, 76], corner: 19 },
     scroll: { path: SH + 'scroll.png', size: [32, 32], corner: 8 },
     pillOk: { path: SH + 'pillok.png', size: [64, 64], corner: 16 },
@@ -222,6 +219,21 @@
     if (errOnce[key]) return
     errOnce[key] = true
     try { console.error('[우편함] ' + key + ' 오류: ' + err) } catch (e) {}
+  }
+
+  // 공용 셸(Shell_Client_v1.js) — client 스크립트는 global 새 키를 못 만들어
+  //   기존 startup 그릇(MenuCore 등)의 속성 .UiShell 로 붙는다. 로드 순서상 이 파일이 먼저라 렌더 때 찾는다.
+  function uiShell() {
+    try {
+      var g0 = (typeof global !== 'undefined' && global) ? global : null
+      if (!g0) return null
+      var names = ['MenuCore', 'UiLoading', 'MapCore', 'Mail', 'VoiceGroupShared', 'RankingShared', 'CodexCore', 'RpgShop']
+      for (var i = 0; i < names.length; i++) {
+        var h = g0[names[i]]
+        if (h && h.UiShell) return h.UiShell
+      }
+    } catch (e) {}
+    return null
   }
 
   var TX = { tried: false, map: {} }
@@ -1494,73 +1506,7 @@
   // 6. 배치 — 설계 좌표 1600×900 (논리 px 1:1 · RS-A/PF-C/AT-B v2 와 같은 캔버스)
   //    창 (70,62) 1460×804 = 왼쪽 독 56 + 내용 · 화면이 작으면 통째로 k 배율(가운데 정렬)
   // ══════════════════════════════════════════════════════════════
-  var SIDE_BASE_TABS = [
-    { id: 'character', label: '캐릭터', glyph: 'knight' },
-    { id: 'stats', label: '능력치', glyph: 'crest' },
-    { id: 'skill', label: '스킬', glyph: 'skill' },
-    { id: 'life', label: '생활', glyph: 'sprout' },
-    { id: 'shop', label: '상점', glyph: 'coinbag' },
-    { id: 'fishing', label: '낚시', glyph: 'fishing' },
-    { id: 'party', label: '파티', glyph: 'party' },
-    { id: 'codex', label: '도감', glyph: 'book' },
-    { id: 'menu', label: '메뉴', glyph: 'gear' }
-  ]
-  function dimNorm(raw) {
-    var s = String(raw === undefined || raw === null ? '' : raw)
-    var m = s.match(/[a-z0-9_.-]+:[a-z0-9_\/.-]+/g)
-    return (m && m.length > 0) ? m[m.length - 1] : ''
-  }
-  function dimReadOf(lv) {
-    if (!lv) return ''
-    var out = ''
-    try {
-      var d = lv.dimension
-      if (typeof d === 'function') {
-        try { var k = d(); if (k) { try { out = dimNorm(k.location()) } catch (eL) { out = '' } if (!out) out = dimNorm(k) } } catch (eD) {}
-      } else if (d) {
-        try { out = dimNorm(d.location()) } catch (eL2) { out = '' }
-        if (!out) out = dimNorm(d)
-      }
-    } catch (e1) { out = '' }
-    if (!out) { try { out = dimNorm(lv.dimension().location()) } catch (e2) {} }
-    if (!out) { try { out = dimNorm(lv.dimension()) } catch (e3) {} }
-    return out
-  }
-  function dimIdNow() {
-    var mci = null
-    try { if (typeof mc !== 'undefined' && mc) mci = mc } catch (eM0) {}
-    if (!mci) { try { mci = Java.loadClass('net.minecraft.client.Minecraft').getInstance() } catch (eM1) { mci = null } }
-    var out = ''
-    try { out = dimReadOf(mci ? mci.level : null) } catch (eA) { out = '' }
-    if (out) return out
-    try {
-      var pl = mci ? mci.player : null
-      if (pl) {
-        var lv1 = null
-        try { lv1 = (typeof pl.level === 'function') ? pl.level() : pl.level } catch (eP) { lv1 = null }
-        out = dimReadOf(lv1)
-        if (out) return out
-      }
-    } catch (eB) {}
-    try {
-      if (typeof Client !== 'undefined' && Client) {
-        var clv = Client.level
-        if (typeof clv === 'function') clv = clv()
-        out = dimReadOf(clv)
-      }
-    } catch (eC) { out = '' }
-    return out || ''
-  }
-  function sideTabsNow() {
-    try {
-      var mc0 = (typeof global !== 'undefined' && global) ? global.MenuCore : null
-      if (mc0 && typeof mc0.tabsForDim === 'function') {
-        var t0 = mc0.tabsForDim(dimIdNow())
-        if (t0 && t0.length) return t0
-      }
-    } catch (eT) {}
-    return SIDE_BASE_TABS
-  }
+  // 사이드 독 탭·글리프는 공용 셸(Shell_Client_v1.js · MenuCore.tabsForDim)이 정한다
 
   var LAY_CACHE = null
   var LAY_CACHE_W = -1
@@ -1750,15 +1696,31 @@
     return L
   }
 
+  // 공용 셸(Shell_Client_v1.js · SHELL-1600) 레이아웃 위임 — M1(sh>=330) · M2(sh<330)
   function layoutOf(sw, sh) {
     var w = Number(sw) || GW
     var h = Number(sh) || GH
-    if (LAY_CACHE && LAY_CACHE_W === w && LAY_CACHE_H === h) return LAY_CACHE
+    if (LAY_CACHE && LAY_CACHE_W === w && LAY_CACHE_H === h) {
+      // 캐시가 맞아도 공용 셸 레이아웃은 매 프레임 갱신한다 (독 탭 목록·모드가 차원/탭 변경을 따라가게)
+      var S0 = uiShell()
+      if (S0 && typeof S0.layout === 'function') S0.layout(w, h)
+      return LAY_CACHE
+    }
     var k = Math.min(w / GW, h / GH)
     if (!(k > 0.01)) k = 0.01
     var ox = Math.round((w - GW * k) / 2)
     var oy = Math.round((h - GH * k) / 2)
+    var mode = (h < 330) ? 'M2' : 'M1'
+    var S = uiShell()
+    if (S && typeof S.layout === 'function') {
+      var LS = S.layout(w, h)
+      k = LS.k
+      ox = LS.ox
+      oy = LS.oy
+      mode = LS.mode
+    }
     LAY_CACHE = buildLayout(w, h, k, ox, oy)
+    LAY_CACHE.mode = mode
     LAY_CACHE_W = w
     LAY_CACHE_H = h
     return LAY_CACHE
@@ -1835,100 +1797,27 @@
     var thumbY = y + Math.round((trackH - thumbH) * t)
     box(g, 'scroll', x, thumbY, w, thumbH, T(255, 255, 255, 0.30), null)
   }
-  function drawGlowBackground(g) {
-    if (txFull(g, 'backdrop', 0, 0, GW, GH, 1, 1, 1, 1)) return
-    fillRect(g, 0, 0, GW, GH, argb(255, 11, 12, 16))
-  }
-  function drawWindow(g) {
-    box(g, 'win9', WIN_X, WIN_Y, WIN_W, WIN_H, argb(220, 14, 15, 18), argb(51, 255, 255, 255))
-    fillRect(g, RAIL_X, RAIL_Y0, 1, RAIL_Y1 - RAIL_Y0, T(255, 255, 255, 0.08))
-  }
-  function drawBrandPill(g, font) {
-    var word = '우편함'
-    var wBrand = twOf(font, 'RAKS CREATE', 14)
-    var wWord = twOf(font, word, 14)
-    var w = 16 + 9 + 9 + wBrand + 14 + 1 + 14 + wWord + 16
-    box(g, 'brand', BRAND_X, BRAND_Y, w, BRAND_H, argb(190, 14, 16, 20), argb(77, 255, 255, 255))
-    var cx = BRAND_X + 16
-    var cy = BRAND_Y + 18
-    txGlow(g, cx, cy, 18, 18, 52, 211, 153, 0.55)
-    boxTint(g, 'fillTint', cx - 3.5, cy - 3.5, 7, 7, 110 / 255, 231 / 255, 183 / 255, 1.0)
-    var tx0 = BRAND_X + 16 + 9 + 9
-    textL(g, font, 'RAKS CREATE', tx0, BRAND_Y + 17.5, 14, WHITE, false)
-    var dx = tx0 + wBrand + 14
-    fillRect(g, Math.round(dx), BRAND_Y + 10, 1, 16, T(255, 255, 255, 0.28))
-    textL(g, font, word, dx + 14, BRAND_Y + 17.5, 14, T(245, 247, 250, 0.80), false)
-  }
-  function drawCloseBtn(g, font, mx, my, clicks) {
-    var bx = CLOSE_CX - CLOSE_R
-    var by = CLOSE_CY - CLOSE_R
-    var hov = hit(mx, my, bx, by, CLOSE_R * 2, CLOSE_R * 2)
-    if (hov) txGlow(g, CLOSE_CX, CLOSE_CY, 56, 56, 255, 255, 255, 0.16)
-    box(g, 'closeC', bx, by, CLOSE_R * 2, CLOSE_R * 2, argb(184, 14, 16, 20), argb(87, 255, 255, 255))
-    txIcon(g, 'x', CLOSE_CX, CLOSE_CY, 15, T(255, 255, 255, 0.92), 1.0)
-    clicks.push({ x: bx, y: by, w: CLOSE_R * 2, h: CLOSE_R * 2, kind: 'close' })
-  }
-  function dockGlyphOf(id) {
-    var k = String(id || '')
-    if (k === 'character') return 'user'
-    if (k === 'stats') return 'chart'
-    if (k === 'skill') return 'sparkle'
-    if (k === 'life') return 'plant'
-    if (k === 'adventureshop' || k === 'shop') return 'storefront'
-    if (k === 'fishing') return 'fish'
-    if (k === 'party') return 'users'
-    if (k === 'codex') return 'book'
-    if (k === 'menu') return 'gear'
-    if (k === 'ranking') return 'chart'
-    if (k === 'trade') return 'coins'
-    if (k === 'attendance') return 'checkCircle'
-    if (k === 'map') return 'package'
-    return 'gear'
-  }
-  function drawDock(g, font, mx, my, clicks) {
-    var tabs = sideTabsNow()
-    var n = tabs.length
-    var i, ty
-    var topIdx = 0
-    for (i = 0; i < n; i++) {
-      var tb = tabs[i]
-      var id = String(tb.id)
-      var label = String(tb.label || id)
-      if (id === 'menu') ty = DOCK_MENU_Y
-      else { ty = DOCK_TOP_Y + topIdx * DOCK_STEP; topIdx++ }
-      var x = DOCK_TAB_X
-      var cx = x + DOCK_TAB_W / 2
-      var on = (id === 'menu')
-      var hov = !on && hit(mx, my, x, ty, DOCK_TAB_W, DOCK_TAB_W)
-      if (on) {
-        txGlow(g, cx, ty + DOCK_TAB_W / 2, 84, 84, 52, 211, 153, 0.30)
-        box(g, 'dockOn', x, ty, DOCK_TAB_W, DOCK_TAB_W, argb(225, 18, 52, 42), argb(184, 110, 231, 183))
-        txIcon(g, dockGlyphOf(id), cx, ty + 22, 22, IC_EMERALD, 1.0)
-        textC(g, font, label, cx, ty + 44, 9.6, WHITE, false)
-      } else {
-        box(g, 'dockOff', x, ty, DOCK_TAB_W, DOCK_TAB_W, argb(12, 255, 255, 255), null)
-        if (hov) boxTint(g, 'fillTint', x, ty, DOCK_TAB_W, DOCK_TAB_W, 1, 1, 1, 0.05)
-        txIcon(g, dockGlyphOf(id), cx, ty + 22, 21, hov ? T(255, 255, 255, 0.78) : T(255, 255, 255, 0.58), 1.0)
-        textC(g, font, label, cx, ty + 44, 9.6, hov ? T(176, 184, 197, 0.95) : T(176, 184, 197, 0.80), false)
-      }
-      if (id !== 'menu') clicks.push({ x: x, y: ty, w: DOCK_TAB_W, h: DOCK_TAB_W, kind: 'side', id: id })
-    }
-  }
+  // 배경·창·브랜드 필·닫기 단추·독은 공용 셸(Shell_Client_v1.js)이 그린다
   function subTitleOf(st) {
     if (st.tab === TAB.WRITE) return '· 편지 쓰기'
     if (st.tab === TAB.ADMIN && st.isOp) return '· 관리 발송'
     if (st.tab === TAB_BULK && st.isOp) return '· 공지·보상 단체 발송'
     return '· 받은 편지'
   }
+  // 헤더 — 공용 셸 기준선 (아이콘 190,114 · 제목 210,114 28em · 부제 210,138 11.5em)
   function drawHeader(g, font, st) {
-    txIcon(g, 'envelope', 184, 111, 22, IC_EMERALD, 1.0)
-    textL(g, font, '우편함', 202, 111, 27, WHITE, false)
-    var titleW = twOf(font, '우편함', 27)
-    textL(g, font, subTitleOf(st), 202, 136, 11.5, MUTED, false)
+    var S = uiShell()
+    var m = { titleW: twOf(font, '우편함', 27), badgeX: 0 }
+    if (S && typeof S.drawHeader === 'function') {
+      m = S.drawHeader(g, font, {
+        icon: 'envelope', title: '우편함', sub: subTitleOf(st),
+        iconFn: function (nm, cx, cy, sz, col, am) { txIcon(g, nm, cx, cy, sz, col, am) }
+      })
+    }
     if (st.unread > 0) {
       var btxt = '새 편지 ' + st.unread + '통'
       var bw = Math.min(260, twOf(font, btxt, 11.5) + 34)
-      var bx = Math.round(202 + titleW + 16)
+      var bx = m.badgeX
       var by = 99
       box(g, 'chipTint', bx, by, bw, 24, argb(210, 16, 44, 36), argb(148, 52, 211, 153))
       glowDot(g, bx + 15, by + 12, 6, 110, 231, 183, 1, 0.35)
@@ -2251,6 +2140,10 @@
     try { mc.setScreen(null) } catch (e0) {}
     activeMail = null
     lastClosedAt = nowMs()
+    var S = uiShell()
+    if (S && typeof S.openTab === 'function') {
+      try { if (S.openTab(id)) return true } catch (eS) {}
+    }
     if (id === 'stats' || id === 'skill' || id === 'codex' || id === 'menu' || id === 'adventureshop') {
       try {
         var mc0 = global.MenuCore
@@ -2852,19 +2745,10 @@
         try {
           this.super$renderBackground(g, mx, my, partialTick)
           placeBoxes(st2, L)
-          var vmx = (mx - L.ox) / L.k
-          var vmy = (my - L.oy) / L.k
-          var pushed = false
           try {
-            g.pose().pushPose()
-            pushed = true
-            g.pose().translate(L.ox, L.oy, 0)
-            if (L.k !== 1) g.pose().scale(L.k, L.k, 1)
-            drawAll(g, this, st2, L, vmx, vmy, partialTick, clicks)
+            drawAll(g, this, st2, L, mx, my, partialTick, clicks)
           } catch (eDraw) {
             try { console.error('[우편함] 그리기 오류: ' + eDraw) } catch (eLog) {}
-          } finally {
-            if (pushed) { try { g.pose().popPose() } catch (ePop) {} }
           }
         } catch (e) {
           try { console.error('[우편함] 그리기 오류: ' + e) } catch (eLog2) {}
@@ -3172,35 +3056,60 @@
   // ══════════════════════════════════════════════════════════════
   // 10. 그리기 — 전체 (1600×900 설계 좌표)
   // ══════════════════════════════════════════════════════════════
-  function drawAll(g, screen, st, L, mx, my, pt, clicks) {
+  // 렌더 — 셸은 Shell_Client_v1.js(M1 논리 pose / M2 화면 px), 콘텐츠는 콘텐츠 pose(논리 1600×900 디자인)
+  function drawAll(g, screen, st, L, rawMx, rawMy, pt, clicks) {
     var font = screen.font
+    var S = uiShell()
+    var k = L.k
+    var mx = (rawMx - L.ox) / k
+    var my = (rawMy - L.oy) / k
+    var m2 = (L.mode === 'M2')
+    var smx = m2 ? rawMx : mx
+    var smy = m2 ? rawMy : my
+    var depth = 0
+    try {
+      if (S) {
+        S.beginShell(g, L); depth++
+        S.drawBackdrop(g)
+        var fr = S.drawFrame(g, font, { title: '우편함', mx: smx, my: smy, activeId: 'menu' })
+        if (fr.close) clicks.push({ x: fr.close.x, y: fr.close.y, w: fr.close.w, h: fr.close.h, kind: 'close' })
+        for (var di = 0; di < fr.dock.length; di++) {
+          var dr = fr.dock[di]
+          if (dr.id === 'menu') continue
+          clicks.push({ x: dr.x, y: dr.y, w: dr.w, h: dr.h, kind: 'side', id: dr.id })
+        }
+        S.popPose(g); depth--
+        S.beginContent(g, L); depth++
+      }
 
-    drawGlowBackground(g)
-    drawWindow(g)
-    drawBrandPill(g, font)
-    drawCloseBtn(g, font, mx, my, clicks)
-    drawDock(g, font, mx, my, clicks)
-    drawHeader(g, font, st)
-    drawWallet(g, font, st)
-    drawMainTabs(g, font, L, st, mx, my, clicks)
-    drawTabChip(g, font, L, st)
-    drawSubRow(g, font, L, st, mx, my, clicks)
+      drawHeader(g, font, st)
+      drawWallet(g, font, st)
+      drawMainTabs(g, font, L, st, mx, my, clicks)
+      drawTabChip(g, font, L, st)
+      drawSubRow(g, font, L, st, mx, my, clicks)
 
-    if (st.tab === TAB.INBOX) drawInbox(g, font, L, st, mx, my, clicks)
-    else if (st.tab === TAB.WRITE) drawWrite(g, font, L, st, mx, my, clicks)
-    else if (st.tab === TAB.ADMIN && st.isOp) drawAdmin(g, font, L, st, mx, my, clicks)
-    else if (st.tab === TAB_BULK && st.isOp) drawBulk(g, font, L, st, mx, my, clicks)
-    else drawInbox(g, font, L, st, mx, my, clicks)
+      if (st.tab === TAB.INBOX) drawInbox(g, font, L, st, mx, my, clicks)
+      else if (st.tab === TAB.WRITE) drawWrite(g, font, L, st, mx, my, clicks)
+      else if (st.tab === TAB.ADMIN && st.isOp) drawAdmin(g, font, L, st, mx, my, clicks)
+      else if (st.tab === TAB_BULK && st.isOp) drawBulk(g, font, L, st, mx, my, clicks)
+      else drawInbox(g, font, L, st, mx, my, clicks)
 
-    drawFooter(g, font, L, st, mx, my, clicks)
+      drawFooter(g, font, L, st, mx, my, clicks)
 
-    if (st.picker) drawPicker(g, font, L, st, mx, my, clicks)
-    // 개수 선택 창은 고르기 창 위(Z=1000)에 겹쳐 띄운다 — 담은 칸을 다시 눌러 고칠 때도 그린다
-    if (st.countPick) drawCountPick(g, font, L, st, mx, my, clicks)
+      if (st.picker) drawPicker(g, font, L, st, mx, my, clicks)
+      // 개수 선택 창은 고르기 창 위(Z=1000)에 겹쳐 띄운다 — 담은 칸을 다시 눌러 고칠 때도 그린다
+      if (st.countPick) drawCountPick(g, font, L, st, mx, my, clicks)
 
-    // 개수 선택 모달이 떠 있으면 뒤쪽 아이템 툴팁은 띄우지 않는다 (호버 관통 방지)
-    if (st.countPick) st.hoverTip = null
-    if (st.hoverTip) drawTooltip(g, font, L, mx, my, st.hoverTip, pt)
+      // 개수 선택 모달이 떠 있으면 뒤쪽 아이템 툴팁은 띄우지 않는다 (호버 관통 방지)
+      if (st.countPick) st.hoverTip = null
+      if (st.hoverTip) drawTooltip(g, font, L, mx, my, st.hoverTip, pt)
+    } finally {
+      while (depth > 0) {
+        depth--
+        if (S) S.popPose(g)
+        else { try { g.pose().popPose() } catch (eP) {} }
+      }
+    }
   }
 
   // 하위 줄 — 받은함: 필터 칩 + [모두 받기 (N)] · 다른 탭: 한 줄 안내
@@ -3231,10 +3140,11 @@
     if (line) textFitL(g, font, line, CX0, SUB_Y + SUB_H / 2, 11.5, CX1 - CX0, MUTED, false, 0.78)
   }
 
-  // 창 아래줄 — 결과 토스트 알약 · 안내 문구 · 키 안내
+  // 창 아래줄 — 결과 토스트 알약 · 안내 문구 · 키 안내 (푸터는 공용 셸 기준선 y=880 · 우측 태그 1544)
   function drawFooter(g, font, L, st, mx, my, clicks) {
     var now = nowMs()
     var toastOn = (st.toast && (now - st.toastAt) < 4500)
+    var S = uiShell()
     if (toastOn) {
       var tw = twOf(font, st.toast, 12.5) + 44
       if (tw > 1552) tw = 1552
@@ -3248,35 +3158,24 @@
       textFitC(g, font, st.toast, tx0 + tw / 2, ty0 + th / 2, 12.5, tw - 28, tcol, false, 0.78)
       return
     }
+    var o = { rightTag: 'RAKS CREATE · 우편함' }
     var msg = st.msg
     if (msg && (now - st.msgAt) < 6000) {
-      textFitL(g, font, msg, 24, FOOT_CY, 12.5, 1552, st.msgErr ? RED : EMERALD_HI, false, 0.78)
+      o.status = String(msg)
+      o.statusOk = !st.msgErr
+      if (S) S.drawFooter(g, font, o)
       return
     }
-    var parts
     if (st.tab === TAB.WRITE) {
-      parts = ['닫기', 'TAB 탭 전환', '받는 사람을 고르고 제목·내용을 적은 뒤 [발송]', '발송하면 가방에서 빠집니다']
+      o.hints = ['닫기', 'TAB 탭 전환', '받는 사람을 고르고 제목·내용을 적은 뒤 [발송]', '발송하면 가방에서 빠집니다']
     } else if (st.tab === TAB.ADMIN && st.isOp) {
-      parts = ['닫기', 'TAB 탭 전환', '전체 ' + (st.adminList ? st.adminList.length : 0) + '명 중 ' + pickCount(st) + '명 선택 · OP 전용']
+      o.hints = ['닫기', 'TAB 탭 전환', '전체 ' + (st.adminList ? st.adminList.length : 0) + '명 중 ' + pickCount(st) + '명 선택 · OP 전용']
     } else if (st.tab === TAB_BULK && st.isOp) {
-      parts = ['닫기', 'TAB 탭 전환', '템플릿 ' + (st.bulkTpls ? st.bulkTpls.length : 0) + '개 · 대상 ' + bulkTargetCount(st) + '명 · OP 전용']
+      o.hints = ['닫기', 'TAB 탭 전환', '템플릿 ' + (st.bulkTpls ? st.bulkTpls.length : 0) + '개 · 대상 ' + bulkTargetCount(st) + '명 · OP 전용']
     } else {
-      parts = ['닫기', 'TAB 탭 전환', '좌클릭 = 편지 선택', '[모두 받기]로 첨부 일괄 수령', '[수령하기]로 한 통씩 수령']
+      o.hints = ['닫기', 'TAB 탭 전환', '좌클릭 = 편지 선택', '[모두 받기]로 첨부 일괄 수령', '[수령하기]로 한 통씩 수령']
     }
-    var kw = twOf(font, 'ESC', 10.5) + 20
-    box(g, 'chipOff', 24, FOOT_Y - 11, kw, 22, argb(31, 255, 255, 255), argb(61, 255, 255, 255))
-    textC(g, font, 'ESC', 24 + kw / 2, FOOT_Y - 0.5, 10.5, WHITE, false)
-    var cur = 24 + kw + 10
-    var i
-    for (i = 0; i < parts.length; i++) {
-      var t = String(parts[i])
-      var dw0 = twOf(font, '·', 13)
-      if (cur + dw0 + 6 > GW - 24) break
-      textL(g, font, '·', cur, FOOT_Y - 1, 13, FAINT, false)
-      cur += dw0 + 6
-      var wT = textFitL(g, font, t, cur, FOOT_Y - 1, 12.5, GW - 24 - cur, MUTED, false, 0.80)
-      cur += (wT || twOf(font, t, 12.5)) + 12
-    }
+    if (S) S.drawFooter(g, font, o)
   }
 
   // ══════════════════════════════════════════════════════════════

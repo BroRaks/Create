@@ -210,18 +210,17 @@
   var RS_SLOT = 38
   var RS_GAP = 6
   var RS_Y0 = 864 // 미사용(아래 recent 계산에서 직접)
-  var LAY = { k: 1, ox: 0, oy: 0 }
+  var LAY = { k: 1, ox: 0, oy: 0, mode: 'M1' }
 
   // ══════════════════════════════════════════════════════════════
   // 3. 텍스처 — assets/kubejs/textures/gui/codex_glass/
   //    모든 blit 은 rawBlit 하나를 거친다 (블렌드·셰이더 색 강제 → finally 복원)
   // ══════════════════════════════════════════════════════════════
+  // 셸 텍스처(뒤로가기·창·브랜드 필·닫기·독)는 Shell_Client_v1.js 의 textures/gui/shell/ 이 그린다
   var SH = 'textures/gui/codex_glass/'
   var TEXDEF = {
-    backdrop: { path: SH + 'backdrop.png', size: [800, 450] },
     glow: { path: SH + 'glow.png', size: [128, 128] },
     icons: { path: SH + 'icons.png', size: [128 * 34, 128] },
-    win9: { path: SH + 'win9.png', size: [136, 136], corner: 34 },
     panel: { path: SH + 'panel.png', size: [88, 88], corner: 22 },
     glassSoft: { path: SH + 'glasssoft.png', size: [64, 64], corner: 16 },
     fillTint: { path: SH + 'filltint.png', size: [64, 64], corner: 16 },
@@ -229,8 +228,6 @@
     cardNormal: { path: SH + 'cardnormal.png', size: [64, 64], corner: 16 },
     cardHov: { path: SH + 'cardhov.png', size: [64, 64], corner: 16 },
     cardLead: { path: SH + 'cardlead.png', size: [64, 64], corner: 16 },
-    dockOn: { path: SH + 'dockon.png', size: [64, 64], corner: 16 },
-    dockOff: { path: SH + 'dockoff.png', size: [64, 64], corner: 16 },
     chipOn: { path: SH + 'chipon.png', size: [60, 60], corner: 15 },
     chipOff: { path: SH + 'chipoff.png', size: [60, 60], corner: 15 },
     chipTint: { path: SH + 'chiptint.png', size: [60, 60], corner: 15 },
@@ -242,8 +239,6 @@
     slot: { path: SH + 'slot.png', size: [72, 72], corner: 18 },
     slotHov: { path: SH + 'slothov.png', size: [72, 72], corner: 18 },
     slotSel: { path: SH + 'slotsel.png', size: [72, 72], corner: 18 },
-    brand: { path: SH + 'brand.png', size: [72, 72], corner: 18 },
-    closeC: { path: SH + 'closec.png', size: [76, 76], corner: 19 },
     nodeOn: { path: SH + 'nodeon.png', size: [56, 56] },
     nodeOff: { path: SH + 'nodeoff.png', size: [56, 56] },
     barTrack: { path: SH + 'bartrack.png', size: [20, 20], corner: 5 },
@@ -266,6 +261,21 @@
     if (errOnce[key]) return
     errOnce[key] = true
     try { console.error(logTag + key + ' 오류: ' + err) } catch (e) {}
+  }
+
+  // 공용 셸(Shell_Client_v1.js) — client 스크립트는 global 새 키를 못 만들어
+  //   기존 startup 그릇(MenuCore 등)의 속성 .UiShell 로 붙는다. 로드 순서상 이 파일이 먼저라 렌더 때 찾는다.
+  function uiShell() {
+    try {
+      var g0 = (typeof global !== 'undefined' && global) ? global : null
+      if (!g0) return null
+      var names = ['MenuCore', 'UiLoading', 'MapCore', 'Mail', 'VoiceGroupShared', 'RankingShared', 'CodexCore', 'RpgShop']
+      for (var i = 0; i < names.length; i++) {
+        var h = g0[names[i]]
+        if (h && h.UiShell) return h.UiShell
+      }
+    } catch (e) {}
+    return null
   }
 
   var TX = { tried: false, map: {} }
@@ -1096,17 +1106,6 @@
   // ══════════════════════════════════════════════════════════════
   // 8. 사이드 독 · 캔버스 · 창 틀 (다른 모노 다크 글래스 화면과 같은 격자)
   // ══════════════════════════════════════════════════════════════
-  var SIDE_BASE_TABS = [
-    { id: 'character', label: '캐릭터', glyph: 'knight' },
-    { id: 'stats', label: '능력치', glyph: 'crest' },
-    { id: 'skill', label: '스킬', glyph: 'skill' },
-    { id: 'life', label: '생활', glyph: 'sprout' },
-    { id: 'shop', label: '상점', glyph: 'coinbag' },
-    { id: 'fishing', label: '낚시', glyph: 'fishing' },
-    { id: 'party', label: '파티', glyph: 'party' },
-    { id: 'codex', label: '도감', glyph: 'book' },
-    { id: 'menu', label: '메뉴', glyph: 'gear' }
-  ]
   function dimNorm(raw) {
     var s = String(raw === undefined || raw === null ? '' : raw)
     var m = s.match(/[a-z0-9_.-]+:[a-z0-9_\/.-]+/g)
@@ -1153,117 +1152,43 @@
     } catch (eC) { out = '' }
     return out || ''
   }
-  function sideTabsNow() {
-    try {
-      var mc0 = (typeof global !== 'undefined' && global) ? global.MenuCore : null
-      if (mc0 && typeof mc0.tabsForDim === 'function') {
-        var t0 = mc0.tabsForDim(dimIdNow())
-        if (t0 && t0.length) return t0
-      }
-    } catch (eT) {}
-    return SIDE_BASE_TABS
-  }
+  // 공용 셸(Shell_Client_v1.js · SHELL-1600) 레이아웃 위임 — M1(sh>=330) · M2(sh<330)
   function layout(sw, sh) {
     var w = Number(sw) || GW
     var h = Number(sh) || GH
+    var S = uiShell()
+    if (S && typeof S.layout === 'function') {
+      var LS = S.layout(w, h)
+      LAY.k = LS.k
+      LAY.ox = LS.ox
+      LAY.oy = LS.oy
+      LAY.mode = LS.mode
+      return LAY
+    }
     var k = Math.min(w / GW, h / GH)
     if (!(k > 0.01)) k = 0.01
     LAY.k = k
     LAY.ox = Math.round((w - GW * k) / 2)
     LAY.oy = Math.round((h - GH * k) / 2)
+    LAY.mode = 'M1'
     return LAY
   }
-  function dockGlyphOf(id) {
-    var k = String(id || '')
-    if (k === 'character') return 'user'
-    if (k === 'stats') return 'chart'
-    if (k === 'skill') return 'sparkle'
-    if (k === 'life') return 'plant'
-    if (k === 'adventureshop' || k === 'shop') return 'storefront'
-    if (k === 'fishing') return 'fish'
-    if (k === 'party') return 'users'
-    if (k === 'codex') return 'book'
-    if (k === 'menu') return 'gear'
-    if (k === 'ranking') return 'trophy'
-    if (k === 'trade') return 'coins'
-    if (k === 'attendance') return 'calendar'
-    if (k === 'map') return 'compass'
-    return 'gear'
-  }
-  function drawGlowBackground(g) {
-    if (txFull(g, 'backdrop', 0, 0, GW, GH, 1, 1, 1, 1)) return
-    fillRect(g, 0, 0, GW, GH, argb(255, 11, 12, 16))
-  }
-  function drawWindow(g) {
-    box(g, 'win9', WIN_X, WIN_Y, WIN_W, WIN_H, argb(220, 14, 15, 18), argb(51, 255, 255, 255))
-    fillRect(g, RAIL_X, RAIL_Y0, 1, RAIL_Y1 - RAIL_Y0, T(255, 255, 255, 0.08))
-  }
-  function drawBrandPill(g, font) {
-    var word = '도감'
-    var wBrand = twOf(font, 'RAKS CREATE', 14)
-    var wWord = twOf(font, word, 14)
-    var w = 16 + 9 + 9 + wBrand + 14 + 1 + 14 + wWord + 16
-    box(g, 'brand', BRAND_X, BRAND_Y, w, BRAND_H, argb(190, 14, 16, 20), argb(77, 255, 255, 255))
-    var cx = BRAND_X + 16
-    var cy = BRAND_Y + 18
-    txGlow(g, cx, cy, 18, 18, 52, 211, 153, 0.55)
-    boxTint(g, 'fillTint', cx - 3.5, cy - 3.5, 7, 7, 110 / 255, 231 / 255, 183 / 255, 1.0)
-    var tx0 = BRAND_X + 16 + 9 + 9
-    textL(g, font, 'RAKS CREATE', tx0, BRAND_Y + 17.5, 14, WHITE, false)
-    var dx = tx0 + wBrand + 14
-    fillRect(g, Math.round(dx), BRAND_Y + 10, 1, 16, T(255, 255, 255, 0.28))
-    textL(g, font, word, dx + 14, BRAND_Y + 17.5, 14, T(245, 247, 250, 0.80), false)
-  }
-  function drawCloseBtn(g, font, mx, my, clicks) {
-    var bx = CLOSE_CX - CLOSE_R
-    var by = CLOSE_CY - CLOSE_R
-    var hov = hit(mx, my, bx, by, CLOSE_R * 2, CLOSE_R * 2)
-    if (hov) txGlow(g, CLOSE_CX, CLOSE_CY, 56, 56, 255, 255, 255, 0.16)
-    box(g, 'closeC', bx, by, CLOSE_R * 2, CLOSE_R * 2, argb(184, 14, 16, 20), argb(87, 255, 255, 255))
-    txIcon(g, 'x', CLOSE_CX, CLOSE_CY, 15, T(255, 255, 255, 0.92), 1.0)
-    clicks.push({ x: bx, y: by, w: CLOSE_R * 2, h: CLOSE_R * 2, action: 'close' })
-  }
-  // 왼쪽 다크 독 56×56 — 지금 화면(도감)만 강조 · 다른 탭은 누르면 그 화면으로 이동
-  function drawDock(g, font, mx, my, clicks, activeId) {
-    var tabs = sideTabsNow()
-    var n = tabs.length
-    var topIdx = 0
-    for (var i = 0; i < n; i++) {
-      var tb = tabs[i]
-      var id = String(tb.id)
-      var label = String(tb.label || id)
-      var isMenu = (id === 'menu')
-      var ty
-      if (isMenu) ty = DOCK_MENU_Y
-      else { ty = DOCK_TOP_Y + topIdx * DOCK_STEP; topIdx++ }
-      var r = { x: DOCK_X, y: ty, w: DOCK_W, h: DOCK_W }
-      var cx = r.x + DOCK_W / 2
-      var on = (id === activeId)
-      var hov = !on && hit(mx, my, r.x, r.y, r.w, r.h)
-      if (on) {
-        txGlow(g, cx, ty + DOCK_W / 2, 84, 84, 52, 211, 153, 0.30)
-        box(g, 'dockOn', r.x, r.y, DOCK_W, DOCK_W, argb(225, 18, 52, 42), argb(184, 110, 231, 183))
-        txIcon(g, dockGlyphOf(id), cx, ty + 22, 22, IC_EMERALD, 1.0)
-        textC(g, font, label, cx, ty + 44, 9.6, WHITE, false)
-      } else {
-        box(g, 'dockOff', r.x, r.y, DOCK_W, DOCK_W, argb(12, 255, 255, 255), null)
-        if (hov) boxTint(g, 'fillTint', r.x, r.y, DOCK_W, DOCK_W, 1, 1, 1, 0.05)
-        txIcon(g, dockGlyphOf(id), cx, ty + 22, 21, hov ? T(255, 255, 255, 0.78) : T(255, 255, 255, 0.58), 1.0)
-        textC(g, font, label, cx, ty + 44, 9.6, hov ? T(176, 184, 197, 0.95) : T(176, 184, 197, 0.80), false)
-      }
-      if (!on) clicks.push({ x: r.x, y: r.y, w: r.w, h: r.h, action: 'tab:' + id })
-    }
-  }
+  // ── 헤더 — 공용 셸 기준선 (아이콘 190,114 · 제목 210,114 28em · 배지 210+제목폭+18) ──
   function drawHeader(g, font) {
     var side = VIEW.side
-    var S = CC.SIDES[side] || { label: '도감', tag: '' }
-    txIcon(g, 'book', HDR_ICON_X, HDR_CY, 28, IC_EMERALD, 1.0)
-    textL(g, font, '도감', HDR_TITLE_X, HDR_CY, HDR_TITLE_EM, WHITE, false)
-    var titleW = twOf(font, '도감', HDR_TITLE_EM)
+    var Sd = CC.SIDES[side] || { label: '도감', tag: '' }
+    var S = uiShell()
+    var m = { titleW: twOf(font, '도감', HDR_TITLE_EM), badgeX: 0 }
+    if (S && typeof S.drawHeader === 'function') {
+      m = S.drawHeader(g, font, {
+        icon: 'book', title: '도감', sub: '',
+        iconFn: function (nm, cx, cy, sz, col, am) { txIcon(g, nm, cx, cy, sz, col, am) }
+      })
+    }
     // 현재 도감 배지 — 생활 = 민트 · RRPG = 골드
-    var badgeText = String(S.label || '도감')
+    var badgeText = String(Sd.label || '도감')
     var bw = Math.max(104, Math.round(twOf(font, badgeText, 13)) + 42)
-    var bx = Math.round(HDR_TITLE_X + titleW + 18)
+    var bx = m.badgeX
     var by = HDR_CY - 15
     var bh = 30
     var rrp = (side === 'rrpg')
@@ -1271,13 +1196,20 @@
     if (rrp) plainDot(g, bx + 16, by + 15, 8, 96, 64, 12, 0.95)
     else plainDot(g, bx + 16, by + 15, 8, 7, 60, 44, 0.95)
     textFitL(g, font, badgeText, bx + 27, by + 15, 13, bw - 38, rrp ? WARN_TXT : DARK_TXT, false, 0.78)
-    textL(g, font, String(S.tag || ''), bx + bw + 10, HDR_CY, 12, MUTED, false)
-    // 오른쪽 전체 달성률 칩
+    textL(g, font, String(Sd.tag || ''), bx + bw + 10, HDR_CY, 12, MUTED, false)
+    // 오른쪽 전체 달성률 칩 — 우측 끝 1506
     var ss = sideStats(side)
     var chipTxt = '전체 ' + ss.pct + '% · ' + ss.own + ' / ' + ss.total + '종'
     box(g, 'chipTint', STATUS_X, STATUS_Y, STATUS_W, STATUS_H, argb(205, 17, 19, 24), argb(46, 255, 255, 255))
     textFitC(g, font, chipTxt, STATUS_X + STATUS_W / 2, STATUS_Y + STATUS_H / 2, 13, STATUS_W - 28, WHITE, false, 0.78)
     hairline(g, 168, 146, 1338, 0.09)
+  }
+  // 푸터 — 공용 셸 (ESC 키캡 + 안내 · 우측 태그)
+  function footerOpts() {
+    return {
+      hints: ['닫기', '좌클릭 = 항목 선택', '휠 = 페이지 넘김', '검색칸에 이름 · 얻는 곳 입력'],
+      rightTag: 'RAKS CREATE · 도감'
+    }
   }
 
   // ── 마일스톤 띠 — 25% · 50% · 75% · 100% 핀/배지 ────────────────
@@ -1866,6 +1798,10 @@
     var t = String(id || '')
     if (!t || t === 'codex') return true
     playSfxSet('tab')
+    var S = uiShell()
+    if (S && typeof S.openTab === 'function') {
+      try { if (S.openTab(t)) return true } catch (eS) {}
+    }
     try {
       if (MC && MC.cli && typeof MC.cli.openTab === 'function') {
         if (MC.cli.openTab(t)) return true
@@ -1924,28 +1860,44 @@
         var sc = L.k
         var vmx = (mx - L.ox) / sc
         var vmy = (my - L.oy) / sc
+        var S = uiShell()
+        var m2 = (L.mode === 'M2')
+        var smx = m2 ? mx : vmx
+        var smy = m2 ? my : vmy
+        var depth = 0
         try {
-          g.pose().pushPose()
-          g.pose().translate(L.ox, L.oy, 0)
-          if (sc !== 1) g.pose().scale(sc, sc, 1)
-        } catch (ePose) {}
-        try {
-          prepareView()
-          drawGlowBackground(g)
-          drawWindow(g)
-          drawBrandPill(g, font)
-          drawCloseBtn(g, font, vmx, vmy, clicks)
-          drawDock(g, font, vmx, vmy, clicks, 'codex')
-          drawHeader(g, font)
-          drawMilestoneStrip(g, font, VIEW.side)
-          drawCatPanel(g, font, vmx, vmy, clicks)
-          drawMyCodex(g, font, VIEW.side)
-          drawCenter(g, font)
-          drawRight(g, font, vmx, vmy, clicks)
-        } catch (eDraw) {
-          console.error(logTag + '그리기 오류(' + ST.side + '): ' + eDraw)
+          if (S) {
+            S.beginShell(g, L); depth++
+            S.drawBackdrop(g)
+            var fr = S.drawFrame(g, font, { title: '도감', mx: smx, my: smy, activeId: 'codex' })
+            if (fr.close) clicks.push({ x: fr.close.x, y: fr.close.y, w: fr.close.w, h: fr.close.h, action: 'close' })
+            for (var di = 0; di < fr.dock.length; di++) {
+              var dr = fr.dock[di]
+              if (dr.id === 'codex') continue
+              clicks.push({ x: dr.x, y: dr.y, w: dr.w, h: dr.h, action: 'tab:' + dr.id })
+            }
+            S.popPose(g); depth--
+            S.beginContent(g, L); depth++
+          }
+          try {
+            prepareView()
+            drawHeader(g, font)
+            drawMilestoneStrip(g, font, VIEW.side)
+            drawCatPanel(g, font, vmx, vmy, clicks)
+            drawMyCodex(g, font, VIEW.side)
+            drawCenter(g, font)
+            drawRight(g, font, vmx, vmy, clicks)
+            if (S) S.drawFooter(g, font, footerOpts())
+          } catch (eDraw) {
+            console.error(logTag + '그리기 오류(' + ST.side + '): ' + eDraw)
+          }
+        } finally {
+          while (depth > 0) {
+            depth--
+            if (S) S.popPose(g)
+            else { try { g.pose().popPose() } catch (ePop) {} }
+          }
         }
-        try { g.pose().popPose() } catch (ePop) {}
         this.clicks = clicks
 
         // 검색칸(EditBox) — 화면 좌표에 따로 앉힌다 (Menu_Client·Mail 과 같은 방식)
