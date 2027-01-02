@@ -1,12 +1,23 @@
-생활(Life) LG «G1 · 스모크 프로스트 다크 글래스» (life_glass) 텍스처 출처
-- 아이콘: Phosphor Icons — MIT License (https://phosphoricons.com)
+생활(Life) LG «G1 · 스모크 프로스트 다크 글래스» (life_glass) 텍스처 출처 — v20.5 인벤토리 «SET B · 판타지 컬러»
+- 인벤토리 아이콘(icons.png 10 · 15~19 · 20~29 · 33) — Shikashi's Fantasy Icons Pack v2:
+  Matt Firth (shikashipx) — Shikashi's Fantasy Icons Pack, CC BY 4.0
+  (https://shikashipx.itch.io/shikashis-fantasy-icons-pack · 원본 디자인 일부 game-icons.net (CC BY 3.0))
+  · 코인: coin_crown (그림자판)
+  · 빈 갑옷 5종: helm_barbute(투구) · armor_steel(갑옷) · pants_trousers(바지) · boots_steeltoe(신발) · shield_checkered(방패)
+  · 빈 장신구 10종: slot_necklace(목걸이) · slot_ring(반지) · slot_belt(허리띠) · acc_tribal_necklace(부적) · slot_cloak(등) ·
+    helm_barbute(머리) · slot_gauntlet_leather(손) · boots_steeltoe(발) · slot_beads(장신구) · slot_pouch(은행계량기)
+  · 합치기 버튼: auto_refresh (그림자판)
+  · 빈 칸(갑옷·장신구)은 어두운 실루엣 톤으로 가공해 사용
+- 정렬 3종 아이콘(icons.png 30~32): Lucide (ISC) — ISC License, https://lucide.dev
+  arrow-down-a-z(이름순) · arrow-down-wide-narrow(등급순) · arrow-down-0-1(레벨순)
+  (흰 글리프로 아틀라스에 넣고 런타임에 골드·베이지 색 틴트)
+- 골드 프레임/보더(win9 · panel · slot · slotHot): Kenney Fantasy UI Borders (CC0)
+  (https://kenney.nl/assets/fantasy-ui-borders)
+  panel-border-003(창·제작 패널) · panel-border-011(슬롯 테두리)
+- 나머지 UI 글리프(icons.png 0~9 · 11~14): Phosphor Icons — MIT License (https://phosphoricons.com)
   user-circle-fill · chart-bar-fill · sparkle-fill · plant-fill · storefront-fill ·
   fish-fill · users-three-fill · book-open-fill · squares-four-fill · shield-star-fill ·
-  coins-fill · map-trifold-fill · gear-fill · arrow-right-fill · x-fill ·
-  helmet-fill · t-shirt-fill · pants-fill · boot-fill · shield-fill ·
-  medal-fill · diamond-fill · barbell-fill · seal-fill · backpack-fill · crown-fill ·
-  hand-grabbing-fill · footprints-fill · star-four-fill · bank-fill ·
-  text-aa-fill · medal-fill · arrow-fat-lines-up-fill · arrows-left-right-fill
+  map-trifold-fill · gear-fill · arrow-right-fill · x-fill
 - 9-slice 유리 패널(win9 · panel · card/cardHi/cardSel/cardHov · slot/slotHot ·
   chipDark/chipMint · barTrack/barGold/barMint/barRed · tabOff/tabHov ·
   closeC/closeCHov · tipBg · moneyPlate): 합성 제작 — G1 «스모크 프로스트 다크 글래스»

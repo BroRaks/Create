@@ -56,7 +56,7 @@ NeoForge 1.21.1 / KubeJS 2101.7.2 기준.
 - `Shop_Server_v12.lifeSellPct(player) = 100 + sellBonusPct(skills)` (100~150%).
 - 생활 수첩 상단 요약에 **총합 Lv.N / 500** 과 **상점 판매 보너스 +N%** 를 한 곳에 표시하고, 스킬별 판매 보너스 표기는 없다(실제 계산과 일치).
 
-## 화면 (Life_Client_v19 · v20.4 G1 스모크 프로스트 다크 글래스)
+## 화면 (Life_Client_v19 · v20.5 G1 스모크 프로스트 다크 글래스 + SET B 판타지 컬러 아이콘)
 
 - **디자인 언어**: v20.3 G1 «스모크 프로스트 다크 글래스» — 스모크 차콜 틴트 rgb(21,25,33)→rgb(9,12,18) · 알파 0.50~0.62 ·
   미세 프로스트 그레인 · 상단/좌상단 화이트 1px 림 + 내부 이너 글로우 · 얇은 대각 스펙큘러 2줄 · 상단 광택/하단 반사.
@@ -64,7 +64,7 @@ NeoForge 1.21.1 / KubeJS 2101.7.2 기준.
   글자 `#F2F5FA` / `#AEB8C6` / `#7C8796`.
 - **텍스처**: `assets/kubejs/textures/gui/life_glass/` 25장 + `credits.txt` (8-bit RGBA · rgb<4 0픽셀 · 논리 px ×2 밀도 · 전 파일 소문자 파일명).
   `win9`(112×112 · corner 28) · `panel`(80×80 · 20) · `card`(40×40 · 10) · `cardHi`(40×40 · 10) · `cardSel/cardHov`(28×28 · 7) · `slot/slotHot` · `chipDark/chipMint` · `barTrack/barGold/barMint/barRed` ·
-  `tabOff/tabHov` · `nodeOff/nodeOn/nodeDone` · `closeC/closeCHov` · `tipBg` · `moneyPlate` · `glow` · `icons`(Phosphor 34칸, 흰색 → 셰이더 색 틴트).
+  `tabOff/tabHov` · `nodeOff/nodeOn/nodeDone` · `closeC/closeCHov` · `tipBg` · `moneyPlate` · `glow` · `icons`(34칸 × 64px — v20.5 부터 인벤토리 칸은 SET B 외부 에셋: Shikashi 컬러/실루엣 + Lucide 정렬 글리프, 나머지 독·헤더는 Phosphor 흰 글리프 → 셰이더 색 틴트).
   v20.3: 9조각 모서리를 넓혀(win9 28 · panel 20 · card/cardHi 10 논리 px) 코너 밴드에 프로스트 그레인 · 화이트 림 · 이너 글로우 · 대각 스펙큘러를 담았다.
   슬롯은 한 단계 더 얇은 유리(알파 0.34~0.38) + 상단 반사선 + 저대비 화이트 헤어라인, 캐릭터 미리보기 `cardHi` 는 유리 속 유리(알파 0.30~0.44 + 1px 저대비 헤어라인).
   모든 blit 은 `rawBlit` 하나를 거친다 — `RenderSystem.enableBlend / defaultBlendFunc / setShaderColor(1,1,1,1)` → 틴트 → `g.blit(11인자)` → `finally` 복원.
@@ -85,6 +85,15 @@ NeoForge 1.21.1 / KubeJS 2101.7.2 기준.
     슬롯 내림(16px)도 제거해 메인 9×3·핫바가 제자리(136/192)로 돌아왔고 소지품 카드도 82px(133..215)로 줄었다.
     `개수(count)`·`종류(type)` 버튼은 빠지고 기존 `이름순(name)`·`합치기(merge)` 옆에 서버의 `등급순(grade)`·`레벨순(level)` 모드를 그대로 붙였다.
   - v20.2: 머리띠와 캐릭터 카드 사이(위쪽)에는 버튼이 없다 — 머리띠 바로 아래에 카드가 붙는다.
+  - v20.5: **인벤토리 «SET B · 판타지 컬러» 외부 무료 에셋 적용** (형락님 선택 · 그림만 · 좌표·클릭·패킷·기능 100% 그대로, 코드로 그린 아이콘 0) —
+    · **Shikashi's Fantasy Icons Pack v2** — Matt Firth (`shikashipx`), CC BY 4.0 (원본 디자인 일부 game-icons.net (CC BY 3.0)):
+      `icons.png` 10 코인(`coin_crown`) · 15~19 빈 갑옷 5종(투구 `helm_barbute` · 갑옷 `armor_steel` · 바지 `pants_trousers` · 신발 `boots_steeltoe` · 방패 `shield_checkered`) ·
+      20~29 빈 장신구 10종(목걸이 `slot_necklace` · 반지 `slot_ring` · 허리띠 `slot_belt` · 부적 `acc_tribal_necklace` · 등 `slot_cloak` · 머리 `helm_barbute` · 손 `slot_gauntlet_leather` · 발 `boots_steeltoe` · 장신구 `slot_beads` · 은행계량기 `slot_pouch`) ·
+      33 합치기(`auto_refresh`). 원본 32×32 을 2× NEAREST 로 64칸에 넣었다. 빈 칸(갑옷·장신구)은 절제된 어두운 실루엣 톤(dim)으로 굽고,
+      **착용 중 장신구 칸만** 골드 테두리(`0x8CF2C14E`) + 옅은 골드 틴트로 컬러 강조(실제 아이템 아이콘은 그대로 `drawStackAt`).
+    · **Lucide (ISC)**: 정렬 3종 글리프 `arrow-down-a-z`(이름순 · 골드 `#FFD66E`) · `arrow-down-wide-narrow`(등급순) · `arrow-down-0-1`(레벨순 · 베이지 `#ECE2C4`) — 아틀라스에 흰 글리프로 넣고 런타임 색 틴트(호버 = 민트 `emeraldHi`). 합치기 버튼은 Shikashi `auto_refresh` 컬러 아이콘(틴트 없음).
+    · **Kenney Fantasy UI Borders (CC0)**: `win9`·`panel` 에 `panel-border-003` 골드 프레임(226,186,104 · 알파 0.80) · `slot`/`slotHot` 에 `panel-border-011` 골드 테두리(214,178,110 · 알파 0.50/0.42) — G1 유리 위에 유리 모양으로 클립해 합성.
+    · 바뀐 파일은 `life_glass/` `icons.png` · `win9.png` · `panel.png` · `slot.png` · `slothot.png` · `credits.txt` 뿐(25장 · 34칸 · 9조각 크기/알파/그레인/스펙큘러 규격 그대로 · 새 파일 0 · rgb<4 0픽셀 · 전 파일 소문자 파일명).
 - 게이지: 채움이 캡슐 모서리(2×3px)보다 좁으면 왼쪽 캡 + 가운데 조각으로 잘라 그린다(동그란 점이 아니라 왼쪽부터 차오르는 막대).
 - 작은 화면: 슬롯 내림·세그먼트가 없어져(프레임 188×259) 480×270 은 `shiftInvUpIfNeeded` 가 패널을 조금 위로 당겨 화면 안에 들어오고, 427×240 은 프레임 높이를 화면에 맞춰 줄인다(아래 띠 그대로 53).
 - 왼쪽 면: **10종 카드 2열×5행** (115×40, 9조각 유리 카드 — 선택 = 11% 민트 틴트 `cardSel` + 글로우 + 좌측 3px 민트 강조 바, 호버 = `cardHov`) — 아이콘·이름·진행%·`Lv.N 등급`·게이지(골드, MAX = 민트).

@@ -2,6 +2,20 @@
 // 생활 수첩 + 인벤토리 확장 창 + 왼쪽 사이드 독 + 장신구(Curios) 칸 + 위치 공유 HUD
 // 필요: kubejs/startup_scripts/Life_Shared_v4.js + kubejs/server_scripts/Life_Server_v6.js
 //
+// v20.5 (2027-01-02) — 인벤토리 «SET B · 판타지 컬러» 외부 무료 에셋 적용 (형락님 선택 · 그림만, 좌표·기능 100% 그대로)
+//   · 확정 시안 inv_ext_B.png 의 실제 외부 원본 파일만 사용(코드로 그린 아이콘 0):
+//     - Shikashi's Fantasy Icons Pack v2 — Matt Firth (shikashipx), CC BY 4.0 (일부 game-icons.net CC BY 3.0)
+//       : 코인(coin_crown) · 빈 갑옷 5종(투구 helm_barbute · 갑옷 armor_steel · 바지 pants_trousers ·
+//         신발 boots_steeltoe · 방패 shield_checkered) · 빈 장신구 10종 · 합치기 버튼(auto_refresh)
+//       : 빈 칸(갑옷·장신구)은 절제된 어두운 실루엣 톤(dim) · 착용 중 장신구 칸은 골드 테두리로 컬러 강조
+//     - Lucide (ISC) : 정렬 3종 글리프 (이름순 arrow-down-a-z 골드 · 등급순 arrow-down-wide-narrow ·
+//       레벨순 arrow-down-0-1 베이지) — 아틀라스에 흰 글리프로 넣고 런타임 색 틴트
+//     - Kenney Fantasy UI Borders (CC0) : win9·panel panel-border-003 골드 프레임 · slot/slotHot panel-border-011 골드 테두리
+//   · 바뀐 그림은 life_glass/icons.png(칸 10 · 15~19 · 20~29 · 30~33) · win9.png · panel.png · slot.png · slotHot.png · credits.txt 뿐
+//     (25장 · 34칸 · 9조각 규격·알파·크기 그대로 · 새 파일 0 · 코드로 그린 아이콘 0)
+//   · v20.4 유지: coverVanillaPreview 불투명 스모크 지우개 + Depth Test off · 캡슐 세그먼트 없음 ·
+//     [이름순] [등급순] [레벨순] [합치기] 16×16 4버튼 · 다크 툴팁 카드(노란 제목 + 구분선 + 설명 2줄, z=500)
+//
 // v20.4 (2027-01-02) — 인벤토리 캐릭터 2겹 표시 완전 수정 + 정렬 UI 통합
 //   · [버그] 캐릭터가 2개로 보임 (형락님 제보 "그리고 캐릭터 두개보이고" · 1.5.83) —
 //     원인: v20.3(G1 · 932ae96)의 drawCharPreview «7겹 페더 스모크 커버» 가 Post z=120 에서
@@ -1068,7 +1082,8 @@
     x = Math.round(x)
     y = Math.round(y)
     // v20 — 옵시디언 유리 위 금화 글리프 (icons.png · 골드 틴트). 텍스처가 없을 때만 아래 코드 픽셀로 폴백
-    if (txIcon(g, 'coin', x + 8, y + 8, 16, TH.gold, 1)) return
+    // v20.5 SET B — Shikashi 코인(crown coin) 컬러 아이콘 그대로 (틴트 없음)
+    if (txIcon(g, 'coin', x + 8, y + 8, 16, (0xFFFFFFFF | 0), 1)) return
     for (var row = 0; row < COIN_MAP.length; row++) {
       var line = COIN_MAP[row]
       for (var col = 0; col < line.length; col++) {
@@ -1629,10 +1644,13 @@
       var item = list[i]
       var has = !!item.stack
       if (has) {
+        // v20.5 SET B — 착용 중 장신구 칸만 골드 테두리 + 옅은 골드 틴트로 컬러 강조 (빈 칸은 어두운 실루엣)
+        fillRect(g, sx, sy, jl.cell, jl.cell, (0x14F2C14E | 0))
+        boxBorder(g, sx, sy, jl.cell, jl.cell, (0x8CF2C14E | 0))
         drawStackAt(g, item.stack, sx + iconOff, sy + iconOff)
       } else {
-        // v20.3 G1 — 빈 장신구 칸 글리프는 실버/프로스티드 화이트(#D6DEEA) · 갑옷 5칸과 같은 톤
-        txIcon(g, curioGlyph(item.type), sx + jl.cell / 2, sy + jl.cell / 2, 15, TH.frost, 0.62)
+        // v20.5 SET B — 빈 장신구 칸 글리프는 Shikashi 어두운 실루엣 톤 (icons.png 20~29칸 · 틴트 없음)
+        txIcon(g, curioGlyph(item.type), sx + jl.cell / 2, sy + jl.cell / 2, 15, (0xFFFFFFFF | 0), 1)
       }
       // 커서에 맞는 장신구를 들었으면 그 칸이 은은하게 빛난다 (에메랄드)
       if (!item.locked && curioAccepts(item.type, held)) {
@@ -2302,17 +2320,19 @@
   //   실제 정렬은 서버(life:sort_inv)가 메인 인벤토리(9~35)만 한다 — 기존 name/merge 모드 그대로,
   //   등급순·레벨순은 v19.2 부터 서버에 있던 grade/level 모드를 그대로 쓴다.
   //   툴팁은 레퍼런스 사진처럼 다크 카드: 노란 제목 + 구분선 + 짧은 설명 2줄 (requestSortTip → flushPendingTip z=500).
+  //   v20.5 SET B — 아이콘 색: 이름순 = Lucide 글리프 골드(#FFD66E) · 등급순/레벨순 = Lucide 글리프 베이지(#ECE2C4) ·
+  //     합치기 = Shikashi auto_refresh 컬러 아이콘(colored · 틴트 없음). 호버한 버튼만 민트(chipMint · emeraldHi) 유지.
   var SORT_BTNS = [
-    { mode: 'name', icon: 'sort_name', label: '이름순 정렬',
+    { mode: 'name', icon: 'sort_name', label: '이름순 정렬', tint: (0xFFFFD66E | 0), colored: false,
       title: '이름순 정렬',
       desc: ['이름 가나다순으로 정리합니다', '단축바 · 고정한 칸은 그대로 둡니다'] },
-    { mode: 'grade', icon: 'sort_grade', label: '등급순 정렬',
+    { mode: 'grade', icon: 'sort_grade', label: '등급순 정렬', tint: (0xFFECE2C4 | 0), colored: false,
       title: '등급순 정렬',
       desc: ['장비 등급 · 강화가 높은 순으로 정리합니다', '일반 아이템은 뒤에 종류순으로 모입니다'] },
-    { mode: 'level', icon: 'sort_level', label: '레벨순 정렬',
+    { mode: 'level', icon: 'sort_level', label: '레벨순 정렬', tint: (0xFFECE2C4 | 0), colored: false,
       title: '레벨순 정렬',
       desc: ['필요 레벨이 높은 장비부터 정리합니다', '일반 아이템은 뒤에 종류순으로 모입니다'] },
-    { mode: 'merge', icon: 'sort_merge', label: '같은 아이템 합치기',
+    { mode: 'merge', icon: 'sort_merge', label: '같은 아이템 합치기', tint: (0xFFFFFFFF | 0), colored: true,
       title: '같은 아이템 합치기',
       desc: ['같은 아이템을 한 칸에 합칩니다', '칸 순서는 그대로 둡니다'] }
   ]
@@ -2377,7 +2397,10 @@
         fillRect(g, r.x, r.y, r.w, r.h, hov ? (0x2934D399 | 0) : (0x0EFFFFFF | 0))
         boxBorder(g, r.x, r.y, r.w, r.h, hov ? (0x9A6EE7B7 | 0) : (0x29FFFFFF | 0))
       }
-      if (!txIcon(g, SORT_BTNS[i].icon, r.x + r.w / 2, r.y + r.h / 2, 12, hov ? TH.emeraldHi : TH.ink, hov ? 1 : 0.80)) {
+      var sb = SORT_BTNS[i]
+      var iconCol = sb.colored ? (0xFFFFFFFF | 0) : (hov ? TH.emeraldHi : sb.tint)
+      var iconAm = sb.colored ? 1 : (hov ? 1 : 0.92)
+      if (!txIcon(g, SORT_BTNS[i].icon, r.x + r.w / 2, r.y + r.h / 2, 12, iconCol, iconAm)) {
         drawSortIcon(g, SORT_BTNS[i].mode, r.x, r.y, hov)
       }
       if (areas) areas.push({ x: r.x, y: r.y, w: r.w, h: r.h, fn: makeSortClick(SORT_BTNS[i].mode) })
@@ -2542,7 +2565,8 @@
           } catch (eS) { empty = false }
         }
       }
-      if (empty) txIcon(g, ac.glyph, lx + 16, ty + ac.y + 8, 16, TH.frost, 0.55)
+      // v20.5 SET B — Shikashi 빈 갑옷 5종 실루엣(투구 · 갑옷 · 바지 · 신발 · 방패) — 어두운 톤을 텍스처에 구워 둠(틴트 없음)
+      if (empty) txIcon(g, ac.glyph, lx + 16, ty + ac.y + 8, 16, (0xFFFFFFFF | 0), 1)
     }
 
     // 캐릭터 미리보기는 Post 에서 그린다 — 바닐라 미리보기가 Background 뒤에 그려지고
