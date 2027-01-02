@@ -7,15 +7,17 @@
 // ── 무엇을 하나 ──────────────────────────────────────────────────
 //   1) 보스전(kubejs:rrpg_boss 차원) 중 화면 우측 중간에 실시간 딜 미터기 패널을 띄운다.
 //        · 헤더: ◆ 보스 이름 … 경과 시간(m:ss)
-//        · 줄:  순위 · 닉네임 · 누적 피해량 · 기여도% · DPS(/s) + 가로 비율 바(1위 피해 기준)
-//        · 꼬리: 총 피해 · 참여 인원 · 경과 초
+//        · 줄:  순위 · 닉네임 · 누적 피해량 · DPS(/s) + 가로 비율 바(1위 피해 기준) — 상위 3줄까지
+//        · 꼬리: 총딜 · 참여 인원 · 경과 초
 //        · 본인 줄은 금색 틴트 + 금색 이름으로 강조. 1·2·3위는 금/은/동색.
-//   2) 보스 처치(t:'end') → 8초간 최종 딜량 요약 패널(헤더 '◆ {보스} 처치 · 최종 딜량',
+//        · 2027-01-02 컴팩트 축소: 화면을 가리지 않도록 폭 216→132 · 줄높이 15→12 · 최대 3줄
+//          (3줄 216×87 → 132×64 = 면적 45%) · 줄에서 기여도% 글자는 빼고 비율 바로 보여 준다.
+//   2) 보스 처치(t:'end') → 8초간 최종 딜량 요약 패널(헤더 '◆ {보스} 처치',
 //      아래 금색 진행선이 8초에 걸쳐 줄어들고 마지막 0.6초 페이드아웃).
 //   3) 서버 패킷이 3초 넘게 끊기면(차원 이탈·전투 종료) 실시간 패널은 자동으로 숨는다.
 //      t:'clear' 를 받으면 즉시 숨긴다. 채팅 요약은 보내지 않는다(기존 RpgBossMeter 채팅과 중복 방지).
 //   4) HUD 편집(HudEdit_Client_v1.js) 위젯 'boss_dps_meter' (라벨 '보스 딜 미터기') 로 등록.
-//      기본 자리: 화면 오른쪽 중간(오른쪽 여백 8 · 세로 가운데) · 폭 216 · 높이는 줄 수에 따라 42+15n.
+//      기본 자리: 화면 오른쪽 중간(오른쪽 여백 8 · 세로 가운데) · 폭 132 · 높이는 줄 수에 따라 28+12n.
 //      기본값(dx=0, dy=0, scale=1)이면 pose 변환 없음. 편집 중에는 실데이터가 없어도 데모 3줄을 보여 준다.
 //   5) 블렌드 가드: 그리기 전 enableBlend + defaultBlendFunc + setShaderColor(1,1,1,1),
 //      끝나면 이전 셰이더 색 복원 + 바닐라 GUI 표준(블렌드 켜짐).
@@ -34,24 +36,23 @@
   var WIDGET_ID = 'boss_dps_meter'
   var WIDGET_LABEL = '보스 딜 미터기'
 
-  // ── 배치 · 치수 (논리 GUI px) ────────────────────────────────────
-  var W_D = 216
-  var PAD_X = 7
-  var PAD_T = 5
-  var HEADER_H = 16
-  var ROW_H = 15
-  var FOOTER_H = 12
-  var PAD_B = 5
-  var BAR_Y = 11
+  // ── 배치 · 치수 (논리 GUI px) ─ 2027-01-02 컴팩트 축소 ────────────
+  var W_D = 132
+  var PAD_X = 4
+  var PAD_T = 3
+  var HEADER_H = 10
+  var ROW_H = 12
+  var FOOTER_H = 9
+  var PAD_B = 3
+  var BAR_Y = 10
   var BAR_H = 2
-  var NAME_X = 13
-  var NAME_W = 61
-  var INNER_W = W_D - PAD_X * 2      // 202
-  var DMG_R = 120                    // 안쪽 왼쪽 기준 오른쪽 정렬 끝
-  var PCT_R = 154
-  var DPS_R = INNER_W                // 202
+  var NAME_X = 10
+  var NAME_W = 27                     // 한글 3자(27px)까지 — 넘으면 '..' 말줄임
+  var INNER_W = W_D - PAD_X * 2       // 124
+  var DMG_R = INNER_W - 44            // 80 — 오른쪽 DPS 칸(42px + 2px)을 남기고 오른쪽 정렬
+  var DPS_R = INNER_W                 // 124
   var RIGHT_MARGIN = 8
-  var MAX_ROWS = 8
+  var MAX_ROWS = 3                    // 표시는 상위 3줄까지(참여 인원은 꼬리에 n명 그대로)
   // 시간
   var STALE_MS = 3000                // 서버 스냅샷 0.5초 주기 — 3초 끊기면 숨김
   var RESULT_MS = 8000               // 처치 최종 요약 8초
@@ -67,7 +68,6 @@
   var COL_TITLE = (0xFFF4F6FA | 0)
   var COL_TEXT = (0xFFE8ECF3 | 0)
   var COL_DIM = (0xFF9AA4B5 | 0)
-  var COL_PCT = (0xFFBFD7F5 | 0)
   var COL_GOLD = (0xFFFFD166 | 0)
   var COL_SELF = (0xFFFFE7A3 | 0)
   var COL_SILVER = (0xFFC9D4E3 | 0)
@@ -299,6 +299,7 @@
     var s = String(name === undefined || name === null ? '' : name)
     if (tw(font, s) <= maxW) return s
     while (s.length > 1 && tw(font, s + '..') > maxW) s = s.substring(0, s.length - 1)
+    while (s.length > 1 && s.charAt(s.length - 1) === ' ') s = s.substring(0, s.length - 1)
     return s + '..'
   }
   function fillRect(g, x, y, w, h, col) {
@@ -380,7 +381,7 @@
   // ── 패널 박스 ──────────────────────────────────────────────────
   function panelHeight(n) {
     if (!(n >= 1)) n = 1
-    return PAD_T + HEADER_H + 1 + n * ROW_H + 3 + FOOTER_H + PAD_B
+    return PAD_T + HEADER_H + 1 + n * ROW_H + 2 + FOOTER_H + PAD_B
   }
   function panelBox(sw, sh, n) {
     var h = panelHeight(n)
@@ -486,25 +487,25 @@
     fillRect(g, x + 1, y + 1, w - 2, 1, alphaCol(COL_TOP_LINE, alpha))
     fillRect(g, x, y, 2, PAD_T + HEADER_H, alphaCol(COL_GOLD, alpha))
 
-    // 헤더
+    // 헤더 (결과 모드: 보스 이름 + 금색 '처치', 오른쪽은 비움 — 이름이 잘리지 않게)
     var hy = y + PAD_T
     var isRes = (mode === 'result')
-    var rightTxt = isRes ? '최종 딜량' : fmtClock(data.sec)
+    var rightTxt = isRes ? '' : fmtClock(data.sec)
     var rightW = Math.round(tw(font, rightTxt))
     var rightX = x + w - PAD_X - rightW
     var suffix = isRes ? ' 처치' : ''
     var suffixW = Math.round(tw(font, suffix))
-    var nameMax = innerW - 10 - rightW - 6 - suffixW
-    if (nameMax < 24) nameMax = 24
+    var nameMax = innerW - 10 - rightW - 3 - suffixW
+    if (nameMax < 20) nameMax = 20
     var nameTxt = truncName(font, data.name, nameMax)
-    drawTxt(g, font, '◆', x + PAD_X, hy + 4, alphaCol(COL_GOLD, alpha))
-    drawTxt(g, font, nameTxt, x + PAD_X + 10, hy + 4, alphaCol(COL_TITLE, alpha))
-    if (isRes) drawTxt(g, font, suffix, x + PAD_X + 10 + Math.round(tw(font, nameTxt)), hy + 4, alphaCol(COL_GOLD, alpha))
-    drawTxt(g, font, rightTxt, rightX, hy + 4, alphaCol(isRes ? COL_GOLD : COL_DIM, alpha))
+    drawTxt(g, font, '◆', x + PAD_X, hy + 1, alphaCol(COL_GOLD, alpha))
+    drawTxt(g, font, nameTxt, x + PAD_X + 10, hy + 1, alphaCol(isRes ? COL_GOLD : COL_TITLE, alpha))
+    if (isRes) drawTxt(g, font, suffix, x + PAD_X + 10 + Math.round(tw(font, nameTxt)), hy + 1, alphaCol(COL_GOLD, alpha))
+    if (rightTxt) drawTxt(g, font, rightTxt, rightX, hy + 1, alphaCol(COL_DIM, alpha))
     var divY = hy + HEADER_H
     fillRect(g, x + PAD_X, divY, innerW, 1, alphaCol(COL_DIVIDER, alpha))
 
-    // 줄들
+    // 줄들 — 순위 · 닉네임 · 누적 피해량 · DPS(/s) + 비율 바(기여도% 글자는 빼고 바 길이로 보여 준다)
     var rowTop = divY + 1
     var i
     for (i = 0; i < n; i++) {
@@ -519,9 +520,6 @@
       drawTxt(g, font, nmTxt, x + PAD_X + NAME_X, ry + 1, alphaCol(isSelf ? COL_SELF : COL_TEXT, alpha))
       var dTxt = fmtDmg(r.dmg)
       drawTxt(g, font, dTxt, x + PAD_X + DMG_R - Math.round(tw(font, dTxt)), ry + 1, alphaCol(COL_TITLE, alpha))
-      var pct = data.total > 0 ? (r.dmg / data.total) * 100 : 0
-      var pTxt = fmtPct(pct)
-      drawTxt(g, font, pTxt, x + PAD_X + PCT_R - Math.round(tw(font, pTxt)), ry + 1, alphaCol(COL_PCT, alpha))
       var sTxt = fmtDps(r.dps)
       drawTxt(g, font, sTxt, x + PAD_X + DPS_R - Math.round(tw(font, sTxt)), ry + 1, alphaCol(COL_DIM, alpha))
       // 가로 비율 바 (1위 피해 기준)
@@ -535,10 +533,15 @@
       fillRect(g, x + PAD_X, ry + BAR_Y, fw, BAR_H, alphaCol(bcol, alpha))
     }
 
-    // 꼬리 — 총 피해 · 인원 · 경과
-    var fy = rowTop + n * ROW_H + 3
-    var foot = '총 피해 ' + fmtDmg(data.total) + ' · ' + (data.n || n) + '명 · ' + fmtSec(data.sec)
-    drawTxt(g, font, truncName(font, foot, innerW), x + PAD_X, fy, alphaCol(COL_DIM, alpha))
+    // 꼬리 — 왼쪽 총딜 · 오른쪽 인원·경과 초
+    var fy = rowTop + n * ROW_H + 2
+    var footR = (data.n || n) + '명 ' + fmtSec(data.sec)
+    var footRW = Math.round(tw(font, footR))
+    var footLMax = innerW - footRW - 4
+    if (footLMax < 24) footLMax = 24
+    var footL = '총딜 ' + fmtDmg(data.total)
+    drawTxt(g, font, truncName(font, footL, footLMax), x + PAD_X, fy, alphaCol(COL_DIM, alpha))
+    drawTxt(g, font, footR, x + w - PAD_X - footRW, fy, alphaCol(COL_DIM, alpha))
 
     // 처치 결과 — 아래쪽 금색 진행선(8초에 걸쳐 줄어듦)
     if (isRes) {
@@ -640,5 +643,5 @@
     }
   }
 
-  console.info(TAG + '클라 v1 준비 완료 — 우측 중간 모노 다크 글래스 딜 미터기(순위·닉네임·누적 피해·기여도%·DPS + 비율 바 · 본인 줄 금색 강조 · 처치 후 8초 최종 요약 · HUD 편집 boss_dps_meter)')
+  console.info(TAG + '클라 v1 컴팩트 준비 완료 — 우측 중간 132×64(상위 3줄) 모노 다크 글래스 딜 미터기(순위·닉네임·누적 피해·DPS + 비율 바 · 본인 줄 금색 강조 · 처치 후 8초 최종 요약 · HUD 편집 boss_dps_meter)')
 })()
